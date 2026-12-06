@@ -12,6 +12,7 @@ import { PomodoroAltar } from "./PomodoroAltar";
 import { WorldPlaza } from "./WorldPlaza";
 import { CultivationCodex } from "./CultivationCodex";
 import { DongPhuSettings } from "./DongPhuSettings";
+import { audioEngine, DEFAULT_TRACKS } from "@/lib/audio";
 import {
   BookOpen,
   Compass,
@@ -19,6 +20,7 @@ import {
   LogOut,
   Maximize2,
   Minimize2,
+  Music,
   Palette,
   Play,
   Sliders,
@@ -50,6 +52,7 @@ export function TuTienApp() {
   const [bootProgress, setBootProgress] = useState(18);
   const [miniTimerOpen, setMiniTimerOpen] = useState(false);
   const [miniRemainingSec, setMiniRemainingSec] = useState(25 * 60);
+  const [showWelcomeBanner, setShowWelcomeBanner] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [activeSession, setActiveSession] = useState<FocusSessionItem | null>(null);
   const [recentSessions, setRecentSessions] = useState<FocusSessionItem[]>([]);
@@ -157,24 +160,24 @@ export function TuTienApp() {
       if (isInitialBoot) {
         setGateReady(true);
         setBootProgress(100);
-        setTimeout(() => setGateClosing(true), 180);
-        setTimeout(() => setBooting(false), 960);
+        setTimeout(() => setGateClosing(true), 220);
+        setTimeout(() => setBooting(false), 3250);
       }
     }
   }, []);
 
   useEffect(() => {
-    // Smoothly nudge progress bar while network request is in flight
+    // Smoothly nudge progress while network request is in flight
     const tick = setInterval(() => {
       setBootProgress((p) => (p < 88 ? Math.min(88, p + 12) : p));
     }, 100);
 
-    // Hard 2.5s failsafe: NEVER let the gate hang at 18% inside an iframe
+    // Hard 2.5s failsafe: NEVER let the gate hang inside an iframe
     const failsafe = setTimeout(() => {
       setGateReady(true);
       setBootProgress(100);
       setGateClosing(true);
-      setTimeout(() => setBooting(false), 820);
+      setTimeout(() => setBooting(false), 3050);
     }, 2500);
 
     void fetchAll(true).finally(() => {
@@ -323,8 +326,19 @@ export function TuTienApp() {
 
   const gateOverlay = booting ? (
     <div className={`gate-loader ${gateClosing ? "closing" : ""}`}>
-      <div className="gate-door gate-door-left" />
-      <div className="gate-door gate-door-right" />
+      <div className="gate-light-bloom" />
+      <div className="gate-door gate-door-left">
+        <div className="gate-knocker" />
+      </div>
+      <div className="gate-door gate-door-right">
+        <div className="gate-knocker" />
+      </div>
+      <div className="gate-seam-track">
+        <div
+          className="gate-seam-glow"
+          style={{ height: `${Math.max(12, bootProgress)}%` }}
+        />
+      </div>
       <div className="gate-mist gate-mist-1" />
       <div className="gate-mist gate-mist-2" />
       <div className="gate-mist gate-mist-3" />
@@ -341,18 +355,7 @@ export function TuTienApp() {
           <p className="gate-stage-text">{stageText}</p>
         </div>
 
-        <div className="gate-bar-wrap">
-          <div className="gate-bar-track">
-            <div
-              className="gate-bar-fill"
-              style={{ width: `${bootProgress}%` }}
-            />
-          </div>
-          <div className="gate-bar-meta font-mono">
-            <span>Tụ Linh Khai Môn</span>
-            <span>{bootProgress}%</span>
-          </div>
-        </div>
+        <span className="gate-pct-pill">TỤ LINH KHAI MÔN · {bootProgress}%</span>
       </div>
     </div>
   ) : null;
@@ -364,7 +367,13 @@ export function TuTienApp() {
   if (!user) {
     return (
       <>
-        <AuthGate onAuthenticated={fetchAll} />
+        <AuthGate
+          onAuthenticated={async () => {
+            audioEngine.setAmbient("daohuu");
+            setShowWelcomeBanner(true);
+            await fetchAll();
+          }}
+        />
         {gateOverlay}
       </>
     );
@@ -554,6 +563,52 @@ export function TuTienApp() {
       </header>
 
       <main className="main-content">
+        {showWelcomeBanner && (
+          <div
+            className="breakthrough-banner"
+            style={{ marginBottom: 20 }}
+            role="region"
+            aria-label="Âm luật nghênh tân và lời dịch"
+          >
+            <div style={{ flex: 1, minWidth: 240 }}>
+              <div className="row-wrap" style={{ gap: 8, marginBottom: 4 }}>
+                <Music size={16} color="var(--accent-gold)" />
+                <h3>Âm Luật Nghênh Tân: {DEFAULT_TRACKS[0].name} (/daohuu.mp3)</h3>
+              </div>
+              <p style={{ fontStyle: "italic", marginBottom: 4 }}>
+                “{DEFAULT_TRACKS[0].subtitle}”
+              </p>
+              <p>
+                <strong>Dịch nghĩa:</strong> {DEFAULT_TRACKS[0].translation}
+              </p>
+            </div>
+            <div className="row-wrap" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  audioEngine.setAmbient("daohuu");
+                  notify("Đang phát Đạo Hữu (/daohuu.mp3)");
+                }}
+              >
+                <Play size={14} />
+                Phát lại
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  audioEngine.stopAmbient();
+                  setShowWelcomeBanner(false);
+                }}
+              >
+                <X size={14} />
+                Đóng
+              </button>
+            </div>
+          </div>
+        )}
+
         {tab === "altar" && (
           <PomodoroAltar
             user={user}

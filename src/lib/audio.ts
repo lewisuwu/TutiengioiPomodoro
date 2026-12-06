@@ -1,5 +1,28 @@
 "use client";
 
+export interface BuiltInTrack {
+  id: string;
+  name: string;
+  url: string;
+  subtitle: string;
+  translation: string;
+}
+
+export const DEFAULT_TRACKS: BuiltInTrack[] = [
+  {
+    id: "daohuu",
+    name: "Đạo Hữu",
+    url: "/daohuu.mp3",
+    subtitle: "Đạo hữu hữu duyên — Tĩnh tâm nhập Động Phủ",
+    translation:
+      "Chào mừng đạo hữu bước qua Tiên Môn. Nguyện giữ vững đạo tâm, dứt bỏ tạp niệm, từng phiên bế quan tích lũy Linh Khí hướng tới đại đạo trường sinh.",
+  },
+];
+
+export function getDefaultTrack(id: string): BuiltInTrack | undefined {
+  return DEFAULT_TRACKS.find((t) => t.id === id);
+}
+
 export function extractYouTubeId(rawUrl: string): string | null {
   if (!rawUrl) return null;
   const trimmed = rawUrl.trim();
@@ -86,16 +109,19 @@ class XianxiaAudioEngine {
     });
   }
 
-  /** Start or stop built-in Web Audio ambient rain/wind OR custom audio URL/file */
+  /** Start or stop built-in Web Audio ambient rain/wind, default /daohuu.mp3, OR custom audio URL/file */
   setAmbient(mode: string, customUrl?: string) {
     this.stopAmbient();
     if (!mode || mode === "silent") return;
 
+    const builtIn = getDefaultTrack(mode);
+    const resolvedUrl = builtIn ? builtIn.url : customUrl;
+
     if (mode !== "rain" && mode !== "wind") {
-      if (!customUrl || typeof window === "undefined") return;
+      if (!resolvedUrl || typeof window === "undefined") return;
       // YouTube links are played by the embedded YouTube iframe player
-      if (extractYouTubeId(customUrl)) return;
-      const audio = new Audio(customUrl);
+      if (extractYouTubeId(resolvedUrl)) return;
+      const audio = new Audio(resolvedUrl);
       audio.loop = true;
       audio.volume = this.volume;
       audio.play().catch(() => {});

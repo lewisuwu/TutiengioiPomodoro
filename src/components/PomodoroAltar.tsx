@@ -205,7 +205,7 @@ export function PomodoroAltar({
     }
     const modeVal = user.preferences.ambientMode;
     if (modeVal && modeVal !== "silent") {
-      if (modeVal === "rain" || modeVal === "wind") {
+      if (modeVal === "rain" || modeVal === "wind" || modeVal === "daohuu") {
         audioEngine.setAmbient(modeVal);
       } else {
         const saved = (user.preferences.customSounds || []).find(
@@ -730,6 +730,26 @@ export function PomodoroAltar({
               >
                 <Wind size={15} />
                 Gió núi
+              </button>
+
+              <button
+                type="button"
+                className={`btn btn-sm ${
+                  !activeLocalSoundId && user.preferences.ambientMode === "daohuu"
+                    ? "btn-jade"
+                    : "btn-ghost"
+                }`}
+                onClick={() => {
+                  setActiveLocalSoundId(null);
+                  const next =
+                    user.preferences.ambientMode === "daohuu" ? "silent" : "daohuu";
+                  audioEngine.setAmbient(next);
+                  onUpdatePreferences({ ambientMode: next });
+                }}
+                id="btn-ambient-daohuu"
+              >
+                <Music size={15} />
+                Đạo Hữu (.mp3)
               </button>
 
               <button
