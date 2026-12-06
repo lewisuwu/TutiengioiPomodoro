@@ -1,5 +1,10 @@
 import type { Metadata } from "next";
-import { Be_Vietnam_Pro, JetBrains_Mono, Noto_Serif } from "next/font/google";
+import {
+  Be_Vietnam_Pro,
+  Cormorant_Garamond,
+  JetBrains_Mono,
+  Noto_Serif,
+} from "next/font/google";
 import "./globals.css";
 
 const beVietnam = Be_Vietnam_Pro({
@@ -13,6 +18,14 @@ const notoSerif = Noto_Serif({
   subsets: ["latin", "vietnamese"],
   weight: ["500", "600", "700"],
   variable: "--font-serif",
+  display: "swap",
+});
+
+const cormorant = Cormorant_Garamond({
+  subsets: ["latin", "vietnamese"],
+  weight: ["600", "700"],
+  style: ["normal", "italic"],
+  variable: "--font-xianxia",
   display: "swap",
 });
 
@@ -38,7 +51,7 @@ export default function RootLayout({
     <html
       lang="vi"
       data-theme="ink"
-      className={`${beVietnam.variable} ${notoSerif.variable} ${jetBrainsMono.variable}`}
+      className={`${beVietnam.variable} ${notoSerif.variable} ${cormorant.variable} ${jetBrainsMono.variable}`}
     >
       <body>{children}</body>
     </html>

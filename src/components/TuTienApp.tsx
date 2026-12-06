@@ -12,7 +12,7 @@ import { PomodoroAltar } from "./PomodoroAltar";
 import { WorldPlaza } from "./WorldPlaza";
 import { CultivationCodex } from "./CultivationCodex";
 import { DongPhuSettings } from "./DongPhuSettings";
-import { audioEngine, DEFAULT_TRACKS } from "@/lib/audio";
+import { DAOHUU_SUBTITLES, DEFAULT_TRACKS } from "@/lib/audio";
 import {
   BookOpen,
   Compass,
@@ -190,6 +190,82 @@ export function TuTienApp() {
       clearTimeout(failsafe);
     };
   }, [fetchAll]);
+
+  // Always play /daohuu.mp3 & cycle line-by-line Xianxia translation pop-up on login OR every reload
+  const [welcomeLineIdx, setWelcomeLineIdx] = useState(0);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const welcomeAudioRef = React.useRef<HTMLAudioElement | null>(null);
+  const welcomePlayedForUserRef = React.useRef<string | null>(null);
+
+  const playWelcomeTrackOnce = useCallback(() => {
+    try {
+      if (welcomeAudioRef.current) {
+        welcomeAudioRef.current.pause();
+        welcomeAudioRef.current.currentTime = 0;
+      }
+      const audio = new Audio(DEFAULT_TRACKS[0].url);
+      audio.volume = 0.7;
+      welcomeAudioRef.current = audio;
+
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise
+          .then(() => setAudioBlocked(false))
+          .catch(() => {
+            setAudioBlocked(true);
+            const unlock = () => {
+              audio
+                .play()
+                .then(() => setAudioBlocked(false))
+                .catch(() => {});
+            };
+            window.addEventListener("pointerdown", unlock, { once: true });
+            window.addEventListener("keydown", unlock, { once: true });
+          });
+      }
+    } catch {
+      // ignore audio errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user || !gateReady) return;
+    if (welcomePlayedForUserRef.current === user.id) return;
+    welcomePlayedForUserRef.current = user.id;
+
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+
+    // Start playing & show first sentence right as the Immortal Gate opens
+    timers.push(
+      setTimeout(() => {
+        playWelcomeTrackOnce();
+        setWelcomeLineIdx(0);
+        setShowWelcomeBanner(true);
+
+        let offset = 0;
+        DAOHUU_SUBTITLES.forEach((line, idx) => {
+          if (idx > 0) {
+            timers.push(
+              setTimeout(() => {
+                setWelcomeLineIdx(idx);
+              }, offset)
+            );
+          }
+          offset += line.durationMs;
+        });
+
+        timers.push(
+          setTimeout(() => {
+            setShowWelcomeBanner(false);
+          }, offset)
+        );
+      }, 450)
+    );
+
+    return () => {
+      timers.forEach(clearTimeout);
+    };
+  }, [user, gateReady, playWelcomeTrackOnce]);
 
   // Periodically refresh bot plaza every 60 seconds while logged in
   useEffect(() => {
@@ -557,52 +633,6 @@ export function TuTienApp() {
       </header>
 
       <main className="main-content">
-        {showWelcomeBanner && (
-          <div
-            className="breakthrough-banner"
-            style={{ marginBottom: 20 }}
-            role="region"
-            aria-label="Âm luật nghênh tân và lời dịch"
-          >
-            <div style={{ flex: 1, minWidth: 240 }}>
-              <div className="row-wrap" style={{ gap: 8, marginBottom: 4 }}>
-                <Music size={16} color="var(--accent-gold)" />
-                <h3>Âm Luật Nghênh Tân: {DEFAULT_TRACKS[0].name} (/daohuu.mp3)</h3>
-              </div>
-              <p style={{ fontStyle: "italic", marginBottom: 4 }}>
-                “{DEFAULT_TRACKS[0].subtitle}”
-              </p>
-              <p>
-                <strong>Dịch nghĩa:</strong> {DEFAULT_TRACKS[0].translation}
-              </p>
-            </div>
-            <div className="row-wrap" style={{ gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  audioEngine.setAmbient("daohuu");
-                  notify("Đang phát Đạo Hữu (/daohuu.mp3)");
-                }}
-              >
-                <Play size={14} />
-                Phát lại
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  audioEngine.stopAmbient();
-                  setShowWelcomeBanner(false);
-                }}
-              >
-                <X size={14} />
-                Đóng
-              </button>
-            </div>
-          </div>
-        )}
-
         {tab === "altar" && (
           <PomodoroAltar
             user={user}
@@ -718,6 +748,45 @@ export function TuTienApp() {
             )}
           </div>
         </aside>
+      )}
+
+      {showWelcomeBanner && (
+        <div
+          className="top-translation-popup"
+          role="status"
+          aria-live="polite"
+          onClick={() => {
+            if (audioBlocked) playWelcomeTrackOnce();
+          }}
+        >
+          <div key={welcomeLineIdx} className="top-translation-body">
+            <div className="top-translation-quote">
+              “{DAOHUU_SUBTITLES[welcomeLineIdx]?.original}”
+            </div>
+            <div className="top-translation-meaning">
+              {DAOHUU_SUBTITLES[welcomeLineIdx]?.translation}
+            </div>
+            <div className="top-translation-progress">
+              {welcomeLineIdx + 1} / {DAOHUU_SUBTITLES.length}
+              {audioBlocked ? " · Chạm để khai âm" : ""}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ padding: "4px 6px", flexShrink: 0 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (welcomeAudioRef.current) {
+                welcomeAudioRef.current.pause();
+              }
+              setShowWelcomeBanner(false);
+            }}
+            title="Đóng"
+          >
+            <X size={14} />
+          </button>
+        </div>
       )}
 
       {toast && (

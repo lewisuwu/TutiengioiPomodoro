@@ -1,5 +1,34 @@
 "use client";
 
+export interface SubtitleLine {
+  durationMs: number;
+  original: string;
+  translation: string;
+}
+
+export const DAOHUU_SUBTITLES: SubtitleLine[] = [
+  {
+    durationMs: 3600,
+    original: "Đạo hữu xin dừng bước — Hữu duyên thiên lý năng tương ngộ.",
+    translation: "Chào mừng đạo hữu bước qua Tiên Môn, tiến nhập Động Phủ tĩnh tu.",
+  },
+  {
+    durationMs: 3800,
+    original: "Tâm tĩnh tắc linh đài thanh, khí định tắc vạn pháp sinh.",
+    translation: "Tâm tĩnh thì thần trí sáng suốt, giữ vững định lực ắt thành đại sự.",
+  },
+  {
+    durationMs: 3800,
+    original: "Nhất niệm đoạn hồng trần, nhất phiên tiến tiên lộ.",
+    translation: "Gác lại tạp niệm thế gian, mỗi phiên bế quan là một bước gần hơn tới đại đạo.",
+  },
+  {
+    durationMs: 4000,
+    original: "Nguyện đạo hữu đạo tâm kiên định, sớm ngày đột phá phi thăng!",
+    translation: "Chúc đạo hữu chuyên tâm học tập và làm việc thật hiệu quả hôm nay.",
+  },
+];
+
 export interface BuiltInTrack {
   id: string;
   name: string;
@@ -13,9 +42,8 @@ export const DEFAULT_TRACKS: BuiltInTrack[] = [
     id: "daohuu",
     name: "Đạo Hữu",
     url: "/daohuu.mp3",
-    subtitle: "Đạo hữu hữu duyên — Tĩnh tâm nhập Động Phủ",
-    translation:
-      "Chào mừng đạo hữu bước qua Tiên Môn. Nguyện giữ vững đạo tâm, dứt bỏ tạp niệm, từng phiên bế quan tích lũy Linh Khí hướng tới đại đạo trường sinh.",
+    subtitle: DAOHUU_SUBTITLES[0].original,
+    translation: DAOHUU_SUBTITLES[0].translation,
   },
 ];
 

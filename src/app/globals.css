@@ -1460,45 +1460,80 @@ button {
   letter-spacing: -0.02em;
 }
 
-/* ---------- Top Floating Translation Pop-up ---------- */
+/* ---------- Top Floating Xianxia Line-by-Line Subtitle Pop-up ---------- */
 
 .top-translation-popup {
   position: fixed;
-  top: 18px;
+  top: 20px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 58;
-  width: min(560px, calc(100vw - 32px));
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  padding: 13px 16px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.22);
+  width: min(620px, calc(100vw - 32px));
+  background: rgba(250, 246, 238, 0.94);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(154, 116, 52, 0.42);
+  border-radius: 14px;
+  padding: 14px 20px;
+  box-shadow: 0 16px 42px rgba(24, 18, 12, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  animation: slideDownFade 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  gap: 14px;
+  animation: slideDownFade 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="night"] .top-translation-popup,
+[data-theme="crimson"] .top-translation-popup {
+  background: rgba(24, 28, 32, 0.92);
+  border-color: rgba(210, 174, 102, 0.38);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.48);
 }
 
 .top-translation-body {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  flex: 1;
   min-width: 0;
+  animation: lineReveal 0.65s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .top-translation-quote {
-  font-family: var(--font-serif), serif;
-  font-size: 0.96rem;
+  font-family: var(--font-xianxia), var(--font-serif), Georgia, serif;
+  font-style: italic;
+  font-size: 1.24rem;
   font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
   color: var(--accent-gold);
 }
 
 .top-translation-meaning {
-  font-size: 0.84rem;
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 0.88rem;
   color: var(--text-secondary);
-  line-height: 1.5;
+  line-height: 1.45;
+}
+
+.top-translation-progress {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+@keyframes lineReveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes slideDownFade {
