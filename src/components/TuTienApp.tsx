@@ -17,9 +17,14 @@ import {
   Compass,
   Flame,
   LogOut,
+  Maximize2,
+  Minimize2,
   Palette,
+  Play,
   Sliders,
   Sparkles,
+  Square,
+  X,
 } from "lucide-react";
 
 type ActiveTab = "altar" | "world" | "codex" | "settings";
@@ -40,8 +45,11 @@ const THEME_LABELS: Record<string, string> = {
 
 export function TuTienApp() {
   const [booting, setBooting] = useState(true);
+  const [gateReady, setGateReady] = useState(false);
   const [gateClosing, setGateClosing] = useState(false);
   const [bootProgress, setBootProgress] = useState(18);
+  const [miniTimerOpen, setMiniTimerOpen] = useState(false);
+  const [miniRemainingSec, setMiniRemainingSec] = useState(25 * 60);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [activeSession, setActiveSession] = useState<FocusSessionItem | null>(null);
   const [recentSessions, setRecentSessions] = useState<FocusSessionItem[]>([]);
@@ -49,6 +57,23 @@ export function TuTienApp() {
   const [world, setWorld] = useState<WorldSyncData | null>(null);
   const [tab, setTab] = useState<ActiveTab>("altar");
   const [toast, setToast] = useState<string | null>(null);
+
+  // Live ticker for the floating Mini Timer Pop-up
+  useEffect(() => {
+    if (!activeSession || activeSession.status !== "IN_PROGRESS") {
+      setMiniRemainingSec((user?.preferences.defaultFocusMinutes || 25) * 60);
+      return;
+    }
+    const updateMini = () => {
+      const startMs = new Date(activeSession.startedAt).getTime();
+      const totalSec = activeSession.plannedMinutes * 60;
+      const elapsed = Math.floor((Date.now() - startMs) / 1000);
+      setMiniRemainingSec(Math.max(0, totalSec - elapsed));
+    };
+    updateMini();
+    const id = setInterval(updateMini, 1000);
+    return () => clearInterval(id);
+  }, [activeSession, user?.preferences.defaultFocusMinutes]);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -130,9 +155,10 @@ export function TuTienApp() {
     } finally {
       clearTimeout(timeoutId);
       if (isInitialBoot) {
+        setGateReady(true);
         setBootProgress(100);
-        setTimeout(() => setGateClosing(true), 120);
-        setTimeout(() => setBooting(false), 380);
+        setTimeout(() => setGateClosing(true), 180);
+        setTimeout(() => setBooting(false), 960);
       }
     }
   }, []);
@@ -145,9 +171,10 @@ export function TuTienApp() {
 
     // Hard 2.5s failsafe: NEVER let the gate hang at 18% inside an iframe
     const failsafe = setTimeout(() => {
+      setGateReady(true);
       setBootProgress(100);
       setGateClosing(true);
-      setTimeout(() => setBooting(false), 260);
+      setTimeout(() => setBooting(false), 820);
     }, 2500);
 
     void fetchAll(true).finally(() => {
@@ -285,54 +312,62 @@ export function TuTienApp() {
     notify("Đã đăng xuất khỏi Động Phủ.");
   }
 
-  if (booting) {
-    const stageText =
-      bootProgress < 40
-        ? "Đang cảm ứng thiên địa linh khí..."
-        : bootProgress < 75
-        ? "Đang vận chuyển chu thiên, tụ linh mở trận..."
-        : bootProgress < 100
-        ? "Đang rẽ mây khai mở Động Phủ Tiên Môn..."
-        : "Vân vụ tán khai — Mời đạo hữu nhập tĩnh!";
+  const stageText =
+    bootProgress < 40
+      ? "Đang cảm ứng thiên địa linh khí..."
+      : bootProgress < 75
+      ? "Đang vận chuyển chu thiên, tụ linh mở trận..."
+      : bootProgress < 100
+      ? "Đang rẽ mây khai mở Động Phủ Tiên Môn..."
+      : "Tiên Môn Khai Mở — Rẽ mây bước vào!";
 
-    return (
-      <div className={`gate-loader ${gateClosing ? "closing" : ""}`}>
-        <div className="gate-backdrop-art" />
-        <div className="gate-mist gate-mist-1" />
-        <div className="gate-mist gate-mist-2" />
-        <div className="gate-mist gate-mist-3" />
+  const gateOverlay = booting ? (
+    <div className={`gate-loader ${gateClosing ? "closing" : ""}`}>
+      <div className="gate-door gate-door-left" />
+      <div className="gate-door gate-door-right" />
+      <div className="gate-mist gate-mist-1" />
+      <div className="gate-mist gate-mist-2" />
+      <div className="gate-mist gate-mist-3" />
 
-        <div className="gate-center">
-          <div className="gate-formation">
-            <div className="gate-ring-outer" />
-            <div className="gate-ring-inner" />
-            <div className="gate-seal">靜</div>
+      <div className="gate-center">
+        <div className="gate-formation">
+          <div className="gate-ring-outer" />
+          <div className="gate-ring-inner" />
+          <div className="gate-seal">靜</div>
+        </div>
+
+        <div className="stack-sm" style={{ gap: 4 }}>
+          <div className="gate-title font-serif">Tĩnh Tâm Tiên Lộ</div>
+          <p className="gate-stage-text">{stageText}</p>
+        </div>
+
+        <div className="gate-bar-wrap">
+          <div className="gate-bar-track">
+            <div
+              className="gate-bar-fill"
+              style={{ width: `${bootProgress}%` }}
+            />
           </div>
-
-          <div className="stack-sm" style={{ gap: 4 }}>
-            <div className="gate-title font-serif">Tĩnh Tâm Tiên Lộ</div>
-            <p className="gate-stage-text">{stageText}</p>
-          </div>
-
-          <div className="gate-bar-wrap">
-            <div className="gate-bar-track">
-              <div
-                className="gate-bar-fill"
-                style={{ width: `${bootProgress}%` }}
-              />
-            </div>
-            <div className="gate-bar-meta font-mono">
-              <span>Tụ Linh Khai Môn</span>
-              <span>{bootProgress}%</span>
-            </div>
+          <div className="gate-bar-meta font-mono">
+            <span>Tụ Linh Khai Môn</span>
+            <span>{bootProgress}%</span>
           </div>
         </div>
       </div>
-    );
+    </div>
+  ) : null;
+
+  if (!gateReady) {
+    return gateOverlay;
   }
 
   if (!user) {
-    return <AuthGate onAuthenticated={fetchAll} />;
+    return (
+      <>
+        <AuthGate onAuthenticated={fetchAll} />
+        {gateOverlay}
+      </>
+    );
   }
 
   const prevReq = user.realm.requiredExp;
@@ -341,6 +376,58 @@ export function TuTienApp() {
   const progressPct = user.nextRealm
     ? Math.min(100, Math.max(0, Math.round(((user.currentExp - prevReq) / span) * 100)))
     : 100;
+
+  const miniIsRunning = Boolean(activeSession && activeSession.status === "IN_PROGRESS");
+  const miniTotalSec =
+    (miniIsRunning
+      ? activeSession!.plannedMinutes
+      : user.preferences.defaultFocusMinutes || 25) * 60;
+  const miniPct =
+    miniTotalSec > 0
+      ? Math.min(100, Math.round(((miniTotalSec - miniRemainingSec) / miniTotalSec) * 100))
+      : 0;
+  const miniMm = String(Math.floor(miniRemainingSec / 60)).padStart(2, "0");
+  const miniSs = String(miniRemainingSec % 60).padStart(2, "0");
+
+  async function handleMiniQuickStart() {
+    const mins = user?.preferences.defaultFocusMinutes || 25;
+    const tempId = `temp_${Date.now()}`;
+    setActiveSession({
+      id: tempId,
+      mode: "FOCUS",
+      plannedMinutes: mins,
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+      status: "IN_PROGRESS",
+      expEarned: 0,
+      stonesEarned: 0,
+      contributionEarned: 0,
+      taskId: null,
+      task: null,
+    });
+    try {
+      const res = await fetch("/api/sessions/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "FOCUS", plannedMinutes: mins }),
+      });
+      const data = await res.json();
+      if (res.ok && data.session) setActiveSession(data.session);
+      else setActiveSession(null);
+    } catch {
+      setActiveSession(null);
+    }
+  }
+
+  async function handleMiniQuickStop() {
+    if (!activeSession) return;
+    const id = activeSession.id;
+    setActiveSession(null);
+    if (!id.startsWith("temp_")) {
+      void fetch(`/api/sessions/${id}/cancel`, { method: "POST" });
+    }
+    notify("Đã dừng phiên bế quan từ đồng hồ thu nhỏ.");
+  }
 
   return (
     <div className="app-shell">
@@ -397,6 +484,16 @@ export function TuTienApp() {
           </nav>
 
           <div className="user-pill-bar">
+            <button
+              type="button"
+              className="theme-quick-btn"
+              onClick={() => setMiniTimerOpen((v) => !v)}
+              id="btn-toggle-mini-timer"
+              title="Thu nhỏ chỉ hiện đồng hồ pop-up"
+            >
+              <Minimize2 size={14} />
+              {miniTimerOpen ? "Đóng Mini" : "Thu nhỏ"}
+            </button>
             <button
               type="button"
               className="theme-quick-btn"
@@ -469,6 +566,7 @@ export function TuTienApp() {
             onRefreshAll={fetchAll}
             onNotify={notify}
             onUpdatePreferences={handleUpdatePreferences}
+            onOpenMiniTimer={() => setMiniTimerOpen(true)}
           />
         )}
 
@@ -500,12 +598,87 @@ export function TuTienApp() {
         )}
       </main>
 
+      {miniTimerOpen && (
+        <aside className="mini-timer-popup" aria-label="Đồng hồ Bế Quan thu nhỏ">
+          <div className="mini-timer-header">
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <Flame size={14} color="var(--accent-primary)" />
+              {miniIsRunning ? "Đang Bế Quan" : "Đồng Hồ Thu Nhỏ"}
+            </span>
+            <div className="row-wrap" style={{ gap: 4 }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ padding: "3px 6px" }}
+                onClick={() => {
+                  setTab("altar");
+                  setMiniTimerOpen(false);
+                }}
+                title="Mở rộng về Tọa Thiền"
+              >
+                <Maximize2 size={13} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ padding: "3px 6px" }}
+                onClick={() => setMiniTimerOpen(false)}
+                title="Đóng pop-up"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+
+          <div className="mini-timer-digits font-mono">
+            {miniMm}:{miniSs}
+          </div>
+
+          <div className="progress-track" style={{ height: 6 }}>
+            <div
+              className="progress-fill"
+              style={{
+                width: `${miniPct}%`,
+                background: "var(--accent-primary)",
+              }}
+            />
+          </div>
+
+          <div className="row-wrap" style={{ justifyContent: "space-between" }}>
+            <span className="list-item-sub" style={{ fontSize: "0.75rem" }}>
+              {user.realm.fullName}
+            </span>
+            {!miniIsRunning ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleMiniQuickStart}
+              >
+                <Play size={13} />
+                Bắt đầu
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleMiniQuickStop}
+              >
+                <Square size={12} />
+                Dừng
+              </button>
+            )}
+          </div>
+        </aside>
+      )}
+
       {toast && (
         <div className="toast-bar" role="status" aria-live="polite">
           <Sparkles size={16} />
           <span>{toast}</span>
         </div>
       )}
+
+      {gateOverlay}
     </div>
   );
 }

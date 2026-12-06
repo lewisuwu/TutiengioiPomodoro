@@ -98,10 +98,24 @@ export interface WorldLogItem {
   createdAt: string;
 }
 
+export interface RealMemberItem {
+  id: string;
+  username: string;
+  daoHieu: string;
+  sectName: string;
+  sectColor: string;
+  realmName: string;
+  tier: string;
+  currentExp: number;
+  streakDays: number;
+  createdAt: string;
+}
+
 export interface WorldSyncData {
   syncedAt: string;
   activeBots: ActiveBotItem[];
   sectLeaderboard: SectSummary[];
   cultivatorLeaderboard: CultivatorRankItem[];
+  realMembers: RealMemberItem[];
   worldLogs: WorldLogItem[];
 }

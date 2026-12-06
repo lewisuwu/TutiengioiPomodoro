@@ -7,7 +7,7 @@ export async function GET() {
   try {
     await simulateWorldBots();
 
-    const [activeBots, sects, topCultivators, logs] = await Promise.all([
+    const [activeBots, sects, topCultivators, realUsers, logs] = await Promise.all([
       getActiveMeditatingBots(),
       prisma.sect.findMany({
         orderBy: { totalContribution: "desc" },
@@ -17,7 +17,12 @@ export async function GET() {
       }),
       prisma.user.findMany({
         orderBy: [{ currentExp: "desc" }, { realmLevel: "desc" }],
-        take: 25,
+        take: 30,
+        include: { sect: { select: { id: true, name: true, accentColor: true } } },
+      }),
+      prisma.user.findMany({
+        where: { isBot: false },
+        orderBy: { createdAt: "desc" },
         include: { sect: { select: { id: true, name: true, accentColor: true } } },
       }),
       prisma.worldLog.findMany({
@@ -56,6 +61,21 @@ export async function GET() {
           tier: realm.tier,
           currentExp: u.currentExp,
           streakDays: u.streakDays,
+        };
+      }),
+      realMembers: realUsers.map((u) => {
+        const realm = getRealmByLevel(u.realmLevel);
+        return {
+          id: u.id,
+          username: u.username,
+          daoHieu: u.daoHieu,
+          sectName: u.sect?.name ?? "Tán Tu",
+          sectColor: u.sect?.accentColor ?? "#2E6F5E",
+          realmName: realm.fullName,
+          tier: realm.tier,
+          currentExp: u.currentExp,
+          streakDays: u.streakDays,
+          createdAt: u.createdAt,
         };
       }),
       worldLogs: logs,

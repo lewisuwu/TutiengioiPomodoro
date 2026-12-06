@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { audioEngine } from "@/lib/audio";
+import { audioEngine, extractYouTubeId } from "@/lib/audio";
 import type {
   ActiveBotItem,
   CultivatorRankItem,
@@ -12,6 +12,7 @@ import type {
 import {
   CheckCircle2,
   Flame,
+  Minimize2,
   Music,
   Play,
   Plus,
@@ -37,6 +38,7 @@ interface PomodoroAltarProps {
   onRefreshAll: () => Promise<void>;
   onNotify: (msg: string) => void;
   onUpdatePreferences: (partial: Record<string, unknown>, immediate?: boolean) => Promise<void>;
+  onOpenMiniTimer?: () => void;
 }
 
 const FOCUS_PRESETS = [1, 15, 25, 45, 60];
@@ -52,6 +54,7 @@ export function PomodoroAltar({
   onRefreshAll,
   onNotify,
   onUpdatePreferences,
+  onOpenMiniTimer,
 }: PomodoroAltarProps) {
   const [mode, setMode] = useState<"FOCUS" | "SHORT_BREAK" | "LONG_BREAK">(
     activeSession?.mode || "FOCUS"
@@ -620,7 +623,54 @@ export function PomodoroAltar({
                 Xuất Quan Sớm (Hủy)
               </button>
             )}
+            {onOpenMiniTimer && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={onOpenMiniTimer}
+                id="btn-altar-mini-timer"
+                title="Thu nhỏ chỉ còn đồng hồ nổi"
+              >
+                <Minimize2 size={16} />
+                Thu nhỏ
+              </button>
+            )}
           </div>
+
+          {/* Active YouTube Audio Embed Player (plays & loops YouTube links cleanly) */}
+          {(() => {
+            if (activeLocalSoundId) return null;
+            const activeCustom = (user.preferences.customSounds || []).find(
+              (s) => s.id === user.preferences.ambientMode
+            );
+            const ytId = activeCustom ? extractYouTubeId(activeCustom.url) : null;
+            if (!activeCustom || !ytId) return null;
+            return (
+              <div className="yt-player-bar" style={{ marginBottom: 16 }}>
+                <div className="yt-player-head">
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <Music size={14} color="var(--accent-primary)" />
+                    Đang phát YouTube: <strong>{activeCustom.name}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => onUpdatePreferences({ ambientMode: "silent" })}
+                  >
+                    Tắt nhạc
+                  </button>
+                </div>
+                <iframe
+                  width="100%"
+                  height="86"
+                  src={`https://www.youtube.com/embed/${ytId}?autoplay=1&loop=1&playlist=${ytId}&rel=0`}
+                  title={activeCustom.name}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  style={{ border: 0, display: "block" }}
+                />
+              </div>
+            );
+          })()}
 
           <div className="altar-footer-bar">
             <div className="row-wrap">
@@ -711,7 +761,7 @@ export function PomodoroAltar({
               }}
             >
               <div className="row-wrap" style={{ justifyContent: "space-between" }}>
-                <strong style={{ fontSize: "0.92rem" }}>Kho Âm Luật Tùy Chỉnh</strong>
+                <strong style={{ fontSize: "0.92rem" }}>Kho Âm Luật Tùy Chỉnh (Hỗ trợ YouTube & MP3)</strong>
                 <label className="row-wrap" style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
                   <span>Âm lượng: {Math.round((user.preferences.ambientVolume ?? 0.6) * 100)}%</span>
                   <input
@@ -763,17 +813,21 @@ export function PomodoroAltar({
                 </button>
               </div>
 
-              {/* Add persistent audio URL */}
+              {/* Add persistent YouTube or direct MP3 URL */}
               <form
                 className="row-wrap"
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  const name = newSoundName.trim();
                   const url = newSoundUrl.trim();
-                  if (!name || !url) return;
+                  if (!url) return;
+                  const ytId = extractYouTubeId(url);
+                  const name = (
+                    newSoundName.trim() ||
+                    (ytId ? "Nhạc YouTube Cổ Phong" : "Âm Thanh Tùy Chỉnh")
+                  ).slice(0, 40);
                   const item = {
                     id: `snd_${Date.now()}`,
-                    name: name.slice(0, 40),
+                    name,
                     url,
                   };
                   const nextList = [...(user.preferences.customSounds || []), item];
@@ -785,26 +839,31 @@ export function PomodoroAltar({
                   });
                   setNewSoundName("");
                   setNewSoundUrl("");
-                  onNotify(`Đã thêm & đang phát "${item.name}"!`);
+                  onNotify(
+                    ytId
+                      ? `Đã lưu & mở trình phát YouTube "${item.name}"!`
+                      : `Đã thêm & đang phát "${item.name}"!`
+                  );
                 }}
               >
                 <input
                   className="input"
                   style={{ flex: "1 1 140px" }}
-                  placeholder="Tên âm thanh (vd: Đàn Tranh)"
+                  placeholder="Tên bài (vd: Cổ Cầm Thiền)"
                   value={newSoundName}
                   onChange={(e) => setNewSoundName(e.target.value)}
                 />
                 <input
                   className="input"
-                  style={{ flex: "2 1 200px" }}
-                  placeholder="Link file .mp3 / .ogg trực tiếp (https://...)"
+                  style={{ flex: "2 1 220px" }}
+                  placeholder="Dán link YouTube (youtube.com / youtu.be) hoặc .mp3"
                   value={newSoundUrl}
                   onChange={(e) => setNewSoundUrl(e.target.value)}
+                  required
                 />
                 <button type="submit" className="btn btn-primary btn-sm" id="btn-add-url-sound">
                   <Plus size={14} />
-                  Lưu link
+                  Lưu & Phát
                 </button>
               </form>
 

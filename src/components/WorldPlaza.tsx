@@ -414,6 +414,54 @@ export function WorldPlaza({
         </div>
       </div>
 
+      {/* All Real Accounts Joined */}
+      <section className="surface">
+        <div className="surface-header">
+          <div>
+            <h2>Danh Sách Đạo Hữu Đã Tham Gia ({(world?.realMembers || []).length})</h2>
+            <p className="surface-subtitle">
+              Toàn bộ các tài khoản người thật đã nhập môn & đăng nhập thành công trên hệ thống
+            </p>
+          </div>
+          <Users size={18} color="var(--accent-primary)" />
+        </div>
+
+        <div className="stack-sm">
+          {(world?.realMembers || []).length === 0 ? (
+            <p className="surface-subtitle">Chưa có đạo hữu nào tham gia.</p>
+          ) : (
+            (world?.realMembers || []).map((m) => {
+              const isMe = m.id === user.id;
+              return (
+                <div
+                  key={m.id}
+                  className={`list-item ${isMe ? "selected" : ""}`}
+                >
+                  <div className="bot-name-line">
+                    <span className="sect-dot" style={{ background: m.sectColor }} />
+                    <strong>{m.daoHieu}</strong>
+                    <span className="font-mono" style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                      @{m.username}
+                    </span>
+                    {isMe && <span className="tag">Bạn</span>}
+                    <span className="list-item-sub">· {m.sectName}</span>
+                  </div>
+                  <div className="row-wrap" style={{ gap: 8 }}>
+                    <span className="tag">{m.realmName}</span>
+                    <span className="font-mono" style={{ fontSize: "0.82rem", fontWeight: 600 }}>
+                      {m.currentExp.toLocaleString("vi-VN")} Linh Khí
+                    </span>
+                    <span className="list-item-sub">
+                      Nhập môn: {new Date(m.createdAt).toLocaleDateString("vi-VN")}
+                    </span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </section>
+
       {/* Cultivator Leaderboard */}
       <section className="surface">
         <div className="surface-header">

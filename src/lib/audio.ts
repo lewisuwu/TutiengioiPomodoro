@@ -1,5 +1,22 @@
 "use client";
 
+export function extractYouTubeId(rawUrl: string): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  const patterns = [
+    /(?:youtube\.com\/watch\?.*v=)([a-zA-Z0-9_-]{11})/,
+    /(?:youtu\.be\/)([a-zA-Z0-9_-]{11})/,
+    /(?:youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/,
+    /(?:youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/,
+    /(?:youtube\.com\/live\/)([a-zA-Z0-9_-]{11})/,
+  ];
+  for (const re of patterns) {
+    const m = trimmed.match(re);
+    if (m && m[1]) return m[1];
+  }
+  return null;
+}
+
 class XianxiaAudioEngine {
   private ctx: AudioContext | null = null;
   private ambientNode: AudioNode | null = null;
@@ -76,6 +93,8 @@ class XianxiaAudioEngine {
 
     if (mode !== "rain" && mode !== "wind") {
       if (!customUrl || typeof window === "undefined") return;
+      // YouTube links are played by the embedded YouTube iframe player
+      if (extractYouTubeId(customUrl)) return;
       const audio = new Audio(customUrl);
       audio.loop = true;
       audio.volume = this.volume;

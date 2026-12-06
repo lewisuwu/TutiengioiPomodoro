@@ -457,12 +457,31 @@ button {
   border: 1px solid transparent;
   font-size: 0.9rem;
   font-weight: 600;
-  transition: transform 0.12s ease, background-color 0.18s ease,
-    border-color 0.18s ease, opacity 0.18s ease;
+  will-change: transform;
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    opacity 140ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: scale(0.96);
+  box-shadow: none;
+}
+
+.btn:focus-visible,
+.nav-tab:focus-visible,
+.mode-btn:focus-visible,
+.preset-chip:focus-visible,
+.theme-quick-btn:focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
 }
 
 .btn:disabled {
@@ -1079,7 +1098,7 @@ button {
   word-break: break-all;
 }
 
-/* ---------- Xianxia Gate-Opening Mist & Progress Loader ---------- */
+/* ---------- Xianxia Gate-Opening Parting Doors & Mist Loader ---------- */
 
 .gate-loader {
   position: fixed;
@@ -1088,26 +1107,57 @@ button {
   display: grid;
   place-items: center;
   overflow: hidden;
-  background: var(--bg-page);
   padding: 24px;
-  transition: opacity 0.35s ease, visibility 0.35s ease;
+  pointer-events: auto;
 }
 
 .gate-loader.closing {
-  opacity: 0;
-  visibility: hidden;
   pointer-events: none;
 }
 
-.gate-backdrop-art {
+.gate-door {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50.5%;
+  background-color: var(--bg-page);
+  background-image: var(--paper-grain);
+  background-size: 18px 18px;
+  overflow: hidden;
+  z-index: 1;
+  will-change: transform;
+  transition: transform 0.78s cubic-bezier(0.76, 0, 0.24, 1);
+}
+
+.gate-door-left {
+  left: 0;
+  border-right: 1px solid var(--border-strong);
+  box-shadow: 8px 0 32px rgba(0, 0, 0, 0.12);
+}
+
+.gate-door-right {
+  right: 0;
+  border-left: 1px solid var(--border-strong);
+  box-shadow: -8px 0 32px rgba(0, 0, 0, 0.12);
+}
+
+.gate-door::before {
+  content: "";
   position: absolute;
   inset: -20px;
   background-image: var(--hero-image);
   background-size: cover;
   background-position: center;
-  opacity: 0.24;
-  filter: blur(2px);
-  pointer-events: none;
+  opacity: 0.26;
+  filter: blur(1.5px);
+}
+
+.gate-loader.closing .gate-door-left {
+  transform: translate3d(-105%, 0, 0);
+}
+
+.gate-loader.closing .gate-door-right {
+  transform: translate3d(105%, 0, 0);
 }
 
 .gate-mist {
@@ -1116,7 +1166,9 @@ button {
   height: 55%;
   border-radius: 50%;
   pointer-events: none;
-  will-change: transform;
+  z-index: 2;
+  will-change: transform, opacity;
+  transition: transform 0.78s cubic-bezier(0.76, 0, 0.24, 1), opacity 0.65s ease;
 }
 
 .gate-mist-1 {
@@ -1124,8 +1176,8 @@ button {
   left: -25%;
   background: radial-gradient(
     ellipse at center,
-    rgba(255, 252, 245, 0.72) 0%,
-    rgba(243, 237, 226, 0.32) 45%,
+    rgba(255, 252, 245, 0.78) 0%,
+    rgba(243, 237, 226, 0.35) 45%,
     transparent 74%
   );
   animation: driftMistRight 11s ease-in-out infinite alternate;
@@ -1136,8 +1188,8 @@ button {
   right: -25%;
   background: radial-gradient(
     ellipse at center,
-    rgba(235, 241, 238, 0.65) 0%,
-    rgba(220, 230, 224, 0.25) 48%,
+    rgba(235, 241, 238, 0.72) 0%,
+    rgba(220, 230, 224, 0.28) 48%,
     transparent 75%
   );
   animation: driftMistLeft 13s ease-in-out infinite alternate;
@@ -1149,10 +1201,24 @@ button {
   height: 44%;
   background: radial-gradient(
     ellipse at center,
-    rgba(255, 250, 240, 0.48) 0%,
+    rgba(255, 250, 240, 0.52) 0%,
     transparent 70%
   );
   animation: driftMistRight 9s ease-in-out infinite alternate-reverse;
+}
+
+.gate-loader.closing .gate-mist-1 {
+  transform: translate3d(-55%, -10%, 0) scale(1.2);
+  opacity: 0;
+}
+
+.gate-loader.closing .gate-mist-2 {
+  transform: translate3d(55%, 10%, 0) scale(1.2);
+  opacity: 0;
+}
+
+.gate-loader.closing .gate-mist-3 {
+  opacity: 0;
 }
 
 [data-theme="night"] .gate-mist-1,
@@ -1185,6 +1251,13 @@ button {
   align-items: center;
   text-align: center;
   gap: 16px;
+  will-change: transform, opacity;
+  transition: transform 0.42s ease, opacity 0.36s ease;
+}
+
+.gate-loader.closing .gate-center {
+  transform: scale(1.08);
+  opacity: 0;
 }
 
 .gate-formation {
@@ -1269,6 +1342,76 @@ button {
   justify-content: space-between;
   font-size: 0.78rem;
   color: var(--text-muted);
+}
+
+/* ---------- Mini Floating Timer Pop-up ---------- */
+
+.mini-timer-popup {
+  position: fixed;
+  bottom: 22px;
+  left: 22px;
+  z-index: 55;
+  width: 248px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: popIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mini-timer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.mini-timer-digits {
+  font-size: 2.15rem;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  letter-spacing: -0.02em;
+}
+
+/* ---------- YouTube Audio Embed Strip ---------- */
+
+.yt-player-bar {
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+}
+
+.yt-player-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 @keyframes driftMistRight {
