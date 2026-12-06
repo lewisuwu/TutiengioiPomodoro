@@ -145,7 +145,7 @@ class XianxiaAudioEngine {
     });
   }
 
-  /** Synthesize an epic fiery explosion + celestial gong for Thiên Đạo Lewis broadcasts */
+  /** Synthesize an epic deep explosion + thunder shock + celestial chime for Thiên Đạo Lewis broadcasts */
   playThienDaoBoom() {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -153,16 +153,16 @@ class XianxiaAudioEngine {
     const now = ctx.currentTime;
     const volScale = Math.max(0.45, this.volume);
 
-    // 1. Sub-bass impact sweep (145 Hz -> 34 Hz)
+    // 1. Deeper sub-bass detonation impact (175 Hz -> 26 Hz over 0.68s)
     const impactOsc = ctx.createOscillator();
     const impactGain = ctx.createGain();
     impactOsc.type = "triangle";
-    impactOsc.frequency.setValueAtTime(145, now);
-    impactOsc.frequency.exponentialRampToValueAtTime(34, now + 0.55);
+    impactOsc.frequency.setValueAtTime(175, now);
+    impactOsc.frequency.exponentialRampToValueAtTime(26, now + 0.68);
 
     impactGain.gain.setValueAtTime(0.0001, now);
-    impactGain.gain.exponentialRampToValueAtTime(0.32 * volScale, now + 0.01);
-    impactGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+    impactGain.gain.exponentialRampToValueAtTime(0.42 * volScale, now + 0.012);
+    impactGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
 
     impactOsc.connect(impactGain);
     impactGain.connect(ctx.destination);
@@ -175,55 +175,74 @@ class XianxiaAudioEngine {
       }
     };
     impactOsc.start(now);
-    impactOsc.stop(now + 0.62);
+    impactOsc.stop(now + 0.74);
 
-    // 2. Fiery explosion crackle noise burst (0.65s filtered noise)
-    const bufLen = Math.floor(ctx.sampleRate * 0.65);
+    // 2. Dual-stage explosion noise burst (0.85s): lowpass 520 Hz rumble + bandpass 1100 Hz shock crack
+    const bufLen = Math.floor(ctx.sampleRate * 0.85);
     const buffer = ctx.createBuffer(1, bufLen, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufLen; i++) {
-      const env = Math.pow(1 - i / bufLen, 2.2);
+      const env = Math.pow(1 - i / bufLen, 2.0);
       data[i] = (Math.random() * 2 - 1) * env;
     }
 
-    const noiseSrc = ctx.createBufferSource();
-    noiseSrc.buffer = buffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.value = 850;
-    filter.Q.value = 0.7;
-
-    const noiseGain = ctx.createGain();
-    noiseGain.gain.value = 0.34 * volScale;
-
-    noiseSrc.connect(filter);
-    filter.connect(noiseGain);
-    noiseGain.connect(ctx.destination);
-    noiseSrc.onended = () => {
+    const rumbleSrc = ctx.createBufferSource();
+    rumbleSrc.buffer = buffer;
+    const rumbleFilter = ctx.createBiquadFilter();
+    rumbleFilter.type = "lowpass";
+    rumbleFilter.frequency.value = 520;
+    const rumbleGain = ctx.createGain();
+    rumbleGain.gain.value = 0.38 * volScale;
+    rumbleSrc.connect(rumbleFilter);
+    rumbleFilter.connect(rumbleGain);
+    rumbleGain.connect(ctx.destination);
+    rumbleSrc.onended = () => {
       try {
-        noiseSrc.disconnect();
-        filter.disconnect();
-        noiseGain.disconnect();
+        rumbleSrc.disconnect();
+        rumbleFilter.disconnect();
+        rumbleGain.disconnect();
       } catch {
         // ignore
       }
     };
-    noiseSrc.start(now);
+    rumbleSrc.start(now);
 
-    // 3. Majestic golden celestial chord / gong
-    const chord = [523.25, 783.99, 1046.5, 1318.51];
+    const crackSrc = ctx.createBufferSource();
+    crackSrc.buffer = buffer;
+    const crackFilter = ctx.createBiquadFilter();
+    crackFilter.type = "bandpass";
+    crackFilter.frequency.value = 1100;
+    crackFilter.Q.value = 0.75;
+    const crackGain = ctx.createGain();
+    crackGain.gain.setValueAtTime(0.32 * volScale, now);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    crackSrc.connect(crackFilter);
+    crackFilter.connect(crackGain);
+    crackGain.connect(ctx.destination);
+    crackSrc.onended = () => {
+      try {
+        crackSrc.disconnect();
+        crackFilter.disconnect();
+        crackGain.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+    crackSrc.start(now);
+
+    // 3. Resonant golden celestial bell chord
+    const chord = [392.0, 587.33, 783.99, 1174.66];
     chord.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const start = now + idx * 0.04;
+      const start = now + idx * 0.045;
       osc.type = "sine";
       osc.frequency.setValueAtTime(freq, start);
 
       const peak = (0.16 * volScale) / (1 + idx * 0.25);
       gain.gain.setValueAtTime(0.0001, start);
       gain.gain.exponentialRampToValueAtTime(peak, start + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.6);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.9);
 
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -236,7 +255,7 @@ class XianxiaAudioEngine {
         }
       };
       osc.start(start);
-      osc.stop(start + 1.65);
+      osc.stop(start + 1.95);
     });
   }
 

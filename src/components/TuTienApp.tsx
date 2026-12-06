@@ -1370,10 +1370,48 @@ export function TuTienApp() {
           >
             {joinPopup.isThienDao ? (
               <>
+                <span className="td-blast-core" aria-hidden="true" />
                 <span className="td-shockwave" aria-hidden="true" />
                 <span className="td-shockwave td-shockwave-2" aria-hidden="true" />
+                <span className="td-shockwave td-shockwave-3" aria-hidden="true" />
                 <span className="td-flame-aura" aria-hidden="true" />
                 <span className="td-flash" aria-hidden="true" />
+                <span className="td-cloud td-cloud-mist-1" aria-hidden="true" />
+                <span className="td-cloud td-cloud-mist-2" aria-hidden="true" />
+                <svg
+                  className="td-cloud-svg td-cloud-svg-1"
+                  viewBox="0 0 120 44"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="currentColor"
+                    d="M14 34c-6 0-11-4.5-11-10.2C3 18.6 7 14.4 12.2 14c2.1-6 7.8-10 14.5-10 6.8 0 12.6 4.2 14.6 10.3 2-.9 4.2-1.4 6.6-1.4 8 0 14.6 6.2 15.2 14 2.1-1.3 4.6-2.1 7.3-2.1 6.7 0 12.1 4.1 12.6 9.2H14z"
+                  />
+                  <path
+                    fill="none"
+                    stroke="rgba(214, 184, 118, 0.55)"
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                    d="M84 34c7.5 0 13.5-4.4 13.5-9.8 0-4.6-4.2-8.2-9.2-8.2-4.2 0-7.2 2.8-7.2 6 0 2.6 2 4.5 4.6 4.5"
+                  />
+                </svg>
+                <svg
+                  className="td-cloud-svg td-cloud-svg-2"
+                  viewBox="0 0 120 44"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="currentColor"
+                    d="M106 34c6 0 11-4.5 11-10.2 0-5.2-4-9.4-9.2-9.8C105.7 8 100 4 93.3 4c-6.8 0-12.6 4.2-14.6 10.3-2-.9-4.2-1.4-6.6-1.4-8 0-14.6 6.2-15.2 14-2.1-1.3-4.6-2.1-7.3-2.1-6.7 0-12.1 4.1-12.6 9.2H106z"
+                  />
+                  <path
+                    fill="none"
+                    stroke="rgba(165, 200, 194, 0.5)"
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                    d="M36 34c-7.5 0-13.5-4.4-13.5-9.8 0-4.6 4.2-8.2 9.2-8.2 4.2 0 7.2 2.8 7.2 6 0 2.6-2 4.5-4.6 4.5"
+                  />
+                </svg>
                 <span className="td-spark td-spark-1" aria-hidden="true" />
                 <span className="td-spark td-spark-2" aria-hidden="true" />
                 <span className="td-spark td-spark-3" aria-hidden="true" />
@@ -1386,6 +1424,12 @@ export function TuTienApp() {
                 <span className="td-spark td-spark-10" aria-hidden="true" />
                 <span className="td-spark td-spark-11" aria-hidden="true" />
                 <span className="td-spark td-spark-12" aria-hidden="true" />
+                <span className="td-spark td-ray td-spark-13" aria-hidden="true" />
+                <span className="td-spark td-ray td-spark-14" aria-hidden="true" />
+                <span className="td-spark td-ray td-spark-15" aria-hidden="true" />
+                <span className="td-spark td-ray td-spark-16" aria-hidden="true" />
+                <span className="td-spark td-ray td-spark-17" aria-hidden="true" />
+                <span className="td-spark td-ray td-spark-18" aria-hidden="true" />
                 <div className="td-emblem" aria-hidden="true">
                   <Crown size={18} />
                 </div>
