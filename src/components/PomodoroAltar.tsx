@@ -293,9 +293,14 @@ export function PomodoroAltar({
 
   async function handleCancel() {
     if (!activeSession) return;
-    const msg = user.preferences.strictMode
+    const isFocus = activeSession.mode === "FOCUS";
+    const breakLabel =
+      activeSession.mode === "LONG_BREAK" ? "Tĩnh Dưỡng" : "Điều Tức";
+    const msg = !isFocus
+      ? `Kết thúc sớm phiên ${breakLabel}? (Không tính vào số lần hủy /15)`
+      : user.preferences.strictMode
       ? "Đang bật Chế độ Nghiêm Khắc: Hủy giữa chừng sẽ bị Tẩu Hỏa Nhập Ma (mất nhẹ 5% Tu Vi tầng này). Bạn chắc chắn muốn dừng?"
-      : "Bạn chắc chắn muốn xuất quan sớm? Phiên này sẽ không được tính Tu Vi.";
+      : "Bạn chắc chắn muốn xuất quan sớm? Phiên này sẽ không được tính Tu Vi và tính +1 lần hủy (/15).";
     if (!window.confirm(msg)) return;
 
     const sessionToCancel = activeSession;
@@ -305,7 +310,12 @@ export function PomodoroAltar({
       audioEngine.stopAmbient();
     }
 
-    if (sessionToCancel.id.startsWith("temp_")) return;
+    if (sessionToCancel.id.startsWith("temp_")) {
+      if (!isFocus) {
+        onNotify(`Đã kết thúc sớm phiên ${breakLabel} (không tính vào số lần hủy /15).`);
+      }
+      return;
+    }
 
     try {
       const res = await fetch(`/api/sessions/${sessionToCancel.id}/cancel`, {
@@ -313,7 +323,11 @@ export function PomodoroAltar({
       });
       const data = await res.json();
       if (res.ok) {
-        if (data.becameMortal) {
+        if (data.countedAsCancel === false || !isFocus) {
+          onNotify(
+            `Đã kết thúc sớm phiên ${breakLabel} (không tính vào số lần hủy /15).`
+          );
+        } else if (data.becameMortal) {
           onNotify(
             "Hủy bế quan quá 15 lần! Đạo tâm sụp đổ bị đọa xuống làm Phàm Nhân — hãy hoàn thành 30 phút Pomodoro để tái nhập Tiên Lộ."
           );
@@ -624,7 +638,11 @@ export function PomodoroAltar({
                 style={{ minWidth: 210, padding: "12px 24px" }}
               >
                 <Play size={18} />
-                {mode === "FOCUS" ? "Bắt Đầu Bế Quan" : "Bắt Đầu Điều Tức"}
+                {mode === "FOCUS"
+                  ? "Bắt Đầu Bế Quan"
+                  : mode === "LONG_BREAK"
+                  ? "Bắt Đầu Tĩnh Dưỡng"
+                  : "Bắt Đầu Điều Tức"}
               </button>
             ) : (
               <button

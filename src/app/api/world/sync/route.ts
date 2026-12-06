@@ -3,47 +3,72 @@ import { prisma } from "@/lib/prisma";
 import { getActiveMeditatingBots, simulateWorldBots } from "@/lib/botSimulator";
 import { getRealmByLevel } from "@/lib/realms";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
     await simulateWorldBots();
 
-    const [activeBots, activeRealSessions, sects, topCultivators, realUsers, logs] =
-      await Promise.all([
-        getActiveMeditatingBots(),
-        prisma.focusSession.findMany({
-          where: {
-            status: "IN_PROGRESS",
-            user: { isBot: false },
+    const thirtySecAgo = new Date(Date.now() - 30_000);
+
+    const [
+      activeBots,
+      activeRealSessions,
+      sects,
+      topCultivators,
+      realUsers,
+      logs,
+      recentJoins,
+    ] = await Promise.all([
+      getActiveMeditatingBots(),
+      prisma.focusSession.findMany({
+        where: {
+          status: "IN_PROGRESS",
+          user: { isBot: false },
+        },
+        orderBy: { startedAt: "desc" },
+        include: {
+          user: {
+            include: { sect: { select: { name: true, accentColor: true } } },
           },
-          orderBy: { startedAt: "desc" },
-          include: {
-            user: {
-              include: { sect: { select: { name: true, accentColor: true } } },
-            },
-            task: { select: { title: true } },
-          },
-        }),
-        prisma.sect.findMany({
-          orderBy: { totalContribution: "desc" },
-          include: {
-            _count: { select: { members: true } },
-          },
-        }),
-        prisma.user.findMany({
-          orderBy: [{ currentExp: "desc" }, { realmLevel: "desc" }],
-          take: 30,
-          include: { sect: { select: { id: true, name: true, accentColor: true } } },
-        }),
-        prisma.user.findMany({
-          where: { isBot: false },
-          orderBy: { createdAt: "desc" },
-          include: { sect: { select: { id: true, name: true, accentColor: true } } },
-        }),
-        prisma.worldLog.findMany({
-          orderBy: { createdAt: "desc" },
-          take: 25,
-        }),
-      ]);
+          task: { select: { title: true } },
+        },
+      }),
+      prisma.sect.findMany({
+        orderBy: { totalContribution: "desc" },
+        include: {
+          _count: { select: { members: true } },
+        },
+      }),
+      prisma.user.findMany({
+        orderBy: [{ currentExp: "desc" }, { realmLevel: "desc" }],
+        take: 30,
+        include: { sect: { select: { id: true, name: true, accentColor: true } } },
+      }),
+      prisma.user.findMany({
+        where: { isBot: false },
+        orderBy: { createdAt: "desc" },
+        include: { sect: { select: { id: true, name: true, accentColor: true } } },
+      }),
+      prisma.worldLog.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 25,
+      }),
+      prisma.worldLog.findMany({
+        where: {
+          eventType: "USER_JOINED",
+          createdAt: { gte: thirtySecAgo },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+        select: {
+          id: true,
+          userId: true,
+          message: true,
+          createdAt: true,
+        },
+      }),
+    ]);
 
     const nowMs = Date.now();
     const realMeditating = activeRealSessions
@@ -120,6 +145,12 @@ export async function GET() {
         };
       }),
       worldLogs: logs,
+      recentJoins: recentJoins.map((j) => ({
+        id: j.id,
+        userId: j.userId,
+        message: j.message,
+        createdAt: j.createdAt.toISOString(),
+      })),
     });
   } catch (err) {
     console.error("GET /api/world/sync error:", err);

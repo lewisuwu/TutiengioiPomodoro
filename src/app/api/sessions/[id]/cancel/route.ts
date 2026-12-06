@@ -95,6 +95,8 @@ export async function POST(
 
     return NextResponse.json({
       ok: true,
+      mode: session.mode,
+      countedAsCancel: session.mode === "FOCUS",
       expLost,
       cancelCount: nextCancelCount,
       demoted,

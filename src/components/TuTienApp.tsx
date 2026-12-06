@@ -132,7 +132,10 @@ export function TuTienApp() {
 
   const fetchWorld = useCallback(async () => {
     try {
-      const res = await fetch("/api/world/sync", { credentials: "same-origin" });
+      const res = await fetch("/api/world/sync", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
       if (res.ok) {
         const data = await res.json();
         setWorld(data);
@@ -199,7 +202,7 @@ export function TuTienApp() {
               if (tData?.tasks) setTasks(tData.tasks);
             })
             .catch(() => {}),
-          fetch("/api/world/sync", { credentials: "same-origin" })
+          fetch("/api/world/sync", { credentials: "same-origin", cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
             .then((wData) => {
               if (wData) setWorld(wData);
@@ -262,7 +265,7 @@ export function TuTienApp() {
   const [welcomeLineIdx, setWelcomeLineIdx] = useState(0);
   const welcomeAudioRef = React.useRef<HTMLAudioElement | null>(null);
   const welcomePlayedForUserRef = React.useRef<string | null>(null);
-  const seenJoinLogIdRef = React.useRef<string | null>(null);
+  const seenJoinIdsRef = React.useRef<Set<string>>(new Set());
 
   const startWelcomeAudioAndSubtitles = useCallback(() => {
     try {
@@ -307,54 +310,37 @@ export function TuTienApp() {
     }
   }, []);
 
-  // Poll ultra-lightweight /api/world/events every 5s so ALL online users see "<username> vừa vào tu luyện!" live
+  // Show each recent login event (from world/sync within last 30s) exactly ONCE on every online machine
   useEffect(() => {
-    if (!user) return;
+    const joins = world?.recentJoins;
+    if (!joins || joins.length === 0) return;
 
-    const checkJoinEvent = async () => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-        return;
-      }
-      try {
-        const res = await fetch("/api/world/events", { credentials: "same-origin" });
-        if (!res.ok) return;
-        const data = await res.json();
-        const latestJoin = data?.latestJoin;
-        if (!latestJoin?.id) return;
+    const unseen = joins.filter((ev) => !seenJoinIdsRef.current.has(ev.id));
+    if (unseen.length === 0) return;
 
-        if (seenJoinLogIdRef.current === null) {
-          seenJoinLogIdRef.current = latestJoin.id;
-          return;
-        }
-        if (seenJoinLogIdRef.current !== latestJoin.id) {
-          seenJoinLogIdRef.current = latestJoin.id;
-          notify(latestJoin.message);
-        }
-      } catch {
-        // ignore transient network glitches
-      }
-    };
-
-    void checkJoinEvent();
-    const id = setInterval(() => void checkJoinEvent(), 5000);
-    return () => clearInterval(id);
-  }, [user, notify]);
+    for (const ev of unseen) {
+      seenJoinIdsRef.current.add(ev.id);
+    }
+    notify(unseen[0].message);
+  }, [world?.recentJoins, notify]);
 
   useEffect(() => {
     if (!user || !gateReady) return;
     if (welcomePlayedForUserRef.current) return;
     welcomePlayedForUserRef.current = user.id;
 
-    notify(`${user.daoHieu} (${user.username}) vừa vào tu luyện!`);
     startWelcomeAudioAndSubtitles();
-  }, [user, gateReady, startWelcomeAudioAndSubtitles, notify]);
+  }, [user, gateReady, startWelcomeAudioAndSubtitles]);
 
-  // Periodically refresh bot plaza every 60 seconds while logged in
+  // Periodically sync world (bots + recent login broadcasts) every 7 seconds while online
   useEffect(() => {
     if (!user) return;
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
       fetchWorld().catch(() => {});
-    }, 60000);
+    }, 7000);
     return () => clearInterval(timer);
   }, [user, fetchWorld]);
 
