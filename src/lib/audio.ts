@@ -76,6 +76,7 @@ class XianxiaAudioEngine {
   private ambientNode: AudioNode | null = null;
   private ambientGain: GainNode | null = null;
   private customAudio: HTMLAudioElement | null = null;
+  private currentAmbientKey = "";
   private volume = 0.6;
 
   private ensureContext(): AudioContext | null {
@@ -131,6 +132,14 @@ class XianxiaAudioEngine {
 
       osc.connect(g);
       g.connect(ctx.destination);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
       osc.start(now + start);
       osc.stop(now + start + dur + 0.03);
     });
@@ -166,6 +175,14 @@ class XianxiaAudioEngine {
 
       osc.connect(gain);
       gain.connect(ctx.destination);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+        } catch {
+          // ignore
+        }
+      };
       osc.start(now + idx * 0.06);
       osc.stop(now + idx * 0.06 + (type === "start" ? 1.5 : 3.4));
     });
@@ -208,6 +225,16 @@ class XianxiaAudioEngine {
 
   /** Start or stop built-in Web Audio ambient rain/wind, default /daohuu.mp3, OR custom audio URL/file */
   setAmbient(mode: string, customUrl?: string) {
+    const key = `${mode}|${customUrl || ""}`;
+    if (
+      mode &&
+      mode !== "silent" &&
+      key === this.currentAmbientKey &&
+      (this.ambientNode || this.customAudio)
+    ) {
+      return;
+    }
+
     this.stopAmbient();
     if (!mode || mode === "silent") return;
 
@@ -223,6 +250,7 @@ class XianxiaAudioEngine {
       audio.volume = this.volume;
       audio.play().catch(() => {});
       this.customAudio = audio;
+      this.currentAmbientKey = key;
       return;
     }
 
@@ -266,9 +294,11 @@ class XianxiaAudioEngine {
 
     this.ambientNode = noise;
     this.ambientGain = gain;
+    this.currentAmbientKey = key;
   }
 
   stopAmbient() {
+    this.currentAmbientKey = "";
     if (this.ambientNode) {
       try {
         (this.ambientNode as AudioBufferSourceNode).stop();

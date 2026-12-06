@@ -9,14 +9,14 @@ import type {
   UserProfile,
   WorldSyncData,
 } from "@/lib/types";
-import { AuthGate } from "./AuthGate";
+import { AuthGate, type AuthPayload } from "./AuthGate";
 import { PomodoroAltar } from "./PomodoroAltar";
 import { WorldPlaza } from "./WorldPlaza";
 import { CultivationCodex } from "./CultivationCodex";
 import { DongPhuSettings } from "./DongPhuSettings";
 import { BreakthroughModal } from "./BreakthroughModal";
 import { ThienDaoPanel } from "./ThienDaoPanel";
-import { audioEngine, DAOHUU_SUBTITLES, DEFAULT_TRACKS } from "@/lib/audio";
+import { audioEngine, DAOHUU_SUBTITLES, DEFAULT_TRACKS, extractYouTubeId } from "@/lib/audio";
 import { pipTimer } from "@/lib/pipTimer";
 import {
   BookOpen,
@@ -126,9 +126,14 @@ export function TuTienApp() {
   const [miniTimerOpen, setMiniTimerOpen] = useState(false);
   const [pipOpen, setPipOpen] = useState(false);
   const pipToggleHandlerRef = React.useRef<() => void>(() => {});
+  const pipCompleteHandlerRef = React.useRef<() => void>(() => {});
   const [showWelcomeBanner, setShowWelcomeBanner] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [activeSession, setActiveSession] = useState<FocusSessionItem | null>(null);
+  const activeSessionRef = React.useRef<FocusSessionItem | null>(null);
+  const miniActionBusyRef = React.useRef(false);
+  const cancelledTempIdRef = React.useRef<string | null>(null);
+  const pipCompletingRef = React.useRef<string | null>(null);
   const [recentSessions, setRecentSessions] = useState<FocusSessionItem[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [world, setWorld] = useState<WorldSyncData | null>(null);
@@ -136,7 +141,10 @@ export function TuTienApp() {
   const [toast, setToast] = useState<string | null>(null);
   const [joinPopup, setJoinPopup] = useState<{ key: string; message: string } | null>(null);
 
-  const activeSessionId = activeSession?.id ?? null;
+  useEffect(() => {
+    activeSessionRef.current = activeSession;
+  }, [activeSession]);
+
   const activeSessionStatus = activeSession?.status ?? null;
   const activeSessionStartedAt = activeSession?.startedAt ?? null;
   const activeSessionPlannedMinutes = activeSession?.plannedMinutes ?? null;
@@ -145,39 +153,27 @@ export function TuTienApp() {
   const userTheme = user?.preferences.theme ?? "ink";
   const userDefaultFocusMinutes = user?.preferences.defaultFocusMinutes || 25;
 
-  // Lightweight ticker: ONLY runs while the PiP window is open and writes straight into the PiP DOM
-  // (no React setState -> the whole app no longer re-renders every second when "Thu nhỏ" is on)
+  // Sync session state with PiP window ONLY when state changes — ZERO setInterval in React!
   useEffect(() => {
     if (!pipOpen || !userRealmName) return;
-    const sessionSnap =
-      activeSessionId && activeSessionStatus === "IN_PROGRESS" && activeSessionStartedAt && activeSessionPlannedMinutes
-        ? ({
-            id: activeSessionId,
-            status: activeSessionStatus,
-            startedAt: activeSessionStartedAt,
-            plannedMinutes: activeSessionPlannedMinutes,
-          } as FocusSessionItem)
-        : null;
-    const push = () => {
-      if (!pipTimer.isOpen()) return;
-      const t = computeTimerSnapshot(sessionSnap, userDefaultFocusMinutes);
-      pipTimer.update({
-        mm: t.mm,
-        ss: t.ss,
-        pct: t.pct,
-        isRunning: t.running,
-        realmName: userRealmName,
-        daoHieu: userDaoHieu,
-        theme: userTheme,
-      });
-    };
-    push();
-    if (!sessionSnap) return;
-    const id = setInterval(push, 1000);
-    return () => clearInterval(id);
+    const isRunning = activeSessionStatus === "IN_PROGRESS" && Boolean(activeSessionStartedAt);
+    const totalSec =
+      (isRunning && activeSessionPlannedMinutes
+        ? activeSessionPlannedMinutes
+        : userDefaultFocusMinutes) * 60;
+    const startedAtMs =
+      isRunning && activeSessionStartedAt ? new Date(activeSessionStartedAt).getTime() : null;
+
+    pipTimer.syncSession({
+      isRunning,
+      startedAtMs,
+      totalSec,
+      realmName: userRealmName,
+      daoHieu: userDaoHieu,
+      theme: userTheme,
+    });
   }, [
     pipOpen,
-    activeSessionId,
     activeSessionStatus,
     activeSessionStartedAt,
     activeSessionPlannedMinutes,
@@ -223,7 +219,11 @@ export function TuTienApp() {
     }
   }, [user?.preferences.theme]);
 
+  const worldFetchInFlightRef = React.useRef(false);
+
   const fetchWorld = useCallback(async () => {
+    if (worldFetchInFlightRef.current) return;
+    worldFetchInFlightRef.current = true;
     try {
       const res = await fetch("/api/world/sync", {
         credentials: "same-origin",
@@ -235,6 +235,8 @@ export function TuTienApp() {
       }
     } catch {
       // ignore transient errors
+    } finally {
+      worldFetchInFlightRef.current = false;
     }
   }, []);
 
@@ -287,21 +289,13 @@ export function TuTienApp() {
         setActiveSession(meData.activeSession || null);
         setRecentSessions(meData.recentSessions || []);
 
-        // Fire tasks & world sync in background so the Immortal Gate opens immediately!
-        void Promise.all([
-          fetch("/api/tasks", { credentials: "same-origin" })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((tData) => {
-              if (tData?.tasks) setTasks(tData.tasks);
-            })
-            .catch(() => {}),
-          fetch("/api/world/sync", { credentials: "same-origin", cache: "no-store" })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((wData) => {
-              if (wData) setWorld(wData);
-            })
-            .catch(() => {}),
-        ]);
+        // Fire tasks in background (world/sync is handled once by the world sync effect)
+        void fetch("/api/tasks", { credentials: "same-origin" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((tData) => {
+            if (tData?.tasks) setTasks(tData.tasks);
+          })
+          .catch(() => {});
       } catch {
         if (isInitialBoot) {
           setUser(null);
@@ -318,8 +312,8 @@ export function TuTienApp() {
 
   useEffect(() => {
     const tick = setInterval(() => {
-      setBootProgress((p) => (p < 88 ? Math.min(88, p + 12) : p));
-    }, 100);
+      setBootProgress((p) => (p < 88 ? Math.min(88, p + 18) : p));
+    }, 220);
 
     // Hard 2.5s failsafe: NEVER let the gate hang inside an iframe
     const failsafe = setTimeout(() => {
@@ -411,15 +405,14 @@ export function TuTienApp() {
     }
   }, []);
 
-  // Thông Báo Toàn Tu Tiên Giới: poll /api/world/broadcast mỗi 2500ms (giảm xuống 15s & bỏ qua khi tab ẩn lúc mở PiP)
+  // Thông Báo Toàn Tu Tiên Giới: poll /api/world/broadcast mỗi 2500ms (tạm dừng hoàn toàn khi đang mở PiP)
   useEffect(() => {
-    if (!currentUserId) return;
+    if (!currentUserId || pipOpen) return;
     let cancelled = false;
     let inFlight = false;
 
     const pollBroadcast = async () => {
       if (inFlight) return;
-      if (pipOpen && typeof document !== "undefined" && document.hidden) return;
       inFlight = true;
       try {
         const res = await fetch("/api/world/broadcast", { cache: "no-store" });
@@ -464,7 +457,7 @@ export function TuTienApp() {
     void pollBroadcast();
     const timer = setInterval(() => {
       void pollBroadcast();
-    }, pipOpen ? 15000 : 2500);
+    }, 2500);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -479,15 +472,20 @@ export function TuTienApp() {
     startWelcomeAudioAndSubtitles();
   }, [user, gateReady, startWelcomeAudioAndSubtitles]);
 
-  // Poll /api/world/sync mỗi 30 giây (tạm dừng hoàn toàn khi đang mở PiP, tự đồng bộ lại khi đóng)
+  // Poll /api/world/sync mỗi 30 giây (trì hoãn 250ms lúc mới vào để UI chính vẽ mượt, tạm dừng hoàn toàn khi mở PiP)
   useEffect(() => {
     if (!currentUserId || pipOpen) return;
-    void fetchWorld();
+    const initTimer = setTimeout(() => {
+      void fetchWorld();
+    }, 250);
     const timer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       void fetchWorld();
     }, 30000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(timer);
+    };
   }, [currentUserId, pipOpen, fetchWorld]);
 
   const prefSaveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -599,6 +597,10 @@ export function TuTienApp() {
   }
 
   async function handleLogout() {
+    pipTimer.close();
+    setPipOpen(false);
+    setMiniTimerOpen(false);
+    audioEngine.stopAmbient();
     await fetch("/api/auth/logout", { method: "POST" });
     setUser(null);
     setTab("altar");
@@ -652,10 +654,30 @@ export function TuTienApp() {
 
   const pageContent = !gateReady ? null : !user ? (
     <AuthGate
-      onAuthenticated={async () => {
+      onAuthenticated={async (initialPayload) => {
+        if (initialPayload?.user) {
+          welcomePlayedForUserRef.current = initialPayload.user.id;
+          setUser(initialPayload.user);
+          setActiveSession(initialPayload.activeSession || null);
+          setRecentSessions(initialPayload.recentSessions || []);
+          setTimeout(() => {
+            fetch("/api/tasks", { credentials: "same-origin" })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((tData) => {
+                if (tData?.tasks) setTasks(tData.tasks);
+              })
+              .catch(() => {});
+          }, 120);
+          requestAnimationFrame(() => {
+            setTimeout(startWelcomeAudioAndSubtitles, 220);
+          });
+          return;
+        }
         welcomePlayedForUserRef.current = "login";
-        startWelcomeAudioAndSubtitles();
         await fetchAll();
+        requestAnimationFrame(() => {
+          setTimeout(startWelcomeAudioAndSubtitles, 220);
+        });
       }}
     />
   ) : (() => {
@@ -667,14 +689,34 @@ export function TuTienApp() {
       : 100;
 
     const miniIsRunning = Boolean(activeSession && activeSession.status === "IN_PROGRESS");
+
     async function handleMiniQuickStart() {
-      const mins = user?.preferences.defaultFocusMinutes || 25;
-      const tempId = `temp_${Date.now()}`;
-      setActiveSession({
+      if (miniActionBusyRef.current || !user) return;
+      miniActionBusyRef.current = true;
+      const nowMs = Date.now();
+      const mins = user.preferences.defaultFocusMinutes || 25;
+      const totalSec = mins * 60;
+      const tempId = `temp_${nowMs}`;
+
+      // 0ms synchronous PiP update before React state / network
+      pipTimer.syncSession({
+        isRunning: true,
+        startedAtMs: nowMs,
+        totalSec,
+        realmName: user.realm.fullName,
+        daoHieu: user.daoHieu,
+        theme: user.preferences.theme,
+      });
+
+      if (user.preferences.soundEnabled) {
+        setTimeout(() => audioEngine.playBell("start"), 0);
+      }
+
+      const optimisticSession: FocusSessionItem = {
         id: tempId,
         mode: "FOCUS",
         plannedMinutes: mins,
-        startedAt: new Date().toISOString(),
+        startedAt: new Date(nowMs).toISOString(),
         endedAt: null,
         status: "IN_PROGRESS",
         expEarned: 0,
@@ -682,7 +724,10 @@ export function TuTienApp() {
         contributionEarned: 0,
         taskId: null,
         task: null,
-      });
+      };
+      activeSessionRef.current = optimisticSession;
+      setActiveSession(optimisticSession);
+
       try {
         const res = await fetch("/api/sessions/start", {
           method: "POST",
@@ -690,29 +735,131 @@ export function TuTienApp() {
           body: JSON.stringify({ mode: "FOCUS", plannedMinutes: mins }),
         });
         const data = await res.json();
-        if (res.ok && data.session) setActiveSession(data.session);
-        else setActiveSession(null);
+
+        // If user already pressed Stop before server responded, immediately cancel the created DB session
+        if (cancelledTempIdRef.current === tempId) {
+          cancelledTempIdRef.current = null;
+          if (res.ok && data?.session?.id) {
+            void fetch(`/api/sessions/${data.session.id}/cancel`, { method: "POST" });
+          }
+          return;
+        }
+
+        if (res.ok && data.session) {
+          // Keep exact client start timestamp so PiP never restarts/jumps
+          const persisted = {
+            ...data.session,
+            startedAt: new Date(nowMs).toISOString(),
+          };
+          if (activeSessionRef.current?.id === tempId) {
+            activeSessionRef.current = persisted;
+            setActiveSession(persisted);
+          }
+        } else if (activeSessionRef.current?.id === tempId) {
+          activeSessionRef.current = null;
+          setActiveSession(null);
+          pipTimer.syncSession({
+            isRunning: false,
+            startedAtMs: null,
+            totalSec,
+          });
+          notify(data?.error || "Không thể bắt đầu phiên bế quan.");
+        }
       } catch {
-        setActiveSession(null);
+        if (activeSessionRef.current?.id === tempId) {
+          activeSessionRef.current = null;
+          setActiveSession(null);
+          pipTimer.syncSession({
+            isRunning: false,
+            startedAtMs: null,
+            totalSec,
+          });
+        }
+      } finally {
+        miniActionBusyRef.current = false;
       }
     }
 
     async function handleMiniQuickStop() {
-      if (!activeSession) return;
-      const id = activeSession.id;
+      const sess = activeSessionRef.current;
+      if (!sess) return;
+      const totalSec = (user?.preferences.defaultFocusMinutes || 25) * 60;
+      miniActionBusyRef.current = false;
+
+      // 0ms stop inside PiP
+      pipTimer.syncSession({
+        isRunning: false,
+        startedAtMs: null,
+        totalSec,
+      });
+
+      activeSessionRef.current = null;
       setActiveSession(null);
-      if (!id.startsWith("temp_")) {
-        void fetch(`/api/sessions/${id}/cancel`, { method: "POST" });
+
+      if (sess.id.startsWith("temp_")) {
+        cancelledTempIdRef.current = sess.id;
+      } else {
+        void fetch(`/api/sessions/${sess.id}/cancel`, { method: "POST" });
       }
       notify("Đã dừng phiên bế quan từ đồng hồ thu nhỏ.");
     }
 
+    async function handleCompleteFromPip() {
+      const sess = activeSessionRef.current;
+      if (!sess || sess.id.startsWith("temp_") || pipCompletingRef.current === sess.id) {
+        return;
+      }
+      pipCompletingRef.current = sess.id;
+      try {
+        const res = await fetch(`/api/sessions/${sess.id}/complete`, {
+          method: "POST",
+        });
+        const data = await res.json();
+        if (res.ok) {
+          if (user?.preferences.soundEnabled) {
+            setTimeout(() => audioEngine.playBell("complete"), 0);
+          }
+          notify(
+            data.mode === "FOCUS"
+              ? `Xuất quan viên mãn! +${data.expEarned} Linh Khí, +${data.stonesEarned} Linh Thạch.`
+              : "Điều tức hoàn tất!"
+          );
+          if (
+            typeof window !== "undefined" &&
+            "Notification" in window &&
+            Notification.permission === "granted"
+          ) {
+            new Notification("Tĩnh Tâm Tiên Lộ — Hết giờ bế quan!", {
+              body:
+                data.mode === "FOCUS"
+                  ? `Đạo hữu vừa nhận +${data.expEarned} Linh Khí.`
+                  : "Đã hết giờ điều tức!",
+            });
+          }
+          activeSessionRef.current = null;
+          setActiveSession(null);
+          await fetchAll();
+        }
+      } catch {
+        // ignore transient error
+      } finally {
+        pipCompletingRef.current = null;
+      }
+    }
+
     pipToggleHandlerRef.current = () => {
-      if (miniIsRunning) {
+      const currentlyRunning = Boolean(
+        activeSessionRef.current && activeSessionRef.current.status === "IN_PROGRESS"
+      );
+      if (currentlyRunning) {
         void handleMiniQuickStop();
       } else {
         void handleMiniQuickStart();
       }
+    };
+
+    pipCompleteHandlerRef.current = () => {
+      void handleCompleteFromPip();
     };
 
     async function handleToggleFloatingTimer() {
@@ -728,13 +875,24 @@ export function TuTienApp() {
       }
       if (!user) return;
 
+      const curSess = activeSessionRef.current;
+      const curRunning = Boolean(curSess && curSess.status === "IN_PROGRESS");
+      const totalSec =
+        (curRunning && curSess
+          ? curSess.plannedMinutes
+          : user.preferences.defaultFocusMinutes || 25) * 60;
+      const startedAtMs =
+        curRunning && curSess ? new Date(curSess.startedAt).getTime() : null;
+
       const res = await pipTimer.open(
         {
           ...(() => {
-            const t = computeTimerSnapshot(activeSession, user.preferences.defaultFocusMinutes || 25);
+            const t = computeTimerSnapshot(curSess, user.preferences.defaultFocusMinutes || 25);
             return { mm: t.mm, ss: t.ss, pct: t.pct };
           })(),
-          isRunning: miniIsRunning,
+          isRunning: curRunning,
+          startedAtMs,
+          totalSec,
           realmName: user.realm.fullName,
           daoHieu: user.daoHieu,
           theme: user.preferences.theme,
@@ -742,6 +900,7 @@ export function TuTienApp() {
         {
           onToggle: () => pipToggleHandlerRef.current(),
           onClose: () => setPipOpen(false),
+          onComplete: () => pipCompleteHandlerRef.current(),
         }
       );
 
@@ -755,6 +914,29 @@ export function TuTienApp() {
     }
 
     const isFloatingOpen = pipOpen || miniTimerOpen;
+
+    // Sleeping Parent Tab UI: unmount heavy page DOM while always-on-top PiP is active
+    if (pipOpen) {
+      return (
+        <div className="pip-sleep-shell">
+          <div className="pip-sleep-card">
+            <div className="pip-sleep-title">Đang thu nhỏ siêu nhẹ</div>
+            <p className="pip-sleep-sub">
+              Đồng hồ nổi đang chạy độc lập ở chế độ tiết kiệm CPU/RAM tối đa.
+            </p>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleToggleFloatingTimer}
+              id="btn-wake-from-pip"
+            >
+              <Maximize2 size={14} />
+              Mở lại giao diện chính
+            </button>
+          </div>
+        </div>
+      );
+    }
 
     return (
       <div className="app-shell">
@@ -1196,12 +1378,41 @@ export function TuTienApp() {
     );
   })();
 
+  const activeYouTubeSound = user
+    ? (() => {
+        const activeCustom = (user.preferences.customSounds || []).find(
+          (s) => s.id === user.preferences.ambientMode
+        );
+        const ytId = activeCustom ? extractYouTubeId(activeCustom.url) : null;
+        return activeCustom && ytId ? { id: ytId, name: activeCustom.name } : null;
+      })()
+    : null;
+
   return (
     <>
+      {activeYouTubeSound && (
+        <iframe
+          width="1"
+          height="1"
+          src={`https://www.youtube.com/embed/${activeYouTubeSound.id}?autoplay=1&loop=1&playlist=${activeYouTubeSound.id}&rel=0`}
+          title={activeYouTubeSound.name}
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            width: 1,
+            height: 1,
+            opacity: 0,
+            pointerEvents: "none",
+            border: 0,
+          }}
+        />
+      )}
       <audio
         ref={welcomeAudioRef}
         src={DEFAULT_TRACKS[0].url}
-        preload="auto"
+        preload="none"
         playsInline
         onTimeUpdate={(e) => {
           const audio = e.currentTarget;

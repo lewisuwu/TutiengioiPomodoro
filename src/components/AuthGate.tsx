@@ -2,11 +2,17 @@
 
 import React, { useEffect, useState } from "react";
 import { NASCENT_FORMS, SPIRIT_ELEMENTS } from "@/lib/realms";
-import type { SectSummary } from "@/lib/types";
+import type { FocusSessionItem, SectSummary, UserProfile } from "@/lib/types";
 import { Check, Copy, KeyRound, ShieldCheck, Sparkles, UserPlus } from "lucide-react";
 
+export interface AuthPayload {
+  user: UserProfile;
+  activeSession: FocusSessionItem | null;
+  recentSessions: FocusSessionItem[];
+}
+
 interface AuthGateProps {
-  onAuthenticated: () => Promise<void>;
+  onAuthenticated: (initialPayload?: AuthPayload) => Promise<void> | void;
 }
 
 export function AuthGate({ onAuthenticated }: AuthGateProps) {
@@ -102,7 +108,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
         setLoading(false);
         return;
       }
-      await onAuthenticated();
+      await onAuthenticated(data?.user?.realm ? (data as AuthPayload) : undefined);
     } catch {
       setError("Lỗi kết nối máy chủ.");
     } finally {

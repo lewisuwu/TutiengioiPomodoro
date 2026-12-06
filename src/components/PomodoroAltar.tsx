@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { audioEngine, extractYouTubeId } from "@/lib/audio";
+import { pipTimer } from "@/lib/pipTimer";
 import type {
   ActiveBotItem,
   CultivatorRankItem,
@@ -228,7 +229,9 @@ export function PomodoroAltar({
       const found = localSounds.find((s) => s.id === activeLocalSoundId);
       if (found) {
         audioEngine.setAmbient(found.id, found.url);
-        return () => audioEngine.stopAmbient();
+        return () => {
+          if (!pipTimer.isOpen()) audioEngine.stopAmbient();
+        };
       }
     }
     const modeVal = user.preferences.ambientMode;
@@ -246,7 +249,9 @@ export function PomodoroAltar({
     } else {
       audioEngine.stopAmbient();
     }
-    return () => audioEngine.stopAmbient();
+    return () => {
+      if (!pipTimer.isOpen()) audioEngine.stopAmbient();
+    };
   }, [
     activeLocalSoundId,
     localSounds,
@@ -273,9 +278,9 @@ export function PomodoroAltar({
     const chosenTask = tasks.find((t) => t.id === selectedTaskId) || null;
     const tempId = `temp_${Date.now()}`;
 
-    // 0ms Optimistic timer start + immediate bell chime
+    // 0ms Optimistic timer start + defer bell slightly so first-time AudioContext init never hitches click paint
     if (user.preferences.soundEnabled) {
-      audioEngine.playBell("start");
+      setTimeout(() => audioEngine.playBell("start"), 0);
     }
     setActiveSession({
       id: tempId,
@@ -718,21 +723,6 @@ export function PomodoroAltar({
                     Tắt nhạc
                   </button>
                 </div>
-                <iframe
-                  width="1"
-                  height="1"
-                  src={`https://www.youtube.com/embed/${ytId}?autoplay=1&loop=1&playlist=${ytId}&rel=0`}
-                  title={activeCustom.name}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  style={{
-                    position: "absolute",
-                    width: 1,
-                    height: 1,
-                    opacity: 0,
-                    pointerEvents: "none",
-                    border: 0,
-                  }}
-                />
               </div>
             );
           })()}
@@ -862,6 +852,9 @@ export function PomodoroAltar({
                     }));
                     setLocalSounds((prev) => [...prev, ...added]);
                     setActiveLocalSoundId(added[0].id);
+                    if (user.preferences.ambientMode !== "silent") {
+                      void onUpdatePreferences({ ambientMode: "silent" });
+                    }
                     audioEngine.setAmbient(added[0].id, added[0].url);
                     onNotify(`Đang phát "${added[0].name}" (lặp vô hạn khi bế quan).`);
                     if (localAudioInputRef.current) localAudioInputRef.current.value = "";

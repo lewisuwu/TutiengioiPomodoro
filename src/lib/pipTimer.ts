@@ -5,6 +5,8 @@ export interface PipTimerState {
   ss: string;
   pct: number;
   isRunning: boolean;
+  startedAtMs?: number | null;
+  totalSec?: number;
   realmName: string;
   daoHieu: string;
   theme: string;
@@ -13,6 +15,16 @@ export interface PipTimerState {
 export interface PipTimerActions {
   onToggle?: () => void;
   onClose?: () => void;
+  onComplete?: () => void;
+}
+
+interface InternalSessionInfo {
+  isRunning: boolean;
+  startedAtMs: number | null;
+  totalSec: number;
+  realmName: string;
+  daoHieu: string;
+  theme: string;
 }
 
 class AlwaysOnTopTimerController {
@@ -23,8 +35,132 @@ class AlwaysOnTopTimerController {
   private activeMode: "doc-pip" | "video-pip" | null = null;
   private lastCanvasKey = "";
 
+  private actions: PipTimerActions | null = null;
+  private tickTimer: ReturnType<typeof setInterval> | null = null;
+  private sessionInfo: InternalSessionInfo | null = null;
+  private completedFired = false;
+  private digitsNode: Text | null = null;
+
+  private lastRender: { digits: string; running: boolean | null; pct: number; meta: string } = {
+    digits: "",
+    running: null,
+    pct: -1,
+    meta: "",
+  };
+  private els: {
+    digits: HTMLElement | null;
+    status: HTMLElement | null;
+    fill: HTMLElement | null;
+    meta: HTMLElement | null;
+    toggle: HTMLElement | null;
+  } | null = null;
+
   isOpen(): boolean {
     return this.activeMode !== null;
+  }
+
+  private stopInternalTick() {
+    if (this.tickTimer !== null) {
+      clearInterval(this.tickTimer);
+      this.tickTimer = null;
+    }
+  }
+
+  private tickOnce() {
+    if (!this.sessionInfo || !this.activeMode) return;
+    const totalSec = Math.max(1, this.sessionInfo.totalSec);
+    const rem =
+      this.sessionInfo.isRunning && this.sessionInfo.startedAtMs
+        ? Math.max(0, totalSec - Math.floor((Date.now() - this.sessionInfo.startedAtMs) / 1000))
+        : totalSec;
+    const pct = Math.min(100, Math.round(((totalSec - rem) / totalSec) * 100));
+    const mm = String(Math.floor(rem / 60)).padStart(2, "0");
+    const ss = String(rem % 60).padStart(2, "0");
+
+    if (this.sessionInfo.isRunning && rem === 0 && !this.completedFired) {
+      this.completedFired = true;
+      this.stopInternalTick();
+      this.sessionInfo = { ...this.sessionInfo, isRunning: false, startedAtMs: null };
+      this.update({
+        mm: "00",
+        ss: "00",
+        pct: 100,
+        isRunning: false,
+        realmName: this.sessionInfo.realmName,
+        daoHieu: this.sessionInfo.daoHieu,
+        theme: this.sessionInfo.theme,
+      });
+      this.actions?.onComplete?.();
+      return;
+    }
+
+    this.update({
+      mm,
+      ss,
+      pct,
+      isRunning: this.sessionInfo.isRunning,
+      realmName: this.sessionInfo.realmName,
+      daoHieu: this.sessionInfo.daoHieu,
+      theme: this.sessionInfo.theme,
+    });
+  }
+
+  private startInternalTick() {
+    this.stopInternalTick();
+    if (!this.sessionInfo?.isRunning || !this.sessionInfo.startedAtMs) return;
+    this.tickOnce();
+    if (typeof window !== "undefined") {
+      this.tickTimer = setInterval(() => this.tickOnce(), 1000);
+    }
+  }
+
+  syncSession(next: {
+    isRunning: boolean;
+    startedAtMs: number | null;
+    totalSec: number;
+    realmName?: string;
+    daoHieu?: string;
+    theme?: string;
+  }) {
+    if (!this.activeMode) return;
+
+    const prev = this.sessionInfo;
+    const realmName = next.realmName ?? prev?.realmName ?? "";
+    const daoHieu = next.daoHieu ?? prev?.daoHieu ?? "";
+    const theme = next.theme ?? prev?.theme ?? "ink";
+
+    // Skip tearing down or restarting the interval if we are already ticking the same session
+    if (
+      prev?.isRunning &&
+      next.isRunning &&
+      prev.totalSec === next.totalSec &&
+      prev.startedAtMs !== null &&
+      next.startedAtMs !== null &&
+      Math.abs(prev.startedAtMs - next.startedAtMs) < 5000
+    ) {
+      if (prev.realmName !== realmName || prev.daoHieu !== daoHieu || prev.theme !== theme) {
+        this.sessionInfo = { ...prev, realmName, daoHieu, theme };
+        this.tickOnce();
+      }
+      return;
+    }
+
+    this.sessionInfo = {
+      isRunning: next.isRunning,
+      startedAtMs: next.startedAtMs,
+      totalSec: Math.max(1, next.totalSec),
+      realmName,
+      daoHieu,
+      theme,
+    };
+    this.completedFired = false;
+    this.stopInternalTick();
+
+    if (next.isRunning && next.startedAtMs) {
+      this.startInternalTick();
+    } else {
+      this.tickOnce();
+    }
   }
 
   private drawCanvas(state: PipTimerState) {
@@ -92,49 +228,53 @@ class AlwaysOnTopTimerController {
     }
   }
 
-  private lastRender: { digits: string; running: boolean | null; pct: number; meta: string } = {
-    digits: "",
-    running: null,
-    pct: -1,
-    meta: "",
-  };
-  private els: {
-    digits: HTMLElement | null;
-    status: HTMLElement | null;
-    fill: HTMLElement | null;
-    meta: HTMLElement | null;
-    toggle: HTMLElement | null;
-  } | null = null;
-
   private renderDocPip(state: PipTimerState) {
     if (!this.docPipWindow || this.docPipWindow.closed) {
+      this.stopInternalTick();
       this.activeMode = null;
       this.docPipWindow = null;
       this.els = null;
+      this.digitsNode = null;
       return;
     }
     if (!this.els) {
       const doc = this.docPipWindow.document;
+      const digitsEl = doc.getElementById("pip-digits");
+      if (digitsEl) {
+        if (digitsEl.firstChild && digitsEl.firstChild.nodeType === 3) {
+          this.digitsNode = digitsEl.firstChild as Text;
+        } else {
+          this.digitsNode = doc.createTextNode(`${state.mm}:${state.ss}`);
+          digitsEl.textContent = "";
+          digitsEl.appendChild(this.digitsNode);
+        }
+      }
       this.els = {
-        digits: doc.getElementById("pip-digits"),
+        digits: digitsEl,
         status: doc.getElementById("pip-status"),
         fill: doc.getElementById("pip-fill"),
         meta: doc.getElementById("pip-meta"),
         toggle: doc.getElementById("pip-toggle-btn"),
       };
     }
+
     const els = this.els;
     const last = this.lastRender;
     const digits = `${state.mm}:${state.ss}`;
+    const pct = Math.min(100, Math.max(0, Math.round(state.pct)));
 
-    // Only touch the DOM when something actually changed (avoids layout work every tick)
-    if (digits !== last.digits && els.digits) {
-      els.digits.textContent = digits;
+    // Mutate direct Text node when seconds change (avoids layout/node rebuilds)
+    if (digits !== last.digits) {
+      if (this.digitsNode) {
+        this.digitsNode.nodeValue = digits;
+      } else if (els.digits) {
+        els.digits.textContent = digits;
+      }
       last.digits = digits;
     }
-    if (state.pct !== last.pct && els.fill) {
-      els.fill.style.transform = `scaleX(${Math.min(100, Math.max(0, state.pct)) / 100})`;
-      last.pct = state.pct;
+    if (pct !== last.pct && els.fill) {
+      els.fill.style.width = `${pct}%`;
+      last.pct = pct;
     }
     if (state.realmName !== last.meta && els.meta) {
       els.meta.textContent = state.realmName;
@@ -162,6 +302,18 @@ class AlwaysOnTopTimerController {
     if (typeof window === "undefined") return { ok: false };
 
     this.close();
+    this.actions = actions ?? null;
+    this.completedFired = false;
+    this.sessionInfo = {
+      isRunning: initialState.isRunning,
+      startedAtMs: initialState.startedAtMs ?? null,
+      totalSec: Math.max(1, initialState.totalSec ?? 1500),
+      realmName: initialState.realmName,
+      daoHieu: initialState.daoHieu,
+      theme: initialState.theme,
+    };
+
+    const initialPct = Math.min(100, Math.max(0, Math.round(initialState.pct)));
 
     // 1. Prefer Document Picture-in-Picture API (Chrome / Edge 116+)
     const docPip = (
@@ -177,8 +329,6 @@ class AlwaysOnTopTimerController {
         const pipWin = await docPip.requestWindow({ width: 252, height: 148 });
         this.docPipWindow = pipWin;
         this.activeMode = "doc-pip";
-        this.els = null;
-        this.lastRender = { digits: "", running: null, pct: -1, meta: "" };
 
         const isDark =
           initialState.theme === "night" || initialState.theme === "crimson";
@@ -251,19 +401,14 @@ class AlwaysOnTopTimerController {
             }
             .track {
               width: 100%;
-              height: 5px;
-              border-radius: 999px;
+              height: 4px;
               background: ${trackBg};
-              overflow: hidden;
               contain: layout style paint;
             }
             #pip-fill {
               height: 100%;
-              width: 100%;
-              transform-origin: left center;
-              transform: scaleX(${Math.min(100, Math.max(0, initialState.pct)) / 100});
+              width: ${initialPct}%;
               background: ${accent};
-              border-radius: 999px;
             }
             .controls {
               display: flex;
@@ -322,23 +467,59 @@ class AlwaysOnTopTimerController {
           </div>
         `;
 
-        const toggleBtn = pipWin.document.getElementById("pip-toggle-btn");
-        toggleBtn?.addEventListener("click", () => {
-          actions?.onToggle?.();
+        const doc = pipWin.document;
+        const digitsEl = doc.getElementById("pip-digits");
+        let digitsNode: Text | null = null;
+        if (digitsEl) {
+          if (digitsEl.firstChild && digitsEl.firstChild.nodeType === 3) {
+            digitsNode = digitsEl.firstChild as Text;
+          } else {
+            digitsNode = doc.createTextNode(`${initialState.mm}:${initialState.ss}`);
+            digitsEl.textContent = "";
+            digitsEl.appendChild(digitsNode);
+          }
+        }
+        this.digitsNode = digitsNode;
+        this.els = {
+          digits: digitsEl,
+          status: doc.getElementById("pip-status"),
+          fill: doc.getElementById("pip-fill"),
+          meta: doc.getElementById("pip-meta"),
+          toggle: doc.getElementById("pip-toggle-btn"),
+        };
+        this.lastRender = {
+          digits: `${initialState.mm}:${initialState.ss}`,
+          running: initialState.isRunning,
+          pct: initialPct,
+          meta: initialState.realmName,
+        };
+
+        this.els.toggle?.addEventListener("click", () => {
+          this.actions?.onToggle?.();
         });
 
-        const closeBtn = pipWin.document.getElementById("pip-close-btn");
+        const closeBtn = doc.getElementById("pip-close-btn");
         closeBtn?.addEventListener("click", () => {
+          const cb = this.actions?.onClose;
           this.close();
-          actions?.onClose?.();
+          cb?.();
         });
 
         pipWin.addEventListener("pagehide", () => {
+          const cb = this.actions?.onClose;
+          this.stopInternalTick();
           this.docPipWindow = null;
           this.els = null;
+          this.digitsNode = null;
           this.activeMode = null;
-          actions?.onClose?.();
+          this.sessionInfo = null;
+          this.actions = null;
+          cb?.();
         });
+
+        if (initialState.isRunning && initialState.startedAtMs) {
+          this.startInternalTick();
+        }
 
         return { ok: true, mode: "doc-pip" };
       } catch {
@@ -369,9 +550,13 @@ class AlwaysOnTopTimerController {
         await video.requestPictureInPicture();
         this.activeMode = "video-pip";
         video.addEventListener("leavepictureinpicture", () => {
+          const cb = this.actions?.onClose;
           this.close();
-          actions?.onClose?.();
+          cb?.();
         });
+        if (initialState.isRunning && initialState.startedAtMs) {
+          this.startInternalTick();
+        }
         return { ok: true, mode: "video-pip" };
       }
       this.close();
@@ -398,6 +583,7 @@ class AlwaysOnTopTimerController {
   }
 
   close() {
+    this.stopInternalTick();
     if (this.docPipWindow && !this.docPipWindow.closed) {
       try {
         this.docPipWindow.close();
@@ -407,6 +593,7 @@ class AlwaysOnTopTimerController {
     }
     this.docPipWindow = null;
     this.els = null;
+    this.digitsNode = null;
 
     if (typeof document !== "undefined" && document.pictureInPictureElement) {
       document.exitPictureInPicture().catch(() => {});
@@ -422,6 +609,9 @@ class AlwaysOnTopTimerController {
     }
     this.canvas = null;
     this.lastCanvasKey = "";
+    this.sessionInfo = null;
+    this.actions = null;
+    this.completedFired = false;
     this.activeMode = null;
   }
 }
