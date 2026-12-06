@@ -356,7 +356,6 @@ export function TuTienApp() {
   }, []);
   const [welcomeLineIdx, setWelcomeLineIdx] = useState(0);
   const welcomeAudioRef = React.useRef<HTMLAudioElement | null>(null);
-  const welcomePlayedForUserRef = React.useRef<string | null>(null);
   const seenBroadcastIdsRef = React.useRef<Set<string>>(new Set());
   const broadcastPrimedRef = React.useRef(false);
   const currentUserId = user?.id ?? null;
@@ -470,14 +469,6 @@ export function TuTienApp() {
       clearInterval(timer);
     };
   }, [currentUserId, pipOpen]);
-
-  useEffect(() => {
-    if (!user || !gateReady) return;
-    if (welcomePlayedForUserRef.current) return;
-    welcomePlayedForUserRef.current = user.id;
-
-    startWelcomeAudioAndSubtitles();
-  }, [user, gateReady, startWelcomeAudioAndSubtitles]);
 
   // Poll /api/world/sync mỗi 30 giây (trì hoãn 250ms lúc mới vào để UI chính vẽ mượt, tạm dừng hoàn toàn khi mở PiP)
   useEffect(() => {
@@ -608,6 +599,10 @@ export function TuTienApp() {
     setPipOpen(false);
     setMiniTimerOpen(false);
     audioEngine.stopAmbient();
+    if (welcomeAudioRef.current) {
+      welcomeAudioRef.current.pause();
+    }
+    setShowWelcomeBanner(false);
     await fetch("/api/auth/logout", { method: "POST" });
     setUser(null);
     setTab("altar");
@@ -663,7 +658,6 @@ export function TuTienApp() {
     <AuthGate
       onAuthenticated={async (initialPayload) => {
         if (initialPayload?.user) {
-          welcomePlayedForUserRef.current = initialPayload.user.id;
           setUser(initialPayload.user);
           setActiveSession(initialPayload.activeSession || null);
           setRecentSessions(initialPayload.recentSessions || []);
@@ -680,7 +674,6 @@ export function TuTienApp() {
           });
           return;
         }
-        welcomePlayedForUserRef.current = "login";
         await fetchAll();
         requestAnimationFrame(() => {
           setTimeout(startWelcomeAudioAndSubtitles, 220);
