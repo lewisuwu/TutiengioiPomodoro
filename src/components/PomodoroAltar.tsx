@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { audioEngine, extractYouTubeId } from "@/lib/audio";
 import { pipTimer } from "@/lib/pipTimer";
+import { calculateFocusExp } from "@/lib/realms";
 import type {
   ActiveBotItem,
   CultivatorRankItem,
@@ -488,8 +489,8 @@ export function PomodoroAltar({
   const mm = String(Math.floor(remainingSeconds / 60)).padStart(2, "0");
   const ss = String(remainingSeconds % 60).padStart(2, "0");
 
-  const expectedExp = Math.round(
-    plannedMinutes * 10 * (1 + Math.min(0.35, Math.floor(user.streakDays / 3) * 0.05))
+  const expectedExp = calculateFocusExp(
+    isRunning && activeSession ? activeSession.plannedMinutes : plannedMinutes
   );
 
   const todoTasks = tasks.filter((t) => t.status === "TODO");

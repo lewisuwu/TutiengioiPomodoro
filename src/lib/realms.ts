@@ -251,6 +251,11 @@ export function getBreakthroughStoneCostPer5Pct(targetLevel: number): number {
   return 1000; // Độ Kiếp -> Chân Tiên
 }
 
+/** 15 phút = 50 Linh Khí, các mốc thời gian khác tính theo đúng tỉ lệ (50/15 Linh Khí/phút) */
+export function calculateFocusExp(minutes: number): number {
+  return Math.max(1, Math.round((Math.max(1, minutes) * 50) / 15));
+}
+
 export function getElementInfo(code: string): ElementInfo {
   return SPIRIT_ELEMENTS.find((e) => e.code === code) || SPIRIT_ELEMENTS[0];
 }

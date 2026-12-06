@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getNextRealm, parsePreferences } from "@/lib/realms";
+import { calculateFocusExp, getNextRealm, parsePreferences } from "@/lib/realms";
 import { maybeAutoBackupToDrive } from "@/lib/driveBackup";
 
 export async function POST(
@@ -69,8 +69,8 @@ export async function POST(
       }
       newLastFocusDate = todayIso;
 
-      // 1 minute = 25 Linh Khí; every full 30 minutes awards random 0..50 Linh Thạch
-      expEarned = session.plannedMinutes * 25;
+      // 15 minutes = 50 Linh Khí (proportional); every full 30 minutes awards random 0..50 Linh Thạch
+      expEarned = calculateFocusExp(session.plannedMinutes);
       const thirtyMinBlocks = Math.floor(session.plannedMinutes / 30);
       stonesEarned = 0;
       for (let i = 0; i < thirtyMinBlocks; i++) {

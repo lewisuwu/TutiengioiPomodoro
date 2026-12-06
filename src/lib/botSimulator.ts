@@ -1,5 +1,5 @@
 import { prisma } from "./prisma";
-import { getNextRealm, getRealmByLevel } from "./realms";
+import { calculateFocusExp, getNextRealm, getRealmByLevel } from "./realms";
 import { BotProfile, ensureWorldSeeded } from "./seedData";
 
 function parseBotProfile(raw: string | null): BotProfile {
@@ -113,7 +113,7 @@ export async function simulateWorldBots(): Promise<void> {
 
       if (roll < threshold) {
         const mins = profile.preferredMinutes;
-        const exp = mins * 10;
+        const exp = calculateFocusExp(mins);
         const contrib = Math.round(mins * 1.2);
         earnedExp += exp;
         earnedStones += Math.max(5, Math.round(mins / 2));
