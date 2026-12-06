@@ -7,33 +7,74 @@ export async function GET() {
   try {
     await simulateWorldBots();
 
-    const [activeBots, sects, topCultivators, realUsers, logs] = await Promise.all([
-      getActiveMeditatingBots(),
-      prisma.sect.findMany({
-        orderBy: { totalContribution: "desc" },
-        include: {
-          _count: { select: { members: true } },
-        },
-      }),
-      prisma.user.findMany({
-        orderBy: [{ currentExp: "desc" }, { realmLevel: "desc" }],
-        take: 30,
-        include: { sect: { select: { id: true, name: true, accentColor: true } } },
-      }),
-      prisma.user.findMany({
-        where: { isBot: false },
-        orderBy: { createdAt: "desc" },
-        include: { sect: { select: { id: true, name: true, accentColor: true } } },
-      }),
-      prisma.worldLog.findMany({
-        orderBy: { createdAt: "desc" },
-        take: 25,
-      }),
-    ]);
+    const [activeBots, activeRealSessions, sects, topCultivators, realUsers, logs] =
+      await Promise.all([
+        getActiveMeditatingBots(),
+        prisma.focusSession.findMany({
+          where: {
+            status: "IN_PROGRESS",
+            user: { isBot: false },
+          },
+          orderBy: { startedAt: "desc" },
+          include: {
+            user: {
+              include: { sect: { select: { name: true, accentColor: true } } },
+            },
+            task: { select: { title: true } },
+          },
+        }),
+        prisma.sect.findMany({
+          orderBy: { totalContribution: "desc" },
+          include: {
+            _count: { select: { members: true } },
+          },
+        }),
+        prisma.user.findMany({
+          orderBy: [{ currentExp: "desc" }, { realmLevel: "desc" }],
+          take: 30,
+          include: { sect: { select: { id: true, name: true, accentColor: true } } },
+        }),
+        prisma.user.findMany({
+          where: { isBot: false },
+          orderBy: { createdAt: "desc" },
+          include: { sect: { select: { id: true, name: true, accentColor: true } } },
+        }),
+        prisma.worldLog.findMany({
+          orderBy: { createdAt: "desc" },
+          take: 25,
+        }),
+      ]);
+
+    const nowMs = Date.now();
+    const realMeditating = activeRealSessions
+      .map((s) => {
+        const totalSec = s.plannedMinutes * 60;
+        const elapsedSec = Math.max(0, Math.floor((nowMs - s.startedAt.getTime()) / 1000));
+        const remSec = Math.max(0, totalSec - elapsedSec);
+        if (remSec <= 0) return null;
+        const realm = getRealmByLevel(s.user.realmLevel);
+        return {
+          id: s.user.id,
+          daoHieu: s.user.daoHieu,
+          sectName: s.user.sect?.name ?? "Tán Tu",
+          sectColor: s.user.sect?.accentColor ?? "#9e3226",
+          realmName: realm.fullName,
+          tier: realm.tier,
+          archetype: "REAL_USER",
+          isRealUser: true,
+          plannedMinutes: s.plannedMinutes,
+          elapsedSeconds: elapsedSec,
+          remainingSeconds: remSec,
+          activityText: s.task
+            ? `Đang bế quan: ${s.task.title}`
+            : "Đang tọa thiền hấp thu linh khí",
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
 
     return NextResponse.json({
       syncedAt: new Date().toISOString(),
-      activeBots,
+      activeBots: [...realMeditating, ...activeBots],
       sectLeaderboard: sects.map((s, idx) => ({
         rank: idx + 1,
         id: s.id,

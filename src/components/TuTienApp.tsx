@@ -12,9 +12,11 @@ import { PomodoroAltar } from "./PomodoroAltar";
 import { WorldPlaza } from "./WorldPlaza";
 import { CultivationCodex } from "./CultivationCodex";
 import { DongPhuSettings } from "./DongPhuSettings";
+import { BreakthroughModal } from "./BreakthroughModal";
 import { DAOHUU_SUBTITLES, DEFAULT_TRACKS } from "@/lib/audio";
 import {
   BookOpen,
+  ChevronRight,
   Compass,
   Flame,
   LogOut,
@@ -27,6 +29,7 @@ import {
   Sparkles,
   Square,
   X,
+  Zap,
 } from "lucide-react";
 
 type ActiveTab = "altar" | "world" | "codex" | "settings";
@@ -209,124 +212,79 @@ export function TuTienApp() {
     };
   }, [fetchAll, triggerGateOpen]);
 
-  // Always play /daohuu.mp3 & sync line-by-line Xianxia pop-up directly to audio progress
+  const [breakthroughModalOpen, setBreakthroughModalOpen] = useState(false);
   const [welcomeLineIdx, setWelcomeLineIdx] = useState(0);
   const welcomeAudioRef = React.useRef<HTMLAudioElement | null>(null);
   const welcomePlayedForUserRef = React.useRef<string | null>(null);
+  const seenJoinLogIdRef = React.useRef<string | null>(null);
 
   const startWelcomeAudioAndSubtitles = useCallback(() => {
     try {
-      if (welcomeAudioRef.current) {
-        welcomeAudioRef.current.pause();
-        welcomeAudioRef.current.currentTime = 0;
-      }
-
-      const audio = new Audio(DEFAULT_TRACKS[0].url);
-      audio.preload = "auto";
-      audio.volume = 0.72;
-      welcomeAudioRef.current = audio;
-
       setWelcomeLineIdx(0);
       setShowWelcomeBanner(true);
 
-      let fallbackTimers: Array<ReturnType<typeof setTimeout>> = [];
-      let audioStartedPlaying = false;
+      const audio = welcomeAudioRef.current;
+      if (!audio) return;
 
-      const clearFallbacks = () => {
-        fallbackTimers.forEach(clearTimeout);
-        fallbackTimers = [];
+      audio.pause();
+      audio.currentTime = 0;
+      audio.volume = 0.72;
+
+      const tryPlay = () => {
+        const p = audio.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => {
+            const unlock = () => {
+              audio.play().catch(() => {});
+              window.removeEventListener("pointerdown", unlock);
+              window.removeEventListener("keydown", unlock);
+              window.removeEventListener("touchstart", unlock);
+              window.removeEventListener("wheel", unlock);
+            };
+            window.addEventListener("pointerdown", unlock, { passive: true });
+            window.addEventListener("keydown", unlock, { passive: true });
+            window.addEventListener("touchstart", unlock, { passive: true });
+            window.addEventListener("wheel", unlock, { passive: true });
+          });
+        }
       };
 
-      const startFallbackProgression = () => {
-        clearFallbacks();
-        let offset = 0;
-        DAOHUU_SUBTITLES.forEach((line, idx) => {
-          if (idx > 0) {
-            fallbackTimers.push(
-              setTimeout(() => setWelcomeLineIdx(idx), offset)
-            );
-          }
-          offset += line.durationMs;
-        });
-        fallbackTimers.push(
-          setTimeout(() => setShowWelcomeBanner(false), offset)
-        );
-      };
-
-      // Sync exact sentence index to audio.currentTime as /daohuu.mp3 plays
-      audio.addEventListener("timeupdate", () => {
-        const dur = audio.duration;
-        const cur = audio.currentTime;
-        if (!Number.isFinite(dur) || dur <= 0) return;
-
-        let nextIdx = 0;
-        const hasExplicitStarts = DAOHUU_SUBTITLES.some(
-          (l) => typeof l.startSec === "number"
-        );
-
-        if (hasExplicitStarts) {
-          for (let i = 0; i < DAOHUU_SUBTITLES.length; i++) {
-            const start = DAOHUU_SUBTITLES[i].startSec ?? (dur / DAOHUU_SUBTITLES.length) * i;
-            if (cur >= start) nextIdx = i;
-          }
-        } else {
-          const slice = dur / DAOHUU_SUBTITLES.length;
-          nextIdx = Math.min(
-            DAOHUU_SUBTITLES.length - 1,
-            Math.floor(cur / Math.max(0.5, slice))
-          );
-        }
-
-        setWelcomeLineIdx((prev) => (prev === nextIdx ? prev : nextIdx));
-      });
-
-      audio.addEventListener("playing", () => {
-        audioStartedPlaying = true;
-        clearFallbacks();
-      });
-
-      audio.addEventListener("ended", () => {
-        clearFallbacks();
-        setTimeout(() => setShowWelcomeBanner(false), 1200);
-      });
-
-      audio.addEventListener("error", () => {
-        // If /daohuu.mp3 isn't present yet, still smoothly show subtitles by durationMs
-        if (!audioStartedPlaying) {
-          startFallbackProgression();
-        }
-      });
-
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.catch === "function") {
-        playPromise.catch(() => {
-          // Browser blocked unmuted autoplay on F5 reload: silently unlock on very first user gesture
-          const unlock = () => {
-            audio.play().catch(() => {});
-            window.removeEventListener("pointerdown", unlock);
-            window.removeEventListener("keydown", unlock);
-            window.removeEventListener("touchstart", unlock);
-            window.removeEventListener("wheel", unlock);
-          };
-          window.addEventListener("pointerdown", unlock, { passive: true });
-          window.addEventListener("keydown", unlock, { passive: true });
-          window.addEventListener("touchstart", unlock, { passive: true });
-          window.addEventListener("wheel", unlock, { passive: true });
-        });
+      if (audio.readyState >= 2) {
+        tryPlay();
+      } else {
+        audio.load();
+        audio.addEventListener("canplay", tryPlay, { once: true });
+        tryPlay();
       }
     } catch {
       // ignore audio errors
     }
   }, []);
 
+  // Watch for newly logged-in real users in worldLogs and pop up "<name> vừa vào tu luyện!"
+  useEffect(() => {
+    const logs = world?.worldLogs;
+    if (!logs || logs.length === 0) return;
+    const latestJoin = logs.find((l) => l.eventType === "USER_JOINED");
+    if (!latestJoin) return;
+    if (seenJoinLogIdRef.current === null) {
+      seenJoinLogIdRef.current = latestJoin.id;
+      return;
+    }
+    if (seenJoinLogIdRef.current !== latestJoin.id) {
+      seenJoinLogIdRef.current = latestJoin.id;
+      notify(latestJoin.message);
+    }
+  }, [world?.worldLogs, notify]);
+
   useEffect(() => {
     if (!user || !gateReady) return;
     if (welcomePlayedForUserRef.current) return;
     welcomePlayedForUserRef.current = user.id;
 
-    // Trigger playback immediately when entering the authenticated page
+    notify(`${user.daoHieu} vừa vào tu luyện!`);
     startWelcomeAudioAndSubtitles();
-  }, [user, gateReady, startWelcomeAudioAndSubtitles]);
+  }, [user, gateReady, startWelcomeAudioAndSubtitles, notify]);
 
   // Periodically refresh bot plaza every 60 seconds while logged in
   useEffect(() => {
@@ -670,7 +628,9 @@ export function TuTienApp() {
             <div className="exp-ribbon-box">
               <div className="exp-ribbon-top">
                 <span>
-                  {user.nextRealm
+                  {user.realmLevel <= 0
+                    ? `Phàm Nhân: ${user.preferences.mortalMinutesDone || 0}/30 phút Pomodoro`
+                    : user.nextRealm
                     ? `Tiến tới ${user.nextRealm.fullName}`
                     : "Đã Phi Thăng Tiên Giới"}
                 </span>
@@ -679,11 +639,27 @@ export function TuTienApp() {
                   {nextReq.toLocaleString("vi-VN")} Linh Khí ({progressPct}%)
                 </span>
               </div>
-              <div className="progress-track">
-                <div
-                  className={`progress-fill ${user.canBreakthrough ? "ready" : ""}`}
-                  style={{ width: `${progressPct}%` }}
-                />
+              <div className="row-wrap" style={{ gap: 10 }}>
+                <div className="progress-track" style={{ flex: 1 }}>
+                  <div
+                    className={`progress-fill ${user.canBreakthrough ? "ready" : ""}`}
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                {user.nextRealm && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${
+                      user.canBreakthrough ? "btn-gold" : "btn-secondary"
+                    }`}
+                    onClick={() => setBreakthroughModalOpen(true)}
+                    id="btn-ribbon-breakthrough"
+                    title="Xem tỉ lệ & luật đột phá cảnh giới"
+                  >
+                    <Zap size={14} />
+                    Đột Phá
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -703,6 +679,7 @@ export function TuTienApp() {
               onNotify={notify}
               onUpdatePreferences={handleUpdatePreferences}
               onOpenMiniTimer={() => setMiniTimerOpen(true)}
+              onOpenBreakthrough={() => setBreakthroughModalOpen(true)}
             />
           )}
 
@@ -719,7 +696,7 @@ export function TuTienApp() {
           {tab === "codex" && (
             <CultivationCodex
               user={user}
-              onBreakthrough={handleBreakthroughFromCodex}
+              onBreakthrough={async () => setBreakthroughModalOpen(true)}
             />
           )}
 
@@ -820,21 +797,45 @@ export function TuTienApp() {
                 {welcomeLineIdx + 1} / {DAOHUU_SUBTITLES.length}
               </div>
             </div>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              style={{ padding: "4px 6px", flexShrink: 0 }}
-              onClick={() => {
-                if (welcomeAudioRef.current) {
-                  welcomeAudioRef.current.pause();
-                }
-                setShowWelcomeBanner(false);
-              }}
-              title="Đóng"
-            >
-              <X size={14} />
-            </button>
+            <div className="row-wrap" style={{ gap: 6, flexShrink: 0 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ padding: "5px 10px" }}
+                onClick={() => {
+                  setWelcomeLineIdx((prev) => (prev + 1) % DAOHUU_SUBTITLES.length);
+                }}
+                id="btn-popup-next-line"
+                title="Câu tiếp theo"
+              >
+                Tiếp
+                <ChevronRight size={14} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ padding: "5px 7px" }}
+                onClick={() => {
+                  if (welcomeAudioRef.current) {
+                    welcomeAudioRef.current.pause();
+                  }
+                  setShowWelcomeBanner(false);
+                }}
+                title="Đóng"
+              >
+                <X size={14} />
+              </button>
+            </div>
           </div>
+        )}
+
+        {breakthroughModalOpen && (
+          <BreakthroughModal
+            user={user}
+            onClose={() => setBreakthroughModalOpen(false)}
+            onCompleted={fetchAll}
+            onNotify={notify}
+          />
         )}
 
         {toast && (
@@ -849,6 +850,38 @@ export function TuTienApp() {
 
   return (
     <>
+      <audio
+        ref={welcomeAudioRef}
+        src={DEFAULT_TRACKS[0].url}
+        preload="auto"
+        playsInline
+        onTimeUpdate={(e) => {
+          const audio = e.currentTarget;
+          const dur = audio.duration;
+          const cur = audio.currentTime;
+          if (!Number.isFinite(dur) || dur <= 0) return;
+
+          let nextIdx = 0;
+          const hasExplicitStarts = DAOHUU_SUBTITLES.some(
+            (l) => typeof l.startSec === "number"
+          );
+          if (hasExplicitStarts) {
+            for (let i = 0; i < DAOHUU_SUBTITLES.length; i++) {
+              const start =
+                DAOHUU_SUBTITLES[i].startSec ??
+                (dur / DAOHUU_SUBTITLES.length) * i;
+              if (cur >= start) nextIdx = i;
+            }
+          } else {
+            const slice = dur / DAOHUU_SUBTITLES.length;
+            nextIdx = Math.min(
+              DAOHUU_SUBTITLES.length - 1,
+              Math.floor(cur / Math.max(0.5, slice))
+            );
+          }
+          setWelcomeLineIdx((prev) => (prev === nextIdx ? prev : nextIdx));
+        }}
+      />
       {pageContent}
       {gateOverlay}
     </>

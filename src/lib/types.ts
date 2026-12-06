@@ -69,6 +69,7 @@ export interface ActiveBotItem {
   realmName: string;
   tier: string;
   archetype: string;
+  isRealUser?: boolean;
   plannedMinutes: number;
   elapsedSeconds: number;
   remainingSeconds: number;

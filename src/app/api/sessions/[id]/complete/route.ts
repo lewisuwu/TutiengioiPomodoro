@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getNextRealm } from "@/lib/realms";
+import { getNextRealm, parsePreferences } from "@/lib/realms";
 import { maybeAutoBackupToDrive } from "@/lib/driveBackup";
 
 export async function POST(
@@ -88,13 +88,32 @@ export async function POST(
     });
 
     if (session.mode === "FOCUS") {
+      const prefs = parsePreferences(user.preferences);
+      let nextRealmLevel = user.realmLevel;
+      let restoredFromMortal = false;
+      let nextMortalMinutes = prefs.mortalMinutesDone || 0;
+
+      if (user.realmLevel === 0) {
+        nextMortalMinutes += session.plannedMinutes;
+        if (nextMortalMinutes >= 30) {
+          nextRealmLevel = 1; // Re-enter Luyện Khí Tầng 1!
+          nextMortalMinutes = 0;
+          restoredFromMortal = true;
+        }
+      }
+
       const updatedUser = await prisma.user.update({
         where: { id: user.id },
         data: {
+          realmLevel: nextRealmLevel,
           currentExp: { increment: expEarned },
           spiritStones: { increment: stonesEarned },
           streakDays: newStreak,
           lastFocusDate: newLastFocusDate,
+          preferences: JSON.stringify({
+            ...prefs,
+            mortalMinutesDone: nextMortalMinutes,
+          }),
         },
       });
 
@@ -116,16 +135,18 @@ export async function POST(
         data: {
           userId: user.id,
           sectName: user.sect?.name ?? null,
-          eventType: "SESSION_DONE",
-          message: `${user.daoHieu} (${user.sect?.name ?? "Tán Tu"}) hoàn thành ${session.plannedMinutes} phút bế quan, thu hoạch +${expEarned} Linh Khí và +${contributionEarned} Cống Hiến.`,
+          eventType: restoredFromMortal ? "BREAKTHROUGH" : "SESSION_DONE",
+          message: restoredFromMortal
+            ? `${user.daoHieu} đã hoàn thành đủ 30 phút tĩnh tâm, khôi phục linh căn tái nhập Luyện Khí Tầng 1!`
+            : `${user.daoHieu} (${user.sect?.name ?? "Tán Tu"}) hoàn thành ${session.plannedMinutes} phút bế quan, thu hoạch +${expEarned} Linh Khí và +${contributionEarned} Cống Hiến.`,
         },
       });
 
       const nextRealm = getNextRealm(updatedUser.realmLevel);
-      const canBreakthrough = nextRealm
-        ? updatedUser.currentExp >= nextRealm.requiredExp
-        : false;
-      // Non-blocking background sync to Google Drive so UI responds immediately
+      const canBreakthrough =
+        updatedUser.realmLevel > 0 && nextRealm
+          ? updatedUser.currentExp >= nextRealm.requiredExp
+          : false;
       void maybeAutoBackupToDrive(user.id);
 
       return NextResponse.json({
@@ -137,6 +158,8 @@ export async function POST(
         newExp: updatedUser.currentExp,
         streakDays: newStreak,
         canBreakthrough,
+        restoredFromMortal,
+        mortalMinutesDone: nextMortalMinutes,
       });
     }
 

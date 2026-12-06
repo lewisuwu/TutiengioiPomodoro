@@ -39,9 +39,10 @@ interface PomodoroAltarProps {
   onNotify: (msg: string) => void;
   onUpdatePreferences: (partial: Record<string, unknown>, immediate?: boolean) => Promise<void>;
   onOpenMiniTimer?: () => void;
+  onOpenBreakthrough?: () => void;
 }
 
-const FOCUS_PRESETS = [1, 15, 25, 45, 60];
+const FOCUS_PRESETS = [15, 25, 45, 60];
 
 export function PomodoroAltar({
   user,
@@ -55,6 +56,7 @@ export function PomodoroAltar({
   onNotify,
   onUpdatePreferences,
   onOpenMiniTimer,
+  onOpenBreakthrough,
 }: PomodoroAltarProps) {
   const [mode, setMode] = useState<"FOCUS" | "SHORT_BREAK" | "LONG_BREAK">(
     activeSession?.mode || "FOCUS"
@@ -309,13 +311,25 @@ export function PomodoroAltar({
       });
       const data = await res.json();
       if (res.ok) {
-        onNotify(
-          data.expLost > 0
-            ? `Tẩu hỏa nhập ma! Hao tổn ${data.expLost} Linh Khí.`
-            : "Đã dừng phiên bế quan. Hãy điều tức rồi thử lại nhé."
-        );
-        if (data.expLost > 0) {
+        if (data.becameMortal) {
+          onNotify(
+            "Hủy bế quan quá 15 lần! Đạo tâm sụp đổ bị đọa xuống làm Phàm Nhân — hãy hoàn thành 30 phút Pomodoro để tái nhập Tiên Lộ."
+          );
           void onRefreshAll();
+        } else if (data.demoted) {
+          onNotify(
+            `Hủy bế quan quá 15 lần! Bị hạ 2 bậc cảnh giới xuống ${data.newRealmName}.`
+          );
+          void onRefreshAll();
+        } else {
+          onNotify(
+            data.expLost > 0
+              ? `Tẩu hỏa nhập ma! Hao tổn ${data.expLost} Linh Khí (Hủy: ${data.cancelCount}/15).`
+              : `Đã dừng phiên bế quan (Hủy: ${data.cancelCount ?? 0}/15 — quá 15 lần sẽ bị hạ 2 bậc).`
+          );
+          if (data.expLost > 0) {
+            void onRefreshAll();
+          }
         }
       }
     } catch {
@@ -451,7 +465,7 @@ export function PomodoroAltar({
           <button
             type="button"
             className="btn btn-gold"
-            onClick={handleBreakthrough}
+            onClick={() => (onOpenBreakthrough ? onOpenBreakthrough() : handleBreakthrough())}
             disabled={busy}
             id="btn-breakthrough"
           >
@@ -1099,49 +1113,103 @@ export function PomodoroAltar({
               <div>
                 <h2>Đạo Hữu Đang Bế Quan Cùng Bạn</h2>
                 <p className="surface-subtitle">
-                  {activeBots.length} Bot đạo hữu đang tự động tọa thiền thời gian thực
+                  Ưu tiên đạo hữu thật đứng đầu, cùng các Bot tự động tọa thiền
                 </p>
               </div>
               <span className="tag">Trực tiếp</span>
             </div>
             <div className="stack-sm">
-              {activeBots.slice(0, 5).map((bot) => {
-                const totalBotSec = bot.plannedMinutes * 60;
-                const liveElapsed = (bot.elapsedSeconds + botTickSec) % totalBotSec;
-                const liveRem = Math.max(0, totalBotSec - liveElapsed);
-                const pct = Math.min(100, Math.round((liveElapsed / totalBotSec) * 100));
-                const bMm = String(Math.floor(liveRem / 60)).padStart(2, "0");
-                const bSs = String(liveRem % 60).padStart(2, "0");
-                return (
-                  <div key={bot.id} className="bot-row">
-                    <div className="bot-row-top">
-                      <div className="bot-name-line">
+              {(() => {
+                // Ensure current user appears at #1 immediately if meditating
+                const list: ActiveBotItem[] = [...activeBots];
+                if (
+                  isRunning &&
+                  activeSession &&
+                  !list.some((b) => b.id === user.id)
+                ) {
+                  const totalSecSelf = activeSession.plannedMinutes * 60;
+                  const elapsedSelf = Math.max(0, totalSecSelf - remainingSeconds);
+                  list.unshift({
+                    id: user.id,
+                    daoHieu: user.daoHieu,
+                    sectName: user.sect?.name || "Tán Tu",
+                    sectColor: user.sect?.accentColor || "#9e3226",
+                    realmName: user.realm.fullName,
+                    tier: user.realm.tier,
+                    archetype: "REAL_USER",
+                    isRealUser: true,
+                    plannedMinutes: activeSession.plannedMinutes,
+                    elapsedSeconds: elapsedSelf,
+                    remainingSeconds,
+                    activityText: activeSession.task
+                      ? `Đang bế quan: ${activeSession.task.title}`
+                      : "Đang tọa thiền hấp thu linh khí",
+                  });
+                }
+                // Always sort real users strictly before Bots
+                list.sort((a, b) => Number(Boolean(b.isRealUser)) - Number(Boolean(a.isRealUser)));
+
+                return list.slice(0, 6).map((bot) => {
+                  const totalBotSec = bot.plannedMinutes * 60;
+                  const isMe = bot.id === user.id;
+                  const liveElapsed = isMe
+                    ? Math.max(0, totalBotSec - remainingSeconds)
+                    : (bot.elapsedSeconds + botTickSec) % totalBotSec;
+                  const liveRem = Math.max(0, totalBotSec - liveElapsed);
+                  const pct = Math.min(100, Math.round((liveElapsed / totalBotSec) * 100));
+                  const bMm = String(Math.floor(liveRem / 60)).padStart(2, "0");
+                  const bSs = String(liveRem % 60).padStart(2, "0");
+                  return (
+                    <div
+                      key={bot.id}
+                      className="bot-row"
+                      style={
+                        bot.isRealUser
+                          ? {
+                              border: "1px solid var(--border-strong)",
+                              background: "var(--bg-elevated)",
+                            }
+                          : undefined
+                      }
+                    >
+                      <div className="bot-row-top">
+                        <div className="bot-name-line">
+                          <span
+                            className="sect-dot"
+                            style={{ background: bot.sectColor }}
+                          />
+                          <strong style={{ fontSize: "0.9rem" }}>{bot.daoHieu}</strong>
+                          {isMe ? (
+                            <span className="tag">Bạn</span>
+                          ) : bot.isRealUser ? (
+                            <span className="tag">Đạo hữu thật</span>
+                          ) : null}
+                          <span className="tag">{bot.realmName}</span>
+                        </div>
                         <span
-                          className="sect-dot"
-                          style={{ background: bot.sectColor }}
-                        />
-                        <strong style={{ fontSize: "0.9rem" }}>{bot.daoHieu}</strong>
-                        <span className="tag">{bot.realmName}</span>
+                          className="font-mono"
+                          style={{
+                            fontSize: "0.78rem",
+                            color: "var(--text-secondary)",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {bMm}:{bSs}
+                        </span>
                       </div>
-                      <span
-                        className="font-mono"
-                        style={{ fontSize: "0.78rem", color: "var(--text-secondary)", fontWeight: 600 }}
-                      >
-                        {bMm}:{bSs}
-                      </span>
+                      <div className="list-item-sub">
+                        {bot.sectName} · {bot.activityText}
+                      </div>
+                      <div className="bot-progress-bar">
+                        <div
+                          className="bot-progress-fill"
+                          style={{ width: `${pct}%`, background: bot.sectColor }}
+                        />
+                      </div>
                     </div>
-                    <div className="list-item-sub">
-                      {bot.sectName} · {bot.activityText}
-                    </div>
-                    <div className="bot-progress-bar">
-                      <div
-                        className="bot-progress-fill"
-                        style={{ width: `${pct}%`, background: bot.sectColor }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                });
+              })()}
             </div>
           </section>
 

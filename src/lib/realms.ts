@@ -194,14 +194,44 @@ function buildRealms(): RealmStage[] {
 
 export const REALMS: RealmStage[] = buildRealms();
 
+export const MORTAL_REALM: RealmStage = {
+  level: 0,
+  majorIndex: 0,
+  majorName: "Phàm Nhân",
+  subName: "Phàm Trần",
+  fullName: "Phàm Nhân",
+  tier: "Hạ Cảnh Giới",
+  requiredExp: 0,
+  lore: "Đạo tâm dao động, hủy bỏ bế quan quá 15 lần nên bị đọa xuống làm Phàm Nhân. Cần hoàn thành đủ 30 phút Pomodoro tập trung mới có thể tái nhập Luyện Khí Tầng 1.",
+  breakthroughNote: "Hoàn thành 30 phút tập trung để khôi phục linh căn, tái nhập Tu Tiên Giới!",
+};
+
 export function getRealmByLevel(level: number): RealmStage {
+  if (level <= 0) return MORTAL_REALM;
   const clamped = Math.max(1, Math.min(REALMS.length, level));
   return REALMS[clamped - 1];
 }
 
 export function getNextRealm(level: number): RealmStage | null {
+  if (level <= 0) return REALMS[0];
   if (level >= REALMS.length) return null;
   return REALMS[level];
+}
+
+/**
+ * Breakthrough success rate (%) scales down as realm level climbs higher.
+ * Luyện Khí: 92% -> 76% | Trúc Cơ: 70% -> 64% | Kết Đan: 58% -> 52% |
+ * Nguyên Anh: 46% -> 40% | Hóa Thần+: 36% down to 15% at Phi Thăng.
+ */
+export function getBreakthroughSuccessRate(targetLevel: number): number {
+  if (targetLevel <= 1) return 100;
+  if (targetLevel <= 13) return Math.max(76, 94 - (targetLevel - 1) * 1.5);
+  if (targetLevel <= 17) return 70 - (targetLevel - 14) * 2;
+  if (targetLevel <= 21) return 58 - (targetLevel - 18) * 2;
+  if (targetLevel <= 25) return 46 - (targetLevel - 22) * 2;
+  if (targetLevel <= 29) return 36 - (targetLevel - 26) * 2;
+  if (targetLevel <= 37) return Math.max(20, 28 - (targetLevel - 30));
+  return Math.max(15, 20 - Math.floor((targetLevel - 38) * 0.7));
 }
 
 export function getElementInfo(code: string): ElementInfo {
@@ -226,6 +256,8 @@ export interface UserPreferences {
   strictMode: boolean;
   driveWebhookUrl: string;
   autoDriveBackup: boolean;
+  cancelCount: number;
+  mortalMinutesDone: number;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -240,6 +272,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   strictMode: false,
   driveWebhookUrl: "",
   autoDriveBackup: false,
+  cancelCount: 0,
+  mortalMinutesDone: 0,
 };
 
 export function parsePreferences(raw?: string | null): UserPreferences {
