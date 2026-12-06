@@ -1133,7 +1133,7 @@ button {
 
 .gate-loader.closing .gate-light-bloom {
   opacity: 1;
-  animation: fadeBloomOut 3s ease forwards;
+  animation: fadeBloomOut 5s ease forwards;
 }
 
 .gate-door {
@@ -1150,7 +1150,7 @@ button {
   overflow: hidden;
   z-index: 2;
   will-change: transform;
-  transition: transform 3s cubic-bezier(0.22, 0.72, 0.32, 1);
+  transition: transform 5s cubic-bezier(0.22, 0.72, 0.32, 1);
   display: flex;
   align-items: center;
 }
@@ -1273,7 +1273,7 @@ button {
   pointer-events: none;
   z-index: 4;
   will-change: transform, opacity;
-  transition: transform 2.8s cubic-bezier(0.22, 0.72, 0.32, 1), opacity 2.4s ease;
+  transition: transform 4.6s cubic-bezier(0.22, 0.72, 0.32, 1), opacity 2.4s ease;
 }
 
 .gate-mist-1 {
