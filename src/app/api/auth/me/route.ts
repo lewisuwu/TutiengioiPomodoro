@@ -30,12 +30,15 @@ export async function GET(request: Request) {
         select: { id: true },
       });
       if (!recentSelfJoin) {
+        const isThienDao = user.username.toLowerCase() === "lewis";
         await prisma.worldLog.create({
           data: {
             userId: user.id,
             sectName: user.sect?.name ?? null,
             eventType: "USER_JOINED",
-            message: `Đạo hữu ${user.daoHieu} vừa quay trở lại tu luyện!`,
+            message: isThienDao
+              ? "Thiên Đạo Lewis vừa xuất trần!"
+              : `Đạo hữu ${user.daoHieu} vừa quay trở lại tu luyện!`,
             createdAt: new Date(),
           },
         });

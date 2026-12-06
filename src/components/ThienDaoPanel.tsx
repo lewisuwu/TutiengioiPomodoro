@@ -156,13 +156,13 @@ export function ThienDaoPanel({
             className="btn btn-ghost"
             onClick={() =>
               (onTestBroadcastPopup || onNotify)(
-                `Đạo hữu ${user.daoHieu} vừa quay trở lại tu luyện!`,
+                "Thiên Đạo Lewis vừa xuất trần!",
                 true
               )
             }
             id="td-test-join-toast"
           >
-            Test Pop-up Cháy Nổ Thiên Đạo
+            Test Pop-up Thiên Đạo Xuất Trần
           </button>
         </div>
       </section>

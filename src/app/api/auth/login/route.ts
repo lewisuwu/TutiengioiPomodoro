@@ -45,6 +45,8 @@ export async function POST(request: Request) {
       );
     }
 
+    const isThienDao = user.username.toLowerCase() === "lewis";
+
     const [, , payload] = await Promise.all([
       setAuthCookie(user.id),
       // Thông Báo Toàn Tu Tiên Giới: lưu thẳng vào bảng Nhật Ký (WorldLog) trên DB
@@ -53,7 +55,9 @@ export async function POST(request: Request) {
           userId: user.id,
           sectName: user.sect?.name ?? null,
           eventType: "USER_JOINED",
-          message: `Đạo hữu ${user.daoHieu} vừa vào tu luyện!`,
+          message: isThienDao
+            ? "Thiên Đạo Lewis vừa xuất trần!"
+            : `Đạo hữu ${user.daoHieu} vừa vào tu luyện!`,
           createdAt: new Date(),
         },
       }),
