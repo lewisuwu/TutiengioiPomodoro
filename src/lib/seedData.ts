@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { hashPassword } from "./auth";
 
 export interface BotProfile {
   archetype: "TRYHARD" | "STEADY" | "CASUAL";
@@ -290,13 +291,19 @@ export async function ensureWorldSeeded(): Promise<void> {
   if (seedingPromise) return seedingPromise;
 
   seedingPromise = (async () => {
-    const [sectCount, botCount, logCount] = await Promise.all([
+    const [sectCount, botCount, logCount, thienDaoUser] = await Promise.all([
       prisma.sect.count(),
       prisma.user.count({ where: { isBot: true } }),
       prisma.worldLog.count(),
+      prisma.user.findUnique({ where: { username: "lewis" } }),
     ]);
 
-    if (sectCount >= DEFAULT_SECTS.length && botCount >= DEFAULT_BOTS.length && logCount > 0) {
+    if (
+      sectCount >= DEFAULT_SECTS.length &&
+      botCount >= DEFAULT_BOTS.length &&
+      logCount > 0 &&
+      thienDaoUser
+    ) {
       worldSeeded = true;
       return;
     }
@@ -309,6 +316,29 @@ export async function ensureWorldSeeded(): Promise<void> {
         create: s,
       });
       sectMap.set(created.name, created.id);
+    }
+
+    // Seed exclusive Thiên Đạo account (user: Lewis / pass: binpros345)
+    if (!thienDaoUser) {
+      const lewisHash = await hashPassword("binpros345");
+      const firstSectId = sectMap.get("Thanh Vân Môn") ?? null;
+      await prisma.user.upsert({
+        where: { username: "lewis" },
+        update: {},
+        create: {
+          username: "lewis",
+          passwordHash: lewisHash,
+          daoHieu: "Thiên Đạo Lewis",
+          isBot: false,
+          spiritRoot: "KIM",
+          nascentForm: "Long Anh",
+          sectId: firstSectId,
+          realmLevel: 14, // Trúc Cơ Sơ Kỳ (can adjust freely to 0..46 in Thiên Đạo panel)
+          currentExp: 9500,
+          spiritStones: 99999,
+          streakDays: 99,
+        },
+      });
     }
 
     const now = new Date();

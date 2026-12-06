@@ -13,11 +13,13 @@ import { WorldPlaza } from "./WorldPlaza";
 import { CultivationCodex } from "./CultivationCodex";
 import { DongPhuSettings } from "./DongPhuSettings";
 import { BreakthroughModal } from "./BreakthroughModal";
+import { ThienDaoPanel } from "./ThienDaoPanel";
 import { DAOHUU_SUBTITLES, DEFAULT_TRACKS } from "@/lib/audio";
 import {
   BookOpen,
   ChevronRight,
   Compass,
+  Crown,
   Flame,
   LogOut,
   Maximize2,
@@ -32,7 +34,7 @@ import {
   Zap,
 } from "lucide-react";
 
-type ActiveTab = "altar" | "world" | "codex" | "settings";
+type ActiveTab = "altar" | "world" | "codex" | "settings" | "thiendao";
 
 const THEME_CYCLE: Array<"ink" | "night" | "jade" | "crimson"> = [
   "ink",
@@ -213,6 +215,23 @@ export function TuTienApp() {
   }, [fetchAll, triggerGateOpen]);
 
   const [breakthroughModalOpen, setBreakthroughModalOpen] = useState(false);
+  const [breakthroughPreviewOutcome, setBreakthroughPreviewOutcome] = useState<
+    "success" | "fail" | null
+  >(null);
+
+  const replayImmortalGate = useCallback(() => {
+    setBootProgress(20);
+    setGateClosing(false);
+    setBooting(true);
+    setTimeout(() => setBootProgress(65), 180);
+    setTimeout(() => setBootProgress(100), 420);
+    setTimeout(() => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => setGateClosing(true));
+      });
+    }, 660);
+    setTimeout(() => setBooting(false), 4760);
+  }, []);
   const [welcomeLineIdx, setWelcomeLineIdx] = useState(0);
   const welcomeAudioRef = React.useRef<HTMLAudioElement | null>(null);
   const welcomePlayedForUserRef = React.useRef<string | null>(null);
@@ -575,6 +594,22 @@ export function TuTienApp() {
                 <Sliders size={15} />
                 Động Phủ & Sao Lưu
               </button>
+              {user.isThienDao && (
+                <button
+                  type="button"
+                  className={`nav-tab ${tab === "thiendao" ? "active" : ""}`}
+                  onClick={() => setTab("thiendao")}
+                  id="nav-tab-thiendao"
+                  style={
+                    tab === "thiendao"
+                      ? { background: "var(--accent-gold)", color: "#fffdf9" }
+                      : { color: "var(--accent-gold)", fontWeight: 700 }
+                  }
+                >
+                  <Crown size={15} />
+                  Thiên Đạo
+                </button>
+              )}
             </nav>
 
             <div className="user-pill-bar">
@@ -613,7 +648,21 @@ export function TuTienApp() {
 
           <div className="status-ribbon">
             <div className="cultivator-heading">
-              <h1>{user.daoHieu}</h1>
+              <div className="row-wrap" style={{ gap: 10 }}>
+                <h1>{user.daoHieu}</h1>
+                {user.isThienDao && (
+                  <span
+                    className="tag"
+                    style={{
+                      color: "var(--accent-gold)",
+                      borderColor: "var(--accent-gold)",
+                    }}
+                  >
+                    <Crown size={13} />
+                    Thiên Đạo
+                  </span>
+                )}
+              </div>
               <div className="cultivator-meta">
                 <strong>{user.realm.fullName}</strong>
                 <span className="meta-sep">·</span>
@@ -652,7 +701,10 @@ export function TuTienApp() {
                     className={`btn btn-sm ${
                       user.canBreakthrough ? "btn-gold" : "btn-secondary"
                     }`}
-                    onClick={() => setBreakthroughModalOpen(true)}
+                    onClick={() => {
+                      setBreakthroughPreviewOutcome(null);
+                      setBreakthroughModalOpen(true);
+                    }}
                     id="btn-ribbon-breakthrough"
                     title="Xem tỉ lệ & luật đột phá cảnh giới"
                   >
@@ -679,7 +731,10 @@ export function TuTienApp() {
               onNotify={notify}
               onUpdatePreferences={handleUpdatePreferences}
               onOpenMiniTimer={() => setMiniTimerOpen(true)}
-              onOpenBreakthrough={() => setBreakthroughModalOpen(true)}
+              onOpenBreakthrough={() => {
+                setBreakthroughPreviewOutcome(null);
+                setBreakthroughModalOpen(true);
+              }}
             />
           )}
 
@@ -696,7 +751,10 @@ export function TuTienApp() {
           {tab === "codex" && (
             <CultivationCodex
               user={user}
-              onBreakthrough={async () => setBreakthroughModalOpen(true)}
+              onBreakthrough={async () => {
+                setBreakthroughPreviewOutcome(null);
+                setBreakthroughModalOpen(true);
+              }}
             />
           )}
 
@@ -707,6 +765,24 @@ export function TuTienApp() {
               onRefreshAll={fetchAll}
               onUpdateProfile={handleUpdateProfile}
               onNotify={notify}
+            />
+          )}
+
+          {tab === "thiendao" && user.isThienDao && (
+            <ThienDaoPanel
+              user={user}
+              onRefreshAll={fetchAll}
+              onNotify={notify}
+              onReplayGate={replayImmortalGate}
+              onReplayWelcomeAudio={startWelcomeAudioAndSubtitles}
+              onPreviewBreakthrough={(outcome) => {
+                setBreakthroughPreviewOutcome(outcome);
+                setBreakthroughModalOpen(true);
+              }}
+              onOpenRealBreakthrough={() => {
+                setBreakthroughPreviewOutcome(null);
+                setBreakthroughModalOpen(true);
+              }}
             />
           )}
         </main>
@@ -832,7 +908,11 @@ export function TuTienApp() {
         {breakthroughModalOpen && (
           <BreakthroughModal
             user={user}
-            onClose={() => setBreakthroughModalOpen(false)}
+            previewOutcome={breakthroughPreviewOutcome}
+            onClose={() => {
+              setBreakthroughModalOpen(false);
+              setBreakthroughPreviewOutcome(null);
+            }}
             onCompleted={fetchAll}
             onNotify={notify}
           />

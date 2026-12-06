@@ -63,6 +63,7 @@ export async function GET() {
         id: user.id,
         username: user.username,
         daoHieu: user.daoHieu,
+        isThienDao: user.username.toLowerCase() === "lewis",
         spiritRoot: user.spiritRoot,
         elementInfo: getElementInfo(user.spiritRoot),
         nascentForm: user.nascentForm,

@@ -17,6 +17,7 @@ export interface UserProfile {
   id: string;
   username: string;
   daoHieu: string;
+  isThienDao?: boolean;
   spiritRoot: string;
   elementInfo: ElementInfo;
   nascentForm: string;

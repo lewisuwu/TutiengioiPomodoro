@@ -8,6 +8,7 @@ import { AlertTriangle, Sparkles, X, Zap } from "lucide-react";
 
 interface BreakthroughModalProps {
   user: UserProfile;
+  previewOutcome?: "success" | "fail" | null;
   onClose: () => void;
   onCompleted: () => Promise<void>;
   onNotify: (msg: string) => void;
@@ -17,13 +18,48 @@ type ModalPhase = "confirm" | "lightning" | "success" | "fail";
 
 export function BreakthroughModal({
   user,
+  previewOutcome = null,
   onClose,
   onCompleted,
   onNotify,
 }: BreakthroughModalProps) {
-  const [phase, setPhase] = useState<ModalPhase>("confirm");
+  const [phase, setPhase] = useState<ModalPhase>(
+    previewOutcome ? "lightning" : "confirm"
+  );
   const [resultText, setResultText] = useState("");
   const [subText, setSubText] = useState("");
+
+  React.useEffect(() => {
+    if (!previewOutcome) return;
+    setPhase("lightning");
+    if (user.preferences.soundEnabled) {
+      audioEngine.playThunder(false);
+    }
+    const t = setTimeout(() => {
+      if (previewOutcome === "success") {
+        setPhase("success");
+        setResultText(
+          `[Test Thiên Đạo] Đột Phá Thành Công — ${user.nextRealm?.fullName || "Chân Tiên"}!`
+        );
+        setSubText(
+          "Hoa sen nở rộ, mưa cánh hoa đào phủ khắp Động Phủ! (Chế độ xem thử hiệu ứng Thiên Đạo)"
+        );
+        if (user.preferences.soundEnabled) {
+          audioEngine.playBell("breakthrough");
+        }
+      } else {
+        setPhase("fail");
+        setResultText("[Test Thiên Đạo] Độ Kiếp Thất Bại — Lôi Kiếp Đánh Tơi Tả!");
+        setSubText(
+          "Thiên lôi đỏ rực giáng xuống làm rung chuyển Động Phủ, hạ 1 bậc cảnh giới! (Chế độ xem thử hiệu ứng Thiên Đạo)"
+        );
+        if (user.preferences.soundEnabled) {
+          audioEngine.playThunder(true);
+        }
+      }
+    }, 1700);
+    return () => clearTimeout(t);
+  }, [previewOutcome, user.nextRealm?.fullName, user.preferences.soundEnabled]);
 
   const nextRealm = user.nextRealm;
   const successRate = nextRealm
