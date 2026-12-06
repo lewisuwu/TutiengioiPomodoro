@@ -367,13 +367,7 @@ export function TuTienApp() {
   if (!user) {
     return (
       <>
-        <AuthGate
-          onAuthenticated={async () => {
-            audioEngine.setAmbient("daohuu");
-            setShowWelcomeBanner(true);
-            await fetchAll();
-          }}
-        />
+        <AuthGate onAuthenticated={fetchAll} />
         {gateOverlay}
       </>
     );

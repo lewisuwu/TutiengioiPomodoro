@@ -637,7 +637,7 @@ export function PomodoroAltar({
             )}
           </div>
 
-          {/* Active YouTube Audio Embed Player (plays & loops YouTube links cleanly) */}
+          {/* Active YouTube Audio Player (audio-only strip, hides video thumbnail) */}
           {(() => {
             if (activeLocalSoundId) return null;
             const activeCustom = (user.preferences.customSounds || []).find(
@@ -647,10 +647,10 @@ export function PomodoroAltar({
             if (!activeCustom || !ytId) return null;
             return (
               <div className="yt-player-bar" style={{ marginBottom: 16 }}>
-                <div className="yt-player-head">
+                <div className="yt-player-head" style={{ borderBottom: "none" }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                     <Music size={14} color="var(--accent-primary)" />
-                    Đang phát YouTube: <strong>{activeCustom.name}</strong>
+                    Đang phát: <strong>{activeCustom.name}</strong>
                   </span>
                   <button
                     type="button"
@@ -661,12 +661,19 @@ export function PomodoroAltar({
                   </button>
                 </div>
                 <iframe
-                  width="100%"
-                  height="86"
+                  width="1"
+                  height="1"
                   src={`https://www.youtube.com/embed/${ytId}?autoplay=1&loop=1&playlist=${ytId}&rel=0`}
                   title={activeCustom.name}
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  style={{ border: 0, display: "block" }}
+                  style={{
+                    position: "absolute",
+                    width: 1,
+                    height: 1,
+                    opacity: 0,
+                    pointerEvents: "none",
+                    border: 0,
+                  }}
                 />
               </div>
             );
@@ -730,26 +737,6 @@ export function PomodoroAltar({
               >
                 <Wind size={15} />
                 Gió núi
-              </button>
-
-              <button
-                type="button"
-                className={`btn btn-sm ${
-                  !activeLocalSoundId && user.preferences.ambientMode === "daohuu"
-                    ? "btn-jade"
-                    : "btn-ghost"
-                }`}
-                onClick={() => {
-                  setActiveLocalSoundId(null);
-                  const next =
-                    user.preferences.ambientMode === "daohuu" ? "silent" : "daohuu";
-                  audioEngine.setAmbient(next);
-                  onUpdatePreferences({ ambientMode: next });
-                }}
-                id="btn-ambient-daohuu"
-              >
-                <Music size={15} />
-                Đạo Hữu (.mp3)
               </button>
 
               <button
