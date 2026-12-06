@@ -317,28 +317,81 @@ export function TuTienApp() {
     }
   }, []);
 
-  // Show bottom-right pop-up + "ting" chime when ANOTHER user logs in (within last 20s), once per loginTime
+  const handleRecentJoins = useCallback(
+    (
+      joins:
+        | {
+            id: string;
+            userId: string | null;
+            daoHieu: string;
+            loginTime: string;
+            message: string;
+          }[]
+        | undefined
+    ) => {
+      if (!user || !joins || joins.length === 0) return;
+
+      const unseenOthers = joins.filter((ev) => {
+        const key = `${ev.userId || ev.id}:${ev.loginTime}`;
+        if (seenJoinKeysRef.current.has(key)) return false;
+        seenJoinKeysRef.current.add(key);
+        return !ev.userId || ev.userId !== user.id;
+      });
+
+      if (unseenOthers.length === 0) return;
+
+      const latest = unseenOthers[0];
+      setJoinPopup({
+        key: `${latest.userId || latest.id}:${latest.loginTime}`,
+        daoHieu: latest.daoHieu,
+      });
+      audioEngine.playJoinTing();
+    },
+    [user]
+  );
+
+  // Also consume recentJoins from world/sync whenever it refreshes
+  useEffect(() => {
+    handleRecentJoins(world?.recentJoins);
+  }, [world?.recentJoins, handleRecentJoins]);
+
+  // Fast 2.5-second poll on ultra-lightweight /api/world/events (1 tiny query) -> pop-up + "ting" in <= 3s!
   useEffect(() => {
     if (!user) return;
-    const joins = world?.recentJoins;
-    if (!joins || joins.length === 0) return;
+    let active = true;
 
-    const unseenOthers = joins.filter((ev) => {
-      const key = `${ev.userId || ev.id}:${ev.loginTime}`;
-      if (seenJoinKeysRef.current.has(key)) return false;
-      seenJoinKeysRef.current.add(key);
-      return !ev.userId || ev.userId !== user.id;
-    });
+    const pollJoinEvents = async () => {
+      try {
+        const res = await fetch(`/api/world/events?t=${Date.now()}`, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        if (!res.ok || !active) return;
+        const data = await res.json();
+        handleRecentJoins(data?.recentJoins);
+      } catch {
+        // ignore transient network glitches
+      }
+    };
 
-    if (unseenOthers.length === 0) return;
+    const onWake = () => {
+      if (document.visibilityState === "visible") {
+        void pollJoinEvents();
+      }
+    };
 
-    const latest = unseenOthers[0];
-    setJoinPopup({
-      key: `${latest.userId || latest.id}:${latest.loginTime}`,
-      daoHieu: latest.daoHieu,
-    });
-    audioEngine.playJoinTing();
-  }, [world?.recentJoins, user]);
+    void pollJoinEvents();
+    const id = setInterval(() => void pollJoinEvents(), 2500);
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+
+    return () => {
+      active = false;
+      clearInterval(id);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
+  }, [user, handleRecentJoins]);
 
   useEffect(() => {
     if (!user || !gateReady) return;
@@ -348,7 +401,7 @@ export function TuTienApp() {
     startWelcomeAudioAndSubtitles();
   }, [user, gateReady, startWelcomeAudioAndSubtitles]);
 
-  // Periodically sync world (bots + recent login broadcasts) every 5 seconds while online
+  // Periodically sync heavier bot plaza & leaderboards every 30 seconds while visible
   useEffect(() => {
     if (!user) return;
     const timer = setInterval(() => {
@@ -356,7 +409,7 @@ export function TuTienApp() {
         return;
       }
       fetchWorld().catch(() => {});
-    }, 5000);
+    }, 30000);
     return () => clearInterval(timer);
   }, [user, fetchWorld]);
 
