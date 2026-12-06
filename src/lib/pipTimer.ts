@@ -18,8 +18,10 @@ export interface PipTimerActions {
 class AlwaysOnTopTimerController {
   private docPipWindow: Window | null = null;
   private canvas: HTMLCanvasElement | null = null;
+  private canvasStream: MediaStream | null = null;
   private video: HTMLVideoElement | null = null;
   private activeMode: "doc-pip" | "video-pip" | null = null;
+  private lastCanvasKey = "";
 
   isOpen(): boolean {
     return this.activeMode !== null;
@@ -27,6 +29,10 @@ class AlwaysOnTopTimerController {
 
   private drawCanvas(state: PipTimerState) {
     if (!this.canvas) return;
+    const key = `${state.mm}:${state.ss}|${state.pct}|${state.isRunning}|${state.realmName}|${state.theme}`;
+    if (key === this.lastCanvasKey) return;
+    this.lastCanvasKey = key;
+
     const ctx = this.canvas.getContext("2d");
     if (!ctx) return;
 
@@ -77,33 +83,75 @@ class AlwaysOnTopTimerController {
     ctx.fillStyle = isDark ? "#b9b1a3" : "#584e43";
     ctx.font = "500 15px system-ui, sans-serif";
     ctx.fillText(state.realmName, w / 2, 166);
+
+    if (this.canvasStream) {
+      const track = this.canvasStream.getVideoTracks()[0] as
+        | (MediaStreamTrack & { requestFrame?: () => void })
+        | undefined;
+      track?.requestFrame?.();
+    }
   }
+
+  private lastRender: { digits: string; running: boolean | null; pct: number; meta: string } = {
+    digits: "",
+    running: null,
+    pct: -1,
+    meta: "",
+  };
+  private els: {
+    digits: HTMLElement | null;
+    status: HTMLElement | null;
+    fill: HTMLElement | null;
+    meta: HTMLElement | null;
+    toggle: HTMLElement | null;
+  } | null = null;
 
   private renderDocPip(state: PipTimerState) {
     if (!this.docPipWindow || this.docPipWindow.closed) {
       this.activeMode = null;
       this.docPipWindow = null;
+      this.els = null;
       return;
     }
-    const doc = this.docPipWindow.document;
-    const digitsEl = doc.getElementById("pip-digits");
-    const statusEl = doc.getElementById("pip-status");
-    const fillEl = doc.getElementById("pip-fill");
-    const metaEl = doc.getElementById("pip-meta");
-    const toggleBtn = doc.getElementById("pip-toggle-btn");
-
-    if (digitsEl) digitsEl.textContent = `${state.mm}:${state.ss}`;
-    if (statusEl) {
-      statusEl.textContent = state.isRunning ? "Đang Bế Quan" : "Sẵn Sàng";
-      statusEl.className = state.isRunning ? "status running" : "status";
+    if (!this.els) {
+      const doc = this.docPipWindow.document;
+      this.els = {
+        digits: doc.getElementById("pip-digits"),
+        status: doc.getElementById("pip-status"),
+        fill: doc.getElementById("pip-fill"),
+        meta: doc.getElementById("pip-meta"),
+        toggle: doc.getElementById("pip-toggle-btn"),
+      };
     }
-    if (fillEl) fillEl.style.width = `${state.pct}%`;
-    if (metaEl) metaEl.textContent = state.realmName;
-    if (toggleBtn) {
-      toggleBtn.textContent = state.isRunning ? "■ Dừng" : "▶ Bắt đầu";
-      toggleBtn.className = state.isRunning
-        ? "pip-btn pip-btn-stop"
-        : "pip-btn pip-btn-start";
+    const els = this.els;
+    const last = this.lastRender;
+    const digits = `${state.mm}:${state.ss}`;
+
+    // Only touch the DOM when something actually changed (avoids layout work every tick)
+    if (digits !== last.digits && els.digits) {
+      els.digits.textContent = digits;
+      last.digits = digits;
+    }
+    if (state.pct !== last.pct && els.fill) {
+      els.fill.style.transform = `scaleX(${Math.min(100, Math.max(0, state.pct)) / 100})`;
+      last.pct = state.pct;
+    }
+    if (state.realmName !== last.meta && els.meta) {
+      els.meta.textContent = state.realmName;
+      last.meta = state.realmName;
+    }
+    if (state.isRunning !== last.running) {
+      if (els.status) {
+        els.status.textContent = state.isRunning ? "Đang Bế Quan" : "Sẵn Sàng";
+        els.status.className = state.isRunning ? "status running" : "status";
+      }
+      if (els.toggle) {
+        els.toggle.textContent = state.isRunning ? "■ Dừng" : "▶ Bắt đầu";
+        els.toggle.className = state.isRunning
+          ? "pip-btn pip-btn-stop"
+          : "pip-btn pip-btn-start";
+      }
+      last.running = state.isRunning;
     }
   }
 
@@ -129,6 +177,8 @@ class AlwaysOnTopTimerController {
         const pipWin = await docPip.requestWindow({ width: 252, height: 148 });
         this.docPipWindow = pipWin;
         this.activeMode = "doc-pip";
+        this.els = null;
+        this.lastRender = { digits: "", running: null, pct: -1, meta: "" };
 
         const isDark =
           initialState.theme === "night" || initialState.theme === "crimson";
@@ -155,6 +205,7 @@ class AlwaysOnTopTimerController {
               border: 1.5px solid ${border};
               user-select: none;
               overflow: hidden;
+              contain: strict;
             }
             .top-row {
               display: flex;
@@ -196,6 +247,7 @@ class AlwaysOnTopTimerController {
               line-height: 1;
               letter-spacing: 0.02em;
               font-variant-numeric: tabular-nums;
+              contain: layout style paint;
             }
             .track {
               width: 100%;
@@ -203,13 +255,15 @@ class AlwaysOnTopTimerController {
               border-radius: 999px;
               background: ${trackBg};
               overflow: hidden;
+              contain: layout style paint;
             }
             #pip-fill {
               height: 100%;
-              width: ${initialState.pct}%;
+              width: 100%;
+              transform-origin: left center;
+              transform: scaleX(${Math.min(100, Math.max(0, initialState.pct)) / 100});
               background: ${accent};
               border-radius: 999px;
-              transition: width 0.5s linear;
             }
             .controls {
               display: flex;
@@ -224,9 +278,7 @@ class AlwaysOnTopTimerController {
               font-size: 12px;
               font-weight: 600;
               cursor: pointer;
-              transition: opacity 0.15s ease, transform 0.1s ease;
             }
-            .pip-btn:active { transform: scale(0.97); }
             .pip-btn-start {
               background: ${accent};
               color: ${isDark ? "#151a1e" : "#fffdf9"};
@@ -283,6 +335,7 @@ class AlwaysOnTopTimerController {
 
         pipWin.addEventListener("pagehide", () => {
           this.docPipWindow = null;
+          this.els = null;
           this.activeMode = null;
           actions?.onClose?.();
         });
@@ -299,12 +352,16 @@ class AlwaysOnTopTimerController {
       canvas.width = 360;
       canvas.height = 190;
       this.canvas = canvas;
+      this.lastCanvasKey = "";
+
+      const stream = canvas.captureStream(0);
+      this.canvasStream = stream;
       this.drawCanvas(initialState);
 
       const video = document.createElement("video");
       video.muted = true;
       video.playsInline = true;
-      video.srcObject = canvas.captureStream(2);
+      video.srcObject = stream;
       this.video = video;
 
       await video.play();
@@ -349,9 +406,14 @@ class AlwaysOnTopTimerController {
       }
     }
     this.docPipWindow = null;
+    this.els = null;
 
     if (typeof document !== "undefined" && document.pictureInPictureElement) {
       document.exitPictureInPicture().catch(() => {});
+    }
+    if (this.canvasStream) {
+      this.canvasStream.getTracks().forEach((t) => t.stop());
+      this.canvasStream = null;
     }
     if (this.video) {
       this.video.pause();
@@ -359,6 +421,7 @@ class AlwaysOnTopTimerController {
       this.video = null;
     }
     this.canvas = null;
+    this.lastCanvasKey = "";
     this.activeMode = null;
   }
 }

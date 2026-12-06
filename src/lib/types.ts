@@ -128,3 +128,15 @@ export interface WorldSyncData {
   worldLogs: WorldLogItem[];
   recentLogins?: RecentLoginItem[];
 }
+
+export interface BroadcastItem {
+  id: string;
+  userId: string | null;
+  eventType: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface BroadcastResponse {
+  broadcasts: BroadcastItem[];
+}

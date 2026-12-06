@@ -128,14 +128,13 @@ export async function POST(request: Request) {
       if (!message) {
         return NextResponse.json({ error: "Nhập nội dung truyền âm." }, { status: 400 });
       }
-      const eventType =
-        body.eventType === "USER_JOINED" ? "USER_JOINED" : "BREAKTHROUGH";
       await prisma.worldLog.create({
         data: {
           userId: user.id,
           sectName: "Thiên Đạo",
-          eventType,
+          eventType: "THIEN_DAO",
           message,
+          createdAt: new Date(),
         },
       });
       return NextResponse.json({

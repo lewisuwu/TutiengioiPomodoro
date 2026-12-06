@@ -105,9 +105,7 @@ export async function POST(request: Request) {
           userId: user.id,
           sectName: user.sect?.name ?? null,
           eventType: "BREAKTHROUGH",
-          message: isMajorBreakthrough
-            ? `Vạn cổ kỳ quan! ${user.daoHieu} (${user.sect?.name ?? "Tán Tu"}) vượt qua thiên lôi, hoa sen nở rộ tiến giai ${nextRealm.fullName}!`
-            : `${user.daoHieu} (${user.sect?.name ?? "Tán Tu"}) độ kiếp thành công, đột phá lên ${nextRealm.fullName}!`,
+          message: `Đạo hữu ${user.daoHieu} đã đột phá thành công lên ${nextRealm.fullName}!`,
         },
       });
 
@@ -149,7 +147,7 @@ export async function POST(request: Request) {
           userId: user.id,
           sectName: user.sect?.name ?? null,
           eventType: "DEVIATION",
-          message: `Lôi kiếp vô tình! ${user.daoHieu} đột phá ${nextRealm.fullName} thất bại (tỉ lệ ${successRate}%), bị thiên lôi đánh tơi tả hạ xuống ${droppedRealm.fullName}!`,
+          message: `Đạo hữu ${user.daoHieu} đột phá thất bại, bị thiên kiếp đánh tơi tả!`,
         },
       });
 

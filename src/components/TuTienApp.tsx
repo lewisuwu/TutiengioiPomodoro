@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import type {
+  BroadcastItem,
+  BroadcastResponse,
   FocusSessionItem,
   TaskItem,
   UserProfile,
@@ -51,6 +53,71 @@ const THEME_LABELS: Record<string, string> = {
   crimson: "Huyết Nguyệt",
 };
 
+function computeTimerSnapshot(
+  session: FocusSessionItem | null,
+  defaultMinutes: number
+): { mm: string; ss: string; pct: number; running: boolean; rem: number } {
+  const running = Boolean(session && session.status === "IN_PROGRESS");
+  const totalSec = (running && session ? session.plannedMinutes : defaultMinutes) * 60;
+  let rem = totalSec;
+  if (running && session) {
+    const elapsed = Math.floor((Date.now() - new Date(session.startedAt).getTime()) / 1000);
+    rem = Math.max(0, totalSec - elapsed);
+  }
+  const pct = totalSec > 0 ? Math.min(100, Math.round(((totalSec - rem) / totalSec) * 100)) : 0;
+  return {
+    mm: String(Math.floor(rem / 60)).padStart(2, "0"),
+    ss: String(rem % 60).padStart(2, "0"),
+    pct,
+    running,
+    rem,
+  };
+}
+
+/** Isolated 1s ticker: only this tiny component re-renders each second, not the whole app. */
+const MiniCountdown = React.memo(function MiniCountdown({
+  session,
+  defaultMinutes,
+}: {
+  session: FocusSessionItem | null;
+  defaultMinutes: number;
+}) {
+  const [snap, setSnap] = useState(() => computeTimerSnapshot(session, defaultMinutes));
+  useEffect(() => {
+    const update = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      const next = computeTimerSnapshot(session, defaultMinutes);
+      setSnap((prev) => (prev.mm === next.mm && prev.ss === next.ss && prev.pct === next.pct ? prev : next));
+    };
+    update();
+    if (!session || session.status !== "IN_PROGRESS") return;
+    const id = setInterval(update, 1000);
+    const onVis = () => update();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [session, defaultMinutes]);
+
+  return (
+    <>
+      <div className="mini-timer-digits font-mono" style={{ fontSize: "2.15rem", lineHeight: 1 }}>
+        {snap.mm}:{snap.ss}
+      </div>
+      <div className="progress-track" style={{ height: 5 }}>
+        <div
+          className="progress-fill"
+          style={{ width: `${snap.pct}%`, background: "var(--accent-primary)" }}
+        />
+      </div>
+    </>
+  );
+});
+
+const EMPTY_BOTS: WorldSyncData["activeBots"] = [];
+const EMPTY_LEADERS: WorldSyncData["cultivatorLeaderboard"] = [];
+
 export function TuTienApp() {
   const [booting, setBooting] = useState(true);
   const [gateReady, setGateReady] = useState(false);
@@ -59,7 +126,6 @@ export function TuTienApp() {
   const [miniTimerOpen, setMiniTimerOpen] = useState(false);
   const [pipOpen, setPipOpen] = useState(false);
   const pipToggleHandlerRef = React.useRef<() => void>(() => {});
-  const [miniRemainingSec, setMiniRemainingSec] = useState(25 * 60);
   const [showWelcomeBanner, setShowWelcomeBanner] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [activeSession, setActiveSession] = useState<FocusSessionItem | null>(null);
@@ -68,48 +134,74 @@ export function TuTienApp() {
   const [world, setWorld] = useState<WorldSyncData | null>(null);
   const [tab, setTab] = useState<ActiveTab>("altar");
   const [toast, setToast] = useState<string | null>(null);
-  const [joinPopup, setJoinPopup] = useState<{ key: string; daoHieu: string } | null>(null);
+  const [joinPopup, setJoinPopup] = useState<{ key: string; message: string } | null>(null);
 
-  // Live ticker for both the in-page Mini Timer & Always-On-Top Picture-in-Picture window
+  const activeSessionId = activeSession?.id ?? null;
+  const activeSessionStatus = activeSession?.status ?? null;
+  const activeSessionStartedAt = activeSession?.startedAt ?? null;
+  const activeSessionPlannedMinutes = activeSession?.plannedMinutes ?? null;
+  const userRealmName = user?.realm.fullName ?? "";
+  const userDaoHieu = user?.daoHieu ?? "";
+  const userTheme = user?.preferences.theme ?? "ink";
+  const userDefaultFocusMinutes = user?.preferences.defaultFocusMinutes || 25;
+
+  // Lightweight ticker: ONLY runs while the PiP window is open and writes straight into the PiP DOM
+  // (no React setState -> the whole app no longer re-renders every second when "Thu nhỏ" is on)
   useEffect(() => {
-    const syncPip = (remSec: number) => {
-      if (!user || !pipTimer.isOpen()) return;
-      const running = Boolean(activeSession && activeSession.status === "IN_PROGRESS");
-      const total =
-        (running
-          ? activeSession!.plannedMinutes
-          : user.preferences.defaultFocusMinutes || 25) * 60;
-      const pct =
-        total > 0 ? Math.min(100, Math.round(((total - remSec) / total) * 100)) : 0;
+    if (!pipOpen || !userRealmName) return;
+    const sessionSnap =
+      activeSessionId && activeSessionStatus === "IN_PROGRESS" && activeSessionStartedAt && activeSessionPlannedMinutes
+        ? ({
+            id: activeSessionId,
+            status: activeSessionStatus,
+            startedAt: activeSessionStartedAt,
+            plannedMinutes: activeSessionPlannedMinutes,
+          } as FocusSessionItem)
+        : null;
+    const push = () => {
+      if (!pipTimer.isOpen()) return;
+      const t = computeTimerSnapshot(sessionSnap, userDefaultFocusMinutes);
       pipTimer.update({
-        mm: String(Math.floor(remSec / 60)).padStart(2, "0"),
-        ss: String(remSec % 60).padStart(2, "0"),
-        pct,
-        isRunning: running,
-        realmName: user.realm.fullName,
-        daoHieu: user.daoHieu,
-        theme: user.preferences.theme,
+        mm: t.mm,
+        ss: t.ss,
+        pct: t.pct,
+        isRunning: t.running,
+        realmName: userRealmName,
+        daoHieu: userDaoHieu,
+        theme: userTheme,
       });
     };
-
-    if (!activeSession || activeSession.status !== "IN_PROGRESS") {
-      const defSec = (user?.preferences.defaultFocusMinutes || 25) * 60;
-      setMiniRemainingSec(defSec);
-      syncPip(defSec);
-      return;
-    }
-    const updateMini = () => {
-      const startMs = new Date(activeSession.startedAt).getTime();
-      const totalSec = activeSession.plannedMinutes * 60;
-      const elapsed = Math.floor((Date.now() - startMs) / 1000);
-      const rem = Math.max(0, totalSec - elapsed);
-      setMiniRemainingSec(rem);
-      syncPip(rem);
-    };
-    updateMini();
-    const id = setInterval(updateMini, 1000);
+    push();
+    if (!sessionSnap) return;
+    const id = setInterval(push, 1000);
     return () => clearInterval(id);
-  }, [activeSession, user]);
+  }, [
+    pipOpen,
+    activeSessionId,
+    activeSessionStatus,
+    activeSessionStartedAt,
+    activeSessionPlannedMinutes,
+    userRealmName,
+    userDaoHieu,
+    userTheme,
+    userDefaultFocusMinutes,
+  ]);
+
+  // Pause decorative CSS animations while the floating timer is open to save CPU/GPU
+  useEffect(() => {
+    try {
+      document.documentElement.classList.toggle("perf-lite", pipOpen || miniTimerOpen);
+    } catch {
+      // ignore
+    }
+    return () => {
+      try {
+        document.documentElement.classList.remove("perf-lite");
+      } catch {
+        // ignore
+      }
+    };
+  }, [pipOpen, miniTimerOpen]);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -266,7 +358,9 @@ export function TuTienApp() {
   const [welcomeLineIdx, setWelcomeLineIdx] = useState(0);
   const welcomeAudioRef = React.useRef<HTMLAudioElement | null>(null);
   const welcomePlayedForUserRef = React.useRef<string | null>(null);
-  const seenLoginKeysRef = React.useRef<Set<string>>(new Set());
+  const seenBroadcastIdsRef = React.useRef<Set<string>>(new Set());
+  const broadcastPrimedRef = React.useRef(false);
+  const currentUserId = user?.id ?? null;
 
   useEffect(() => {
     if (!joinPopup) return;
@@ -317,32 +411,65 @@ export function TuTienApp() {
     }
   }, []);
 
-  // Trigger bottom-right pop-up + "ting" whenever another user appears in recentLogins (deduped by userId-timestamp)
+  // Thông Báo Toàn Tu Tiên Giới: poll /api/world/broadcast mỗi 2500ms (giảm xuống 15s & bỏ qua khi tab ẩn lúc mở PiP)
   useEffect(() => {
-    if (!user) return;
-    const logins = world?.recentLogins;
-    if (!Array.isArray(logins) || logins.length === 0) return;
+    if (!currentUserId) return;
+    let cancelled = false;
+    let inFlight = false;
 
-    let toNotify: { key: string; daoHieu: string } | null = null;
-    for (const item of logins) {
-      const key = `${item.userId}-${item.timestamp}`;
-      if (seenLoginKeysRef.current.has(key)) continue;
-      seenLoginKeysRef.current.add(key);
-
-      if (item.userId !== user.id && !toNotify) {
-        toNotify = { key, daoHieu: item.daoHieu };
-      }
-    }
-
-    if (toNotify) {
-      setJoinPopup(toNotify);
+    const pollBroadcast = async () => {
+      if (inFlight) return;
+      if (pipOpen && typeof document !== "undefined" && document.hidden) return;
+      inFlight = true;
       try {
-        audioEngine.playJoinTing();
+        const res = await fetch("/api/world/broadcast", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as Partial<BroadcastResponse>;
+        if (cancelled) return;
+        const items: BroadcastItem[] = Array.isArray(data.broadcasts) ? data.broadcasts : [];
+
+        // Lần tải đầu tiên: chỉ nạp id cũ vào Set, không bật pop-up hàng loạt
+        if (!broadcastPrimedRef.current) {
+          for (const item of items) seenBroadcastIdsRef.current.add(item.id);
+          broadcastPrimedRef.current = true;
+          return;
+        }
+
+        let toNotify: BroadcastItem | null = null;
+        // items sắp xếp mới nhất trước -> duyệt từ cũ đến mới, hiện bản ghi mới nhất
+        for (let i = items.length - 1; i >= 0; i--) {
+          const item = items[i];
+          if (seenBroadcastIdsRef.current.has(item.id)) continue;
+          seenBroadcastIdsRef.current.add(item.id);
+          const shouldNotify =
+            item.eventType === "THIEN_DAO" || item.userId !== currentUserId;
+          if (shouldNotify) toNotify = item;
+        }
+
+        if (toNotify) {
+          setJoinPopup({ key: toNotify.id, message: toNotify.message });
+          try {
+            audioEngine.playJoinTing();
+          } catch {
+            // ignore audio errors
+          }
+        }
       } catch {
-        // ignore audio errors
+        // ignore network errors
+      } finally {
+        inFlight = false;
       }
-    }
-  }, [world?.recentLogins, user]);
+    };
+
+    void pollBroadcast();
+    const timer = setInterval(() => {
+      void pollBroadcast();
+    }, pipOpen ? 15000 : 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [currentUserId, pipOpen]);
 
   useEffect(() => {
     if (!user || !gateReady) return;
@@ -352,15 +479,16 @@ export function TuTienApp() {
     startWelcomeAudioAndSubtitles();
   }, [user, gateReady, startWelcomeAudioAndSubtitles]);
 
-  // Poll /api/world/sync every 3000ms (no document.hidden skip so 2-window testing triggers in 3-5s)
+  // Poll /api/world/sync mỗi 30 giây (tạm dừng hoàn toàn khi đang mở PiP, tự đồng bộ lại khi đóng)
   useEffect(() => {
-    if (!user) return;
+    if (!currentUserId || pipOpen) return;
     void fetchWorld();
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       void fetchWorld();
-    }, 3000);
+    }, 30000);
     return () => clearInterval(timer);
-  }, [user, fetchWorld]);
+  }, [currentUserId, pipOpen, fetchWorld]);
 
   const prefSaveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPatchRef = React.useRef<Record<string, unknown>>({});
@@ -539,17 +667,6 @@ export function TuTienApp() {
       : 100;
 
     const miniIsRunning = Boolean(activeSession && activeSession.status === "IN_PROGRESS");
-    const miniTotalSec =
-      (miniIsRunning
-        ? activeSession!.plannedMinutes
-        : user.preferences.defaultFocusMinutes || 25) * 60;
-    const miniPct =
-      miniTotalSec > 0
-        ? Math.min(100, Math.round(((miniTotalSec - miniRemainingSec) / miniTotalSec) * 100))
-        : 0;
-    const miniMm = String(Math.floor(miniRemainingSec / 60)).padStart(2, "0");
-    const miniSs = String(miniRemainingSec % 60).padStart(2, "0");
-
     async function handleMiniQuickStart() {
       const mins = user?.preferences.defaultFocusMinutes || 25;
       const tempId = `temp_${Date.now()}`;
@@ -613,9 +730,10 @@ export function TuTienApp() {
 
       const res = await pipTimer.open(
         {
-          mm: miniMm,
-          ss: miniSs,
-          pct: miniPct,
+          ...(() => {
+            const t = computeTimerSnapshot(activeSession, user.preferences.defaultFocusMinutes || 25);
+            return { mm: t.mm, ss: t.ss, pct: t.pct };
+          })(),
           isRunning: miniIsRunning,
           realmName: user.realm.fullName,
           daoHieu: user.daoHieu,
@@ -821,13 +939,14 @@ export function TuTienApp() {
               setActiveSession={setActiveSession}
               tasks={tasks}
               setTasks={setTasks}
-              activeBots={world?.activeBots || []}
-              cultivatorLeaderboard={world?.cultivatorLeaderboard || []}
+              activeBots={world?.activeBots || EMPTY_BOTS}
+              cultivatorLeaderboard={world?.cultivatorLeaderboard || EMPTY_LEADERS}
               onRefreshAll={fetchAll}
               onNotify={notify}
               onUpdatePreferences={handleUpdatePreferences}
               onOpenMiniTimer={handleToggleFloatingTimer}
               isMiniOpen={isFloatingOpen}
+              isPipOpen={pipOpen}
               onOpenBreakthrough={() => {
                 setBreakthroughPreviewOutcome(null);
                 setBreakthroughModalOpen(true);
@@ -880,6 +999,14 @@ export function TuTienApp() {
                 setBreakthroughPreviewOutcome(null);
                 setBreakthroughModalOpen(true);
               }}
+              onTestBroadcastPopup={(message) => {
+                setJoinPopup({ key: `test-${Date.now()}`, message });
+                try {
+                  audioEngine.playJoinTing();
+                } catch {
+                  // ignore audio errors
+                }
+              }}
             />
           )}
         </main>
@@ -930,22 +1057,10 @@ export function TuTienApp() {
               </div>
             </div>
 
-            <div
-              className="mini-timer-digits font-mono"
-              style={{ fontSize: "2.15rem", lineHeight: 1 }}
-            >
-              {miniMm}:{miniSs}
-            </div>
-
-            <div className="progress-track" style={{ height: 5 }}>
-              <div
-                className="progress-fill"
-                style={{
-                  width: `${miniPct}%`,
-                  background: "var(--accent-primary)",
-                }}
-              />
-            </div>
+            <MiniCountdown
+              session={activeSession}
+              defaultMinutes={user.preferences.defaultFocusMinutes || 25}
+            />
 
             <div
               style={{
@@ -1065,7 +1180,7 @@ export function TuTienApp() {
           >
             <span className="join-toast-dot" />
             <div className="join-toast-text">
-              <strong>{joinPopup.daoHieu}</strong> vừa vào tu luyện!
+              {joinPopup.message}
             </div>
             <button
               type="button"

@@ -140,7 +140,7 @@ export async function POST(
           sectName: user.sect?.name ?? null,
           eventType: restoredFromMortal ? "BREAKTHROUGH" : "SESSION_DONE",
           message: restoredFromMortal
-            ? `${user.daoHieu} đã hoàn thành đủ 30 phút tĩnh tâm, khôi phục linh căn tái nhập Luyện Khí Tầng 1!`
+            ? `Đạo hữu ${user.daoHieu} đã hoàn thành đủ 30 phút tĩnh tâm, khôi phục linh căn tái nhập Luyện Khí Tầng 1!`
             : `${user.daoHieu} (${user.sect?.name ?? "Tán Tu"}) hoàn thành ${session.plannedMinutes} phút bế quan, thu hoạch +${expEarned} Linh Khí và +${contributionEarned} Cống Hiến.`,
         },
       });

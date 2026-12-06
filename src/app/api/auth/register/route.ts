@@ -157,27 +157,22 @@ export async function POST(request: Request) {
       include: { sect: true },
     });
 
-    const timestamp = Date.now();
     await prisma.worldLog.createMany({
       data: [
         {
           userId: user.id,
           sectName: user.sect?.name ?? null,
-          eventType: createdSectName ? "SECT_FOUNDED" : "BREAKTHROUGH",
+          eventType: createdSectName ? "SECT_FOUNDED" : "SECT_JOIN",
           message: createdSectName
-            ? `${user.daoHieu} chính thức khai tông lập phái, sáng lập ${createdSectName} bước vào Tu Tiên Giới!`
-            : `${user.daoHieu} vừa nhập môn ${user.sect?.name ?? "Tu Tiên Giới"}, bắt đầu hành trình Luyện Khí Tầng 1!`,
+            ? `Đạo hữu ${user.daoHieu} chính thức khai tông lập phái, sáng lập ${createdSectName} bước vào Tu Tiên Giới!`
+            : `Đạo hữu ${user.daoHieu} vừa nhập môn ${user.sect?.name ?? "Tu Tiên Giới"}, bắt đầu hành trình Luyện Khí Tầng 1!`,
         },
         {
           userId: user.id,
-          sectName: JSON.stringify({
-            userId: user.id,
-            daoHieu: user.daoHieu,
-            timestamp,
-          }),
+          sectName: user.sect?.name ?? null,
           eventType: "USER_JOINED",
-          message: `${user.daoHieu} vừa vào tu luyện!`,
-          createdAt: new Date(timestamp),
+          message: `Đạo hữu ${user.daoHieu} vừa vào tu luyện!`,
+          createdAt: new Date(),
         },
       ],
     });

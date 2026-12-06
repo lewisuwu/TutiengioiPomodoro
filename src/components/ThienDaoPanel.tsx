@@ -21,6 +21,7 @@ interface ThienDaoPanelProps {
   onReplayWelcomeAudio: () => void;
   onPreviewBreakthrough: (outcome: "success" | "fail") => void;
   onOpenRealBreakthrough: () => void;
+  onTestBroadcastPopup?: (message: string) => void;
 }
 
 const ALL_LEVEL_OPTIONS = [MORTAL_REALM, ...REALMS];
@@ -33,6 +34,7 @@ export function ThienDaoPanel({
   onReplayWelcomeAudio,
   onPreviewBreakthrough,
   onOpenRealBreakthrough,
+  onTestBroadcastPopup,
 }: ThienDaoPanelProps) {
   const [targetLevel, setTargetLevel] = useState<number>(user.realmLevel);
   const [cancelInput, setCancelInput] = useState<number>(
@@ -152,7 +154,9 @@ export function ThienDaoPanel({
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => onNotify(`${user.daoHieu} vừa vào tu luyện!`)}
+            onClick={() =>
+              (onTestBroadcastPopup || onNotify)(`Đạo hữu ${user.daoHieu} vừa vào tu luyện!`)
+            }
             id="td-test-join-toast"
           >
             Test Pop-up &quot;Vừa vào tu luyện&quot;
@@ -331,7 +335,7 @@ export function ThienDaoPanel({
               if (!broadcastMsg.trim()) return;
               await callThienDao({
                 action: "broadcast_log",
-                eventType: "USER_JOINED",
+                eventType: "THIEN_DAO",
                 message: broadcastMsg.trim(),
               });
               setBroadcastMsg("");
@@ -340,7 +344,7 @@ export function ThienDaoPanel({
             <input
               className="input"
               style={{ flex: 1, minWidth: 180 }}
-              placeholder="Gửi truyền âm Thiên Đạo vào Nhật Ký..."
+              placeholder="Gửi truyền âm Thiên Đạo (chỉ hiện nội dung tin nhắn)..."
               value={broadcastMsg}
               onChange={(e) => setBroadcastMsg(e.target.value)}
             />

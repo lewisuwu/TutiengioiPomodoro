@@ -39,18 +39,14 @@ export async function POST(request: Request) {
 
     await setAuthCookie(user.id);
 
-    const timestamp = Date.now();
+    // Thông Báo Toàn Tu Tiên Giới: lưu thẳng vào bảng Nhật Ký (WorldLog) trên DB
     await prisma.worldLog.create({
       data: {
         userId: user.id,
-        sectName: JSON.stringify({
-          userId: user.id,
-          daoHieu: user.daoHieu,
-          timestamp,
-        }),
+        sectName: user.sect?.name ?? null,
         eventType: "USER_JOINED",
-        message: `${user.daoHieu} vừa vào tu luyện!`,
-        createdAt: new Date(timestamp),
+        message: `Đạo hữu ${user.daoHieu} vừa vào tu luyện!`,
+        createdAt: new Date(),
       },
     });
 

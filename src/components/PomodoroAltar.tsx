@@ -40,6 +40,7 @@ interface PomodoroAltarProps {
   onUpdatePreferences: (partial: Record<string, unknown>, immediate?: boolean) => Promise<void>;
   onOpenMiniTimer?: () => void;
   isMiniOpen?: boolean;
+  isPipOpen?: boolean;
   onOpenBreakthrough?: () => void;
 }
 
@@ -58,6 +59,7 @@ export function PomodoroAltar({
   onUpdatePreferences,
   onOpenMiniTimer,
   isMiniOpen,
+  isPipOpen,
   onOpenBreakthrough,
 }: PomodoroAltarProps) {
   const [mode, setMode] = useState<"FOCUS" | "SHORT_BREAK" | "LONG_BREAK">(
@@ -78,9 +80,14 @@ export function PomodoroAltar({
   const [botTickSec, setBotTickSec] = useState(0);
   useEffect(() => {
     setBotTickSec(0);
-    const t = setInterval(() => setBotTickSec((s) => s + 1), 1000);
+    // Pause bot countdown re-renders while the floating timer is open or the tab is hidden
+    if (isMiniOpen) return;
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      setBotTickSec((s) => s + 1);
+    }, 1000);
     return () => clearInterval(t);
-  }, [activeBots]);
+  }, [activeBots, isMiniOpen]);
 
   // New task input
   const [newTaskTitle, setNewTaskTitle] = useState("");
@@ -176,12 +183,29 @@ export function PomodoroAltar({
   useEffect(() => {
     if (!activeSession || activeSession.status !== "IN_PROGRESS") return;
 
+    const startMs = new Date(activeSession.startedAt).getTime();
+    const totalSec = activeSession.plannedMinutes * 60;
+
+    // Khi cửa sổ PiP đang mở: ngừng re-render 1s/lần trong PomodoroAltar, chỉ hẹn giờ kết thúc phiên
+    if (isPipOpen) {
+      const msLeft = Math.max(0, startMs + totalSec * 1000 - Date.now());
+      if (msLeft === 0) {
+        handleCompleteSession(activeSession.id);
+        return;
+      }
+      const finishTimer = setTimeout(() => {
+        handleCompleteSession(activeSession.id);
+      }, msLeft);
+      return () => clearTimeout(finishTimer);
+    }
+
     const tick = () => {
-      const startMs = new Date(activeSession.startedAt).getTime();
-      const totalSec = activeSession.plannedMinutes * 60;
       const elapsed = Math.floor((Date.now() - startMs) / 1000);
       const rem = Math.max(0, totalSec - elapsed);
-      setRemainingSeconds(rem);
+      // Skip re-render when hidden; completion check below still runs
+      if (rem === 0 || typeof document === "undefined" || !document.hidden) {
+        setRemainingSeconds((prev) => (prev === rem ? prev : rem));
+      }
 
       if (rem === 0) {
         handleCompleteSession(activeSession.id);
@@ -191,7 +215,7 @@ export function PomodoroAltar({
     tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [activeSession, handleCompleteSession]);
+  }, [activeSession, handleCompleteSession, isPipOpen]);
 
   // Sync volume
   useEffect(() => {
@@ -548,7 +572,7 @@ export function PomodoroAltar({
                 strokeLinecap="round"
                 strokeDasharray={circumference}
                 strokeDashoffset={strokeDashoffset}
-                style={{ transition: "stroke-dashoffset 0.8s linear" }}
+                style={{ transition: isMiniOpen ? "none" : "stroke-dashoffset 0.8s linear" }}
               />
             </svg>
             <div className="timer-center">

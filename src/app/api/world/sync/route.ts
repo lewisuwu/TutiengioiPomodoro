@@ -10,8 +10,6 @@ export async function GET() {
   try {
     await simulateWorldBots();
 
-    const serverNow = Date.now();
-
     const [
       activeBots,
       activeRealSessions,
@@ -19,7 +17,6 @@ export async function GET() {
       topCultivators,
       realUsers,
       logs,
-      recentLoginLogs,
     ] = await Promise.all([
       getActiveMeditatingBots(),
       prisma.focusSession.findMany({
@@ -55,70 +52,7 @@ export async function GET() {
         orderBy: { createdAt: "desc" },
         take: 25,
       }),
-      prisma.worldLog.findMany({
-        where: {
-          eventType: "USER_JOINED",
-        },
-        orderBy: { createdAt: "desc" },
-        take: 30,
-        select: {
-          id: true,
-          userId: true,
-          sectName: true,
-          message: true,
-          createdAt: true,
-        },
-      }),
     ]);
-
-    const realUserDaoHieuMap = new Map(realUsers.map((u) => [u.id, u.daoHieu]));
-
-    const recentLogins: Array<{
-      userId: string;
-      daoHieu: string;
-      timestamp: number;
-    }> = [];
-
-    for (const log of recentLoginLogs) {
-      let parsedUserId = log.userId || "";
-      let parsedDaoHieu = "";
-      let parsedTimestamp = log.createdAt.getTime();
-
-      if (log.sectName && log.sectName.startsWith("{")) {
-        try {
-          const meta = JSON.parse(log.sectName) as {
-            userId?: string;
-            daoHieu?: string;
-            timestamp?: number;
-          };
-          if (meta.userId) parsedUserId = meta.userId;
-          if (meta.daoHieu) parsedDaoHieu = meta.daoHieu;
-          if (typeof meta.timestamp === "number" && Number.isFinite(meta.timestamp)) {
-            parsedTimestamp = meta.timestamp;
-          }
-        } catch {
-          // fallback to DB columns
-        }
-      }
-
-      if (!parsedDaoHieu) {
-        parsedDaoHieu =
-          (parsedUserId ? realUserDaoHieuMap.get(parsedUserId) : undefined) ||
-          log.message
-            .replace(/\s*\([^)]*\)\s*vừa vào tu luyện!?$/i, "")
-            .replace(/\s*vừa vào tu luyện!?$/i, "")
-            .trim();
-      }
-
-      const ageMs = serverNow - parsedTimestamp;
-      if (parsedUserId && parsedDaoHieu && ageMs <= 60_000 && ageMs >= -10_000) {
-        recentLogins.push({
-          userId: parsedUserId,
-          daoHieu: parsedDaoHieu,
-          timestamp: parsedTimestamp,
-        });
-      }
-    }
 
     const nowMs = Date.now();
     const realMeditating = activeRealSessions
@@ -196,7 +130,6 @@ export async function GET() {
           };
         }),
         worldLogs: logs,
-        recentLogins,
       },
       {
         headers: {

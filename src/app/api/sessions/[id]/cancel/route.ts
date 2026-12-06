@@ -73,8 +73,8 @@ export async function POST(
             sectName: user.sect?.name ?? null,
             eventType: "DEVIATION",
             message: becameMortal
-              ? `${user.daoHieu} hủy bế quan quá 15 lần, đạo tâm sụp đổ bị đọa xuống làm Phàm Nhân! Phải hoàn thành 30 phút Pomodoro mới có thể tái nhập Tiên Lộ.`
-              : `${user.daoHieu} hủy bế quan quá 15 lần, tẩu hỏa nhập ma bị hạ 2 bậc xuống ${demotedRealmInfo.fullName}!`,
+              ? `Đạo hữu ${user.daoHieu} hủy bế quan quá 15 lần, đạo tâm sụp đổ bị đọa xuống làm Phàm Nhân! Phải hoàn thành 30 phút Pomodoro mới có thể tái nhập Tiên Lộ.`
+              : `Đạo hữu ${user.daoHieu} hủy bế quan quá 15 lần, tẩu hỏa nhập ma bị hạ 2 bậc xuống ${demotedRealmInfo.fullName}!`,
           },
         });
       }
