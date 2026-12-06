@@ -1,0 +1,88 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Sect {
+  id                Int      @id @default(autoincrement())
+  name              String   @unique
+  slogan            String
+  element           String   @default("MOC")
+  accentColor       String   @default("#2E6F5E")
+  isCustom          Boolean  @default(false)
+  founderUsername   String?
+  totalContribution Int      @default(0)
+  createdAt         DateTime @default(now())
+
+  members User[]
+}
+
+model User {
+  id               String   @id @default(cuid())
+  username         String   @unique
+  passwordHash     String?
+  recoveryCodeHash String?
+  daoHieu          String
+  isBot            Boolean  @default(false)
+  botProfile       String?
+  spiritRoot       String   @default("MOC")
+  nascentForm      String   @default("Đạo Anh")
+  sectId           Int?
+  sect             Sect?    @relation(fields: [sectId], references: [id])
+  realmLevel       Int      @default(1)
+  currentExp       Int      @default(0)
+  spiritStones     Int      @default(0)
+  streakDays       Int      @default(0)
+  lastFocusDate    String?
+  lastSimulatedAt  DateTime @default(now())
+  preferences      String   @default("{}")
+  createdAt        DateTime @default(now())
+
+  tasks         Task[]
+  focusSessions FocusSession[]
+  worldLogs     WorldLog[]
+}
+
+model Task {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title             String
+  category          String   @default("Tu Luyện")
+  targetSessions    Int      @default(2)
+  completedSessions Int      @default(0)
+  status            String   @default("TODO")
+  createdAt         DateTime @default(now())
+
+  sessions FocusSession[]
+}
+
+model FocusSession {
+  id                 String    @id @default(cuid())
+  userId             String
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId             String?
+  task               Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  mode               String    @default("FOCUS")
+  plannedMinutes     Int       @default(25)
+  startedAt          DateTime  @default(now())
+  endedAt            DateTime?
+  status             String    @default("IN_PROGRESS")
+  expEarned          Int       @default(0)
+  stonesEarned       Int       @default(0)
+  contributionEarned Int       @default(0)
+}
+
+model WorldLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  sectName  String?
+  eventType String
+  message   String
+  createdAt DateTime @default(now())
+}

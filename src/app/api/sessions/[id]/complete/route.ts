@@ -1,0 +1,158 @@
+import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { getNextRealm } from "@/lib/realms";
+import { maybeAutoBackupToDrive } from "@/lib/driveBackup";
+
+export async function POST(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
+    }
+
+    const { id } = await context.params;
+    const session = await prisma.focusSession.findFirst({
+      where: { id, userId: user.id },
+    });
+
+    if (!session) {
+      return NextResponse.json(
+        { error: "Không tìm thấy phiên bế quan." },
+        { status: 404 }
+      );
+    }
+
+    if (session.status !== "IN_PROGRESS") {
+      return NextResponse.json(
+        { error: "Phiên bế quan này đã kết thúc trước đó." },
+        { status: 400 }
+      );
+    }
+
+    const now = new Date();
+    const elapsedSeconds = Math.floor(
+      (now.getTime() - session.startedAt.getTime()) / 1000
+    );
+    const requiredSeconds = Math.max(10, session.plannedMinutes * 60 - 10);
+
+    if (elapsedSeconds < requiredSeconds) {
+      return NextResponse.json(
+        {
+          error: `Chưa đủ thời gian bế quan (còn thiếu ${requiredSeconds - elapsedSeconds} giây).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    let expEarned = 0;
+    let stonesEarned = 0;
+    let contributionEarned = 0;
+    let newStreak = user.streakDays;
+    let newLastFocusDate = user.lastFocusDate;
+
+    if (session.mode === "FOCUS") {
+      const todayIso = now.toISOString().slice(0, 10);
+      const yesterday = new Date(now);
+      yesterday.setDate(now.getDate() - 1);
+      const yesterdayIso = yesterday.toISOString().slice(0, 10);
+
+      if (user.lastFocusDate === todayIso) {
+        newStreak = Math.max(1, user.streakDays);
+      } else if (user.lastFocusDate === yesterdayIso) {
+        newStreak = user.streakDays + 1;
+      } else {
+        newStreak = 1;
+      }
+      newLastFocusDate = todayIso;
+
+      // Streak bonus: +5% per 3 days, capped at +35%
+      const streakMultiplier = 1 + Math.min(0.35, Math.floor(newStreak / 3) * 0.05);
+      expEarned = Math.round(session.plannedMinutes * 10 * streakMultiplier);
+      stonesEarned = Math.max(2, Math.round(session.plannedMinutes * 0.8));
+      contributionEarned = Math.max(5, Math.round(session.plannedMinutes * 1.2));
+    }
+
+    await prisma.focusSession.update({
+      where: { id: session.id },
+      data: {
+        status: "COMPLETED",
+        endedAt: now,
+        expEarned,
+        stonesEarned,
+        contributionEarned,
+      },
+    });
+
+    if (session.mode === "FOCUS") {
+      const updatedUser = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          currentExp: { increment: expEarned },
+          spiritStones: { increment: stonesEarned },
+          streakDays: newStreak,
+          lastFocusDate: newLastFocusDate,
+        },
+      });
+
+      if (session.taskId) {
+        await prisma.task.update({
+          where: { id: session.taskId },
+          data: { completedSessions: { increment: 1 } },
+        });
+      }
+
+      if (user.sectId) {
+        await prisma.sect.update({
+          where: { id: user.sectId },
+          data: { totalContribution: { increment: contributionEarned } },
+        });
+      }
+
+      await prisma.worldLog.create({
+        data: {
+          userId: user.id,
+          sectName: user.sect?.name ?? null,
+          eventType: "SESSION_DONE",
+          message: `${user.daoHieu} (${user.sect?.name ?? "Tán Tu"}) hoàn thành ${session.plannedMinutes} phút bế quan, thu hoạch +${expEarned} Linh Khí và +${contributionEarned} Cống Hiến.`,
+        },
+      });
+
+      const nextRealm = getNextRealm(updatedUser.realmLevel);
+      const canBreakthrough = nextRealm
+        ? updatedUser.currentExp >= nextRealm.requiredExp
+        : false;
+      // Non-blocking background sync to Google Drive so UI responds immediately
+      void maybeAutoBackupToDrive(user.id);
+
+      return NextResponse.json({
+        ok: true,
+        mode: session.mode,
+        expEarned,
+        stonesEarned,
+        contributionEarned,
+        newExp: updatedUser.currentExp,
+        streakDays: newStreak,
+        canBreakthrough,
+      });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      mode: session.mode,
+      expEarned: 0,
+      stonesEarned: 0,
+      contributionEarned: 0,
+      canBreakthrough: false,
+    });
+  } catch (err) {
+    console.error("Complete session error:", err);
+    return NextResponse.json(
+      { error: "Không thể hoàn thành phiên bế quan." },
+      { status: 500 }
+    );
+  }
+}
