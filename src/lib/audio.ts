@@ -1,6 +1,9 @@
 "use client";
 
 export interface SubtitleLine {
+  /** Optional exact start time in seconds inside /daohuu.mp3 (if omitted, auto-divided evenly by audio duration) */
+  startSec?: number;
+  /** Fallback duration in ms if audio duration is unavailable */
   durationMs: number;
   original: string;
   translation: string;

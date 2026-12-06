@@ -1115,25 +1115,25 @@ button {
   pointer-events: none;
 }
 
-/* Soft radiant light blooming from behind the parting doors */
+/* Soft gentle light shimmer from behind the parting doors */
 .gate-light-bloom {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background: radial-gradient(
-    ellipse 38% 72% at 50% 50%,
-    rgba(255, 244, 212, 0.92) 0%,
-    rgba(232, 198, 128, 0.45) 38%,
-    rgba(243, 237, 226, 0) 76%
+    ellipse 34% 64% at 50% 50%,
+    rgba(255, 244, 212, 0.42) 0%,
+    rgba(232, 198, 128, 0.18) 38%,
+    rgba(243, 237, 226, 0) 74%
   );
   opacity: 0;
-  transition: opacity 1.6s ease;
+  transition: opacity 0.8s ease;
 }
 
 .gate-loader.closing .gate-light-bloom {
   opacity: 1;
-  animation: fadeBloomOut 4s ease forwards;
+  animation: fadeBloomOut 1.8s ease forwards;
 }
 
 .gate-door {

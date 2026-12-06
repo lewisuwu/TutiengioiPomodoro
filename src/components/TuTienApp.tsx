@@ -110,74 +110,92 @@ export function TuTienApp() {
     }
   }, []);
 
-  const fetchAll = useCallback(async (isInitialBoot = false) => {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3000);
+  const gateStartedOpeningRef = React.useRef(false);
 
-    try {
-      if (isInitialBoot) setBootProgress(42);
-      const meRes = await fetch("/api/auth/me", {
-        credentials: "same-origin",
-        signal: controller.signal,
+  const triggerGateOpen = useCallback(() => {
+    if (gateStartedOpeningRef.current) return;
+    gateStartedOpeningRef.current = true;
+    setGateReady(true);
+    setBootProgress(100);
+
+    // Wait 240ms at 100% + double rAF so the browser paints the closed doors first,
+    // guaranteeing the 4s slow opening CSS transition ALWAYS plays smoothly!
+    setTimeout(() => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setGateClosing(true);
+        });
       });
-      if (isInitialBoot) setBootProgress(78);
-      const meData = await meRes.json();
+    }, 240);
 
-      if (!meData?.user) {
-        setUser(null);
-        setActiveSession(null);
-        setRecentSessions([]);
-        setTasks([]);
-        return;
-      }
-
-      setUser(meData.user);
-      setActiveSession(meData.activeSession || null);
-      setRecentSessions(meData.recentSessions || []);
-
-      // Fire tasks & world sync in background so the Immortal Gate opens immediately!
-      void Promise.all([
-        fetch("/api/tasks", { credentials: "same-origin" })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((tData) => {
-            if (tData?.tasks) setTasks(tData.tasks);
-          })
-          .catch(() => {}),
-        fetch("/api/world/sync", { credentials: "same-origin" })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((wData) => {
-            if (wData) setWorld(wData);
-          })
-          .catch(() => {}),
-      ]);
-    } catch {
-      // Fallback safely to AuthGate if fetch timed out or failed in iframe
-      if (isInitialBoot) {
-        setUser(null);
-      }
-    } finally {
-      clearTimeout(timeoutId);
-      if (isInitialBoot) {
-        setGateReady(true);
-        setBootProgress(100);
-        setTimeout(() => setGateClosing(true), 220);
-        setTimeout(() => setBooting(false), 3250);
-      }
-    }
+    setTimeout(() => {
+      setBooting(false);
+    }, 4350);
   }, []);
 
+  const fetchAll = useCallback(
+    async (isInitialBoot = false) => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+      try {
+        if (isInitialBoot) setBootProgress(42);
+        const meRes = await fetch("/api/auth/me", {
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
+        if (isInitialBoot) setBootProgress(78);
+        const meData = await meRes.json();
+
+        if (!meData?.user) {
+          setUser(null);
+          setActiveSession(null);
+          setRecentSessions([]);
+          setTasks([]);
+          return;
+        }
+
+        setUser(meData.user);
+        setActiveSession(meData.activeSession || null);
+        setRecentSessions(meData.recentSessions || []);
+
+        // Fire tasks & world sync in background so the Immortal Gate opens immediately!
+        void Promise.all([
+          fetch("/api/tasks", { credentials: "same-origin" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((tData) => {
+              if (tData?.tasks) setTasks(tData.tasks);
+            })
+            .catch(() => {}),
+          fetch("/api/world/sync", { credentials: "same-origin" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((wData) => {
+              if (wData) setWorld(wData);
+            })
+            .catch(() => {}),
+        ]);
+      } catch {
+        if (isInitialBoot) {
+          setUser(null);
+        }
+      } finally {
+        clearTimeout(timeoutId);
+        if (isInitialBoot) {
+          triggerGateOpen();
+        }
+      }
+    },
+    [triggerGateOpen]
+  );
+
   useEffect(() => {
-    // Smoothly nudge progress while network request is in flight
     const tick = setInterval(() => {
       setBootProgress((p) => (p < 88 ? Math.min(88, p + 12) : p));
     }, 100);
 
     // Hard 2.5s failsafe: NEVER let the gate hang inside an iframe
     const failsafe = setTimeout(() => {
-      setGateReady(true);
-      setBootProgress(100);
-      setGateClosing(true);
-      setTimeout(() => setBooting(false), 3050);
+      triggerGateOpen();
     }, 2500);
 
     void fetchAll(true).finally(() => {
@@ -189,39 +207,112 @@ export function TuTienApp() {
       clearInterval(tick);
       clearTimeout(failsafe);
     };
-  }, [fetchAll]);
+  }, [fetchAll, triggerGateOpen]);
 
-  // Always play /daohuu.mp3 & cycle line-by-line Xianxia translation pop-up on login OR every reload
+  // Always play /daohuu.mp3 & sync line-by-line Xianxia pop-up directly to audio progress
   const [welcomeLineIdx, setWelcomeLineIdx] = useState(0);
-  const [audioBlocked, setAudioBlocked] = useState(false);
   const welcomeAudioRef = React.useRef<HTMLAudioElement | null>(null);
   const welcomePlayedForUserRef = React.useRef<string | null>(null);
 
-  const playWelcomeTrackOnce = useCallback(() => {
+  const startWelcomeAudioAndSubtitles = useCallback(() => {
     try {
       if (welcomeAudioRef.current) {
         welcomeAudioRef.current.pause();
         welcomeAudioRef.current.currentTime = 0;
       }
+
       const audio = new Audio(DEFAULT_TRACKS[0].url);
-      audio.volume = 0.7;
+      audio.preload = "auto";
+      audio.volume = 0.72;
       welcomeAudioRef.current = audio;
+
+      setWelcomeLineIdx(0);
+      setShowWelcomeBanner(true);
+
+      let fallbackTimers: Array<ReturnType<typeof setTimeout>> = [];
+      let audioStartedPlaying = false;
+
+      const clearFallbacks = () => {
+        fallbackTimers.forEach(clearTimeout);
+        fallbackTimers = [];
+      };
+
+      const startFallbackProgression = () => {
+        clearFallbacks();
+        let offset = 0;
+        DAOHUU_SUBTITLES.forEach((line, idx) => {
+          if (idx > 0) {
+            fallbackTimers.push(
+              setTimeout(() => setWelcomeLineIdx(idx), offset)
+            );
+          }
+          offset += line.durationMs;
+        });
+        fallbackTimers.push(
+          setTimeout(() => setShowWelcomeBanner(false), offset)
+        );
+      };
+
+      // Sync exact sentence index to audio.currentTime as /daohuu.mp3 plays
+      audio.addEventListener("timeupdate", () => {
+        const dur = audio.duration;
+        const cur = audio.currentTime;
+        if (!Number.isFinite(dur) || dur <= 0) return;
+
+        let nextIdx = 0;
+        const hasExplicitStarts = DAOHUU_SUBTITLES.some(
+          (l) => typeof l.startSec === "number"
+        );
+
+        if (hasExplicitStarts) {
+          for (let i = 0; i < DAOHUU_SUBTITLES.length; i++) {
+            const start = DAOHUU_SUBTITLES[i].startSec ?? (dur / DAOHUU_SUBTITLES.length) * i;
+            if (cur >= start) nextIdx = i;
+          }
+        } else {
+          const slice = dur / DAOHUU_SUBTITLES.length;
+          nextIdx = Math.min(
+            DAOHUU_SUBTITLES.length - 1,
+            Math.floor(cur / Math.max(0.5, slice))
+          );
+        }
+
+        setWelcomeLineIdx((prev) => (prev === nextIdx ? prev : nextIdx));
+      });
+
+      audio.addEventListener("playing", () => {
+        audioStartedPlaying = true;
+        clearFallbacks();
+      });
+
+      audio.addEventListener("ended", () => {
+        clearFallbacks();
+        setTimeout(() => setShowWelcomeBanner(false), 1200);
+      });
+
+      audio.addEventListener("error", () => {
+        // If /daohuu.mp3 isn't present yet, still smoothly show subtitles by durationMs
+        if (!audioStartedPlaying) {
+          startFallbackProgression();
+        }
+      });
 
       const playPromise = audio.play();
       if (playPromise && typeof playPromise.catch === "function") {
-        playPromise
-          .then(() => setAudioBlocked(false))
-          .catch(() => {
-            setAudioBlocked(true);
-            const unlock = () => {
-              audio
-                .play()
-                .then(() => setAudioBlocked(false))
-                .catch(() => {});
-            };
-            window.addEventListener("pointerdown", unlock, { once: true });
-            window.addEventListener("keydown", unlock, { once: true });
-          });
+        playPromise.catch(() => {
+          // Browser blocked unmuted autoplay on F5 reload: silently unlock on very first user gesture
+          const unlock = () => {
+            audio.play().catch(() => {});
+            window.removeEventListener("pointerdown", unlock);
+            window.removeEventListener("keydown", unlock);
+            window.removeEventListener("touchstart", unlock);
+            window.removeEventListener("wheel", unlock);
+          };
+          window.addEventListener("pointerdown", unlock, { passive: true });
+          window.addEventListener("keydown", unlock, { passive: true });
+          window.addEventListener("touchstart", unlock, { passive: true });
+          window.addEventListener("wheel", unlock, { passive: true });
+        });
       }
     } catch {
       // ignore audio errors
@@ -230,42 +321,12 @@ export function TuTienApp() {
 
   useEffect(() => {
     if (!user || !gateReady) return;
-    if (welcomePlayedForUserRef.current === user.id) return;
+    if (welcomePlayedForUserRef.current) return;
     welcomePlayedForUserRef.current = user.id;
 
-    const timers: Array<ReturnType<typeof setTimeout>> = [];
-
-    // Start playing & show first sentence right as the Immortal Gate opens
-    timers.push(
-      setTimeout(() => {
-        playWelcomeTrackOnce();
-        setWelcomeLineIdx(0);
-        setShowWelcomeBanner(true);
-
-        let offset = 0;
-        DAOHUU_SUBTITLES.forEach((line, idx) => {
-          if (idx > 0) {
-            timers.push(
-              setTimeout(() => {
-                setWelcomeLineIdx(idx);
-              }, offset)
-            );
-          }
-          offset += line.durationMs;
-        });
-
-        timers.push(
-          setTimeout(() => {
-            setShowWelcomeBanner(false);
-          }, offset)
-        );
-      }, 450)
-    );
-
-    return () => {
-      timers.forEach(clearTimeout);
-    };
-  }, [user, gateReady, playWelcomeTrackOnce]);
+    // Trigger playback immediately when entering the authenticated page
+    startWelcomeAudioAndSubtitles();
+  }, [user, gateReady, startWelcomeAudioAndSubtitles]);
 
   // Periodically refresh bot plaza every 60 seconds while logged in
   useEffect(() => {
@@ -436,367 +497,360 @@ export function TuTienApp() {
     </div>
   ) : null;
 
-  if (!gateReady) {
-    return gateOverlay;
-  }
+  const pageContent = !gateReady ? null : !user ? (
+    <AuthGate
+      onAuthenticated={async () => {
+        welcomePlayedForUserRef.current = "login";
+        startWelcomeAudioAndSubtitles();
+        await fetchAll();
+      }}
+    />
+  ) : (() => {
+    const prevReq = user.realm.requiredExp;
+    const nextReq = user.nextRealm?.requiredExp ?? user.realm.requiredExp;
+    const span = Math.max(1, nextReq - prevReq);
+    const progressPct = user.nextRealm
+      ? Math.min(100, Math.max(0, Math.round(((user.currentExp - prevReq) / span) * 100)))
+      : 100;
 
-  if (!user) {
-    return (
-      <>
-        <AuthGate onAuthenticated={fetchAll} />
-        {gateOverlay}
-      </>
-    );
-  }
+    const miniIsRunning = Boolean(activeSession && activeSession.status === "IN_PROGRESS");
+    const miniTotalSec =
+      (miniIsRunning
+        ? activeSession!.plannedMinutes
+        : user.preferences.defaultFocusMinutes || 25) * 60;
+    const miniPct =
+      miniTotalSec > 0
+        ? Math.min(100, Math.round(((miniTotalSec - miniRemainingSec) / miniTotalSec) * 100))
+        : 0;
+    const miniMm = String(Math.floor(miniRemainingSec / 60)).padStart(2, "0");
+    const miniSs = String(miniRemainingSec % 60).padStart(2, "0");
 
-  const prevReq = user.realm.requiredExp;
-  const nextReq = user.nextRealm?.requiredExp ?? user.realm.requiredExp;
-  const span = Math.max(1, nextReq - prevReq);
-  const progressPct = user.nextRealm
-    ? Math.min(100, Math.max(0, Math.round(((user.currentExp - prevReq) / span) * 100)))
-    : 100;
-
-  const miniIsRunning = Boolean(activeSession && activeSession.status === "IN_PROGRESS");
-  const miniTotalSec =
-    (miniIsRunning
-      ? activeSession!.plannedMinutes
-      : user.preferences.defaultFocusMinutes || 25) * 60;
-  const miniPct =
-    miniTotalSec > 0
-      ? Math.min(100, Math.round(((miniTotalSec - miniRemainingSec) / miniTotalSec) * 100))
-      : 0;
-  const miniMm = String(Math.floor(miniRemainingSec / 60)).padStart(2, "0");
-  const miniSs = String(miniRemainingSec % 60).padStart(2, "0");
-
-  async function handleMiniQuickStart() {
-    const mins = user?.preferences.defaultFocusMinutes || 25;
-    const tempId = `temp_${Date.now()}`;
-    setActiveSession({
-      id: tempId,
-      mode: "FOCUS",
-      plannedMinutes: mins,
-      startedAt: new Date().toISOString(),
-      endedAt: null,
-      status: "IN_PROGRESS",
-      expEarned: 0,
-      stonesEarned: 0,
-      contributionEarned: 0,
-      taskId: null,
-      task: null,
-    });
-    try {
-      const res = await fetch("/api/sessions/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "FOCUS", plannedMinutes: mins }),
+    async function handleMiniQuickStart() {
+      const mins = user?.preferences.defaultFocusMinutes || 25;
+      const tempId = `temp_${Date.now()}`;
+      setActiveSession({
+        id: tempId,
+        mode: "FOCUS",
+        plannedMinutes: mins,
+        startedAt: new Date().toISOString(),
+        endedAt: null,
+        status: "IN_PROGRESS",
+        expEarned: 0,
+        stonesEarned: 0,
+        contributionEarned: 0,
+        taskId: null,
+        task: null,
       });
-      const data = await res.json();
-      if (res.ok && data.session) setActiveSession(data.session);
-      else setActiveSession(null);
-    } catch {
+      try {
+        const res = await fetch("/api/sessions/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "FOCUS", plannedMinutes: mins }),
+        });
+        const data = await res.json();
+        if (res.ok && data.session) setActiveSession(data.session);
+        else setActiveSession(null);
+      } catch {
+        setActiveSession(null);
+      }
+    }
+
+    async function handleMiniQuickStop() {
+      if (!activeSession) return;
+      const id = activeSession.id;
       setActiveSession(null);
+      if (!id.startsWith("temp_")) {
+        void fetch(`/api/sessions/${id}/cancel`, { method: "POST" });
+      }
+      notify("Đã dừng phiên bế quan từ đồng hồ thu nhỏ.");
     }
-  }
 
-  async function handleMiniQuickStop() {
-    if (!activeSession) return;
-    const id = activeSession.id;
-    setActiveSession(null);
-    if (!id.startsWith("temp_")) {
-      void fetch(`/api/sessions/${id}/cancel`, { method: "POST" });
-    }
-    notify("Đã dừng phiên bế quan từ đồng hồ thu nhỏ.");
-  }
+    return (
+      <div className="app-shell">
+        <header className="hero-backdrop">
+          <div className="hero-bg-art" />
+          <div className="hero-bg-overlay" />
 
-  return (
-    <div className="app-shell">
-      <header className="hero-backdrop">
-        <div className="hero-bg-art" />
-        <div className="hero-bg-overlay" />
+          <div className="top-bar">
+            <div className="brand-block">
+              <div className="seal-mark">靜</div>
+              <div>
+                <div className="brand-title font-serif">Tĩnh Tâm Tiên Lộ</div>
+                <div className="brand-sub">Pomodoro Tu Tiên Giới</div>
+              </div>
+            </div>
 
-        <div className="top-bar">
-          <div className="brand-block">
-            <div className="seal-mark">靜</div>
-            <div>
-              <div className="brand-title font-serif">Tĩnh Tâm Tiên Lộ</div>
-              <div className="brand-sub">Pomodoro Tu Tiên Giới</div>
+            <nav className="nav-tabs" aria-label="Điều hướng chính">
+              <button
+                type="button"
+                className={`nav-tab ${tab === "altar" ? "active" : ""}`}
+                onClick={() => setTab("altar")}
+                id="nav-tab-altar"
+              >
+                <Flame size={15} />
+                Tọa Thiền
+              </button>
+              <button
+                type="button"
+                className={`nav-tab ${tab === "world" ? "active" : ""}`}
+                onClick={() => setTab("world")}
+                id="nav-tab-world"
+              >
+                <Compass size={15} />
+                Tông Môn & Bot
+              </button>
+              <button
+                type="button"
+                className={`nav-tab ${tab === "codex" ? "active" : ""}`}
+                onClick={() => setTab("codex")}
+                id="nav-tab-codex"
+              >
+                <BookOpen size={15} />
+                9 Cảnh Giới
+              </button>
+              <button
+                type="button"
+                className={`nav-tab ${tab === "settings" ? "active" : ""}`}
+                onClick={() => setTab("settings")}
+                id="nav-tab-settings"
+              >
+                <Sliders size={15} />
+                Động Phủ & Sao Lưu
+              </button>
+            </nav>
+
+            <div className="user-pill-bar">
+              <button
+                type="button"
+                className="theme-quick-btn"
+                onClick={() => setMiniTimerOpen((v) => !v)}
+                id="btn-toggle-mini-timer"
+                title="Thu nhỏ chỉ hiện đồng hồ pop-up"
+              >
+                <Minimize2 size={14} />
+                {miniTimerOpen ? "Đóng Mini" : "Thu nhỏ"}
+              </button>
+              <button
+                type="button"
+                className="theme-quick-btn"
+                onClick={handleQuickCycleTheme}
+                id="btn-quick-theme"
+                title="Đổi nhanh phong cách giao diện"
+              >
+                <Palette size={14} />
+                {THEME_LABELS[user.preferences.theme] || "Giao diện"}
+              </button>
+              <button
+                type="button"
+                className="theme-quick-btn"
+                onClick={handleLogout}
+                id="btn-logout"
+                title="Đăng xuất"
+              >
+                <LogOut size={14} />
+                Thoát
+              </button>
             </div>
           </div>
 
-          <nav className="nav-tabs" aria-label="Điều hướng chính">
-            <button
-              type="button"
-              className={`nav-tab ${tab === "altar" ? "active" : ""}`}
-              onClick={() => setTab("altar")}
-              id="nav-tab-altar"
-            >
-              <Flame size={15} />
-              Tọa Thiền
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${tab === "world" ? "active" : ""}`}
-              onClick={() => setTab("world")}
-              id="nav-tab-world"
-            >
-              <Compass size={15} />
-              Tông Môn & Bot
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${tab === "codex" ? "active" : ""}`}
-              onClick={() => setTab("codex")}
-              id="nav-tab-codex"
-            >
-              <BookOpen size={15} />
-              9 Cảnh Giới
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${tab === "settings" ? "active" : ""}`}
-              onClick={() => setTab("settings")}
-              id="nav-tab-settings"
-            >
-              <Sliders size={15} />
-              Động Phủ & Sao Lưu
-            </button>
-          </nav>
+          <div className="status-ribbon">
+            <div className="cultivator-heading">
+              <h1>{user.daoHieu}</h1>
+              <div className="cultivator-meta">
+                <strong>{user.realm.fullName}</strong>
+                <span className="meta-sep">·</span>
+                <span>{user.realm.tier}</span>
+                <span className="meta-sep">·</span>
+                <span>{user.sect?.name || "Tán Tu"}</span>
+                <span className="meta-sep">·</span>
+                <span>{user.spiritStones.toLocaleString("vi-VN")} Linh Thạch</span>
+              </div>
+            </div>
 
-          <div className="user-pill-bar">
-            <button
-              type="button"
-              className="theme-quick-btn"
-              onClick={() => setMiniTimerOpen((v) => !v)}
-              id="btn-toggle-mini-timer"
-              title="Thu nhỏ chỉ hiện đồng hồ pop-up"
-            >
-              <Minimize2 size={14} />
-              {miniTimerOpen ? "Đóng Mini" : "Thu nhỏ"}
-            </button>
-            <button
-              type="button"
-              className="theme-quick-btn"
-              onClick={handleQuickCycleTheme}
-              id="btn-quick-theme"
-              title="Đổi nhanh phong cách giao diện"
-            >
-              <Palette size={14} />
-              {THEME_LABELS[user.preferences.theme] || "Giao diện"}
-            </button>
-            <button
-              type="button"
-              className="theme-quick-btn"
-              onClick={handleLogout}
-              id="btn-logout"
-              title="Đăng xuất"
-            >
-              <LogOut size={14} />
-              Thoát
-            </button>
-          </div>
-        </div>
-
-        <div className="status-ribbon">
-          <div className="cultivator-heading">
-            <h1>{user.daoHieu}</h1>
-            <div className="cultivator-meta">
-              <strong>{user.realm.fullName}</strong>
-              <span className="meta-sep">·</span>
-              <span>{user.realm.tier}</span>
-              <span className="meta-sep">·</span>
-              <span>{user.sect?.name || "Tán Tu"}</span>
-              <span className="meta-sep">·</span>
-              <span>{user.spiritStones.toLocaleString("vi-VN")} Linh Thạch</span>
+            <div className="exp-ribbon-box">
+              <div className="exp-ribbon-top">
+                <span>
+                  {user.nextRealm
+                    ? `Tiến tới ${user.nextRealm.fullName}`
+                    : "Đã Phi Thăng Tiên Giới"}
+                </span>
+                <span className="font-mono">
+                  {user.currentExp.toLocaleString("vi-VN")} /{" "}
+                  {nextReq.toLocaleString("vi-VN")} Linh Khí ({progressPct}%)
+                </span>
+              </div>
+              <div className="progress-track">
+                <div
+                  className={`progress-fill ${user.canBreakthrough ? "ready" : ""}`}
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
             </div>
           </div>
+        </header>
 
-          <div className="exp-ribbon-box">
-            <div className="exp-ribbon-top">
-              <span>
-                {user.nextRealm
-                  ? `Tiến tới ${user.nextRealm.fullName}`
-                  : "Đã Phi Thăng Tiên Giới"}
+        <main className="main-content">
+          {tab === "altar" && (
+            <PomodoroAltar
+              user={user}
+              activeSession={activeSession}
+              setActiveSession={setActiveSession}
+              tasks={tasks}
+              setTasks={setTasks}
+              activeBots={world?.activeBots || []}
+              cultivatorLeaderboard={world?.cultivatorLeaderboard || []}
+              onRefreshAll={fetchAll}
+              onNotify={notify}
+              onUpdatePreferences={handleUpdatePreferences}
+              onOpenMiniTimer={() => setMiniTimerOpen(true)}
+            />
+          )}
+
+          {tab === "world" && (
+            <WorldPlaza
+              user={user}
+              world={world}
+              onRefreshWorld={fetchWorld}
+              onRefreshAll={fetchAll}
+              onNotify={notify}
+            />
+          )}
+
+          {tab === "codex" && (
+            <CultivationCodex
+              user={user}
+              onBreakthrough={handleBreakthroughFromCodex}
+            />
+          )}
+
+          {tab === "settings" && (
+            <DongPhuSettings
+              user={user}
+              recentSessions={recentSessions}
+              onRefreshAll={fetchAll}
+              onUpdateProfile={handleUpdateProfile}
+              onNotify={notify}
+            />
+          )}
+        </main>
+
+        {miniTimerOpen && (
+          <aside className="mini-timer-popup" aria-label="Đồng hồ Bế Quan thu nhỏ">
+            <div className="mini-timer-header">
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Flame size={14} color="var(--accent-primary)" />
+                {miniIsRunning ? "Đang Bế Quan" : "Đồng Hồ Thu Nhỏ"}
               </span>
-              <span className="font-mono">
-                {user.currentExp.toLocaleString("vi-VN")} /{" "}
-                {nextReq.toLocaleString("vi-VN")} Linh Khí ({progressPct}%)
-              </span>
+              <div className="row-wrap" style={{ gap: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: "3px 6px" }}
+                  onClick={() => {
+                    setTab("altar");
+                    setMiniTimerOpen(false);
+                  }}
+                  title="Mở rộng về Tọa Thiền"
+                >
+                  <Maximize2 size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: "3px 6px" }}
+                  onClick={() => setMiniTimerOpen(false)}
+                  title="Đóng pop-up"
+                >
+                  <X size={13} />
+                </button>
+              </div>
             </div>
-            <div className="progress-track">
+
+            <div className="mini-timer-digits font-mono">
+              {miniMm}:{miniSs}
+            </div>
+
+            <div className="progress-track" style={{ height: 6 }}>
               <div
-                className={`progress-fill ${user.canBreakthrough ? "ready" : ""}`}
-                style={{ width: `${progressPct}%` }}
+                className="progress-fill"
+                style={{
+                  width: `${miniPct}%`,
+                  background: "var(--accent-primary)",
+                }}
               />
             </div>
-          </div>
-        </div>
-      </header>
 
-      <main className="main-content">
-        {tab === "altar" && (
-          <PomodoroAltar
-            user={user}
-            activeSession={activeSession}
-            setActiveSession={setActiveSession}
-            tasks={tasks}
-            setTasks={setTasks}
-            activeBots={world?.activeBots || []}
-            cultivatorLeaderboard={world?.cultivatorLeaderboard || []}
-            onRefreshAll={fetchAll}
-            onNotify={notify}
-            onUpdatePreferences={handleUpdatePreferences}
-            onOpenMiniTimer={() => setMiniTimerOpen(true)}
-          />
-        )}
-
-        {tab === "world" && (
-          <WorldPlaza
-            user={user}
-            world={world}
-            onRefreshWorld={fetchWorld}
-            onRefreshAll={fetchAll}
-            onNotify={notify}
-          />
-        )}
-
-        {tab === "codex" && (
-          <CultivationCodex
-            user={user}
-            onBreakthrough={handleBreakthroughFromCodex}
-          />
-        )}
-
-        {tab === "settings" && (
-          <DongPhuSettings
-            user={user}
-            recentSessions={recentSessions}
-            onRefreshAll={fetchAll}
-            onUpdateProfile={handleUpdateProfile}
-            onNotify={notify}
-          />
-        )}
-      </main>
-
-      {miniTimerOpen && (
-        <aside className="mini-timer-popup" aria-label="Đồng hồ Bế Quan thu nhỏ">
-          <div className="mini-timer-header">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Flame size={14} color="var(--accent-primary)" />
-              {miniIsRunning ? "Đang Bế Quan" : "Đồng Hồ Thu Nhỏ"}
-            </span>
-            <div className="row-wrap" style={{ gap: 4 }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ padding: "3px 6px" }}
-                onClick={() => {
-                  setTab("altar");
-                  setMiniTimerOpen(false);
-                }}
-                title="Mở rộng về Tọa Thiền"
-              >
-                <Maximize2 size={13} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ padding: "3px 6px" }}
-                onClick={() => setMiniTimerOpen(false)}
-                title="Đóng pop-up"
-              >
-                <X size={13} />
-              </button>
+            <div className="row-wrap" style={{ justifyContent: "space-between" }}>
+              <span className="list-item-sub" style={{ fontSize: "0.75rem" }}>
+                {user.realm.fullName}
+              </span>
+              {!miniIsRunning ? (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleMiniQuickStart}
+                >
+                  <Play size={13} />
+                  Bắt đầu
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleMiniQuickStop}
+                >
+                  <Square size={12} />
+                  Dừng
+                </button>
+              )}
             </div>
-          </div>
+          </aside>
+        )}
 
-          <div className="mini-timer-digits font-mono">
-            {miniMm}:{miniSs}
-          </div>
-
-          <div className="progress-track" style={{ height: 6 }}>
-            <div
-              className="progress-fill"
-              style={{
-                width: `${miniPct}%`,
-                background: "var(--accent-primary)",
+        {showWelcomeBanner && (
+          <div className="top-translation-popup" role="status" aria-live="polite">
+            <div key={welcomeLineIdx} className="top-translation-body">
+              <div className="top-translation-quote">
+                “{DAOHUU_SUBTITLES[welcomeLineIdx]?.original}”
+              </div>
+              <div className="top-translation-meaning">
+                {DAOHUU_SUBTITLES[welcomeLineIdx]?.translation}
+              </div>
+              <div className="top-translation-progress">
+                {welcomeLineIdx + 1} / {DAOHUU_SUBTITLES.length}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ padding: "4px 6px", flexShrink: 0 }}
+              onClick={() => {
+                if (welcomeAudioRef.current) {
+                  welcomeAudioRef.current.pause();
+                }
+                setShowWelcomeBanner(false);
               }}
-            />
+              title="Đóng"
+            >
+              <X size={14} />
+            </button>
           </div>
+        )}
 
-          <div className="row-wrap" style={{ justifyContent: "space-between" }}>
-            <span className="list-item-sub" style={{ fontSize: "0.75rem" }}>
-              {user.realm.fullName}
-            </span>
-            {!miniIsRunning ? (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={handleMiniQuickStart}
-              >
-                <Play size={13} />
-                Bắt đầu
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={handleMiniQuickStop}
-              >
-                <Square size={12} />
-                Dừng
-              </button>
-            )}
+        {toast && (
+          <div className="toast-bar" role="status" aria-live="polite">
+            <Sparkles size={16} />
+            <span>{toast}</span>
           </div>
-        </aside>
-      )}
+        )}
+      </div>
+    );
+  })();
 
-      {showWelcomeBanner && (
-        <div
-          className="top-translation-popup"
-          role="status"
-          aria-live="polite"
-          onClick={() => {
-            if (audioBlocked) playWelcomeTrackOnce();
-          }}
-        >
-          <div key={welcomeLineIdx} className="top-translation-body">
-            <div className="top-translation-quote">
-              “{DAOHUU_SUBTITLES[welcomeLineIdx]?.original}”
-            </div>
-            <div className="top-translation-meaning">
-              {DAOHUU_SUBTITLES[welcomeLineIdx]?.translation}
-            </div>
-            <div className="top-translation-progress">
-              {welcomeLineIdx + 1} / {DAOHUU_SUBTITLES.length}
-              {audioBlocked ? " · Chạm để khai âm" : ""}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            style={{ padding: "4px 6px", flexShrink: 0 }}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (welcomeAudioRef.current) {
-                welcomeAudioRef.current.pause();
-              }
-              setShowWelcomeBanner(false);
-            }}
-            title="Đóng"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
-      {toast && (
-        <div className="toast-bar" role="status" aria-live="polite">
-          <Sparkles size={16} />
-          <span>{toast}</span>
-        </div>
-      )}
-
+  return (
+    <>
+      {pageContent}
       {gateOverlay}
-    </div>
+    </>
   );
 }
