@@ -650,6 +650,9 @@ export function TuTienApp() {
         </div>
 
         <span className="gate-pct-pill">TỤ LINH KHAI MÔN · {bootProgress}%</span>
+        <p className="gate-thien-dao-note font-serif">
+          Thế giới được vận hành bởi Thiên Đạo mang tên Lewis
+        </p>
       </div>
     </div>
   ) : null;
@@ -1193,6 +1196,10 @@ export function TuTienApp() {
             />
           )}
         </main>
+
+        <footer className="app-thien-dao-footer font-serif">
+          ✦ Thế giới được vận hành bởi Thiên Đạo mang tên Lewis ✦
+        </footer>
 
         {miniTimerOpen && (
           <aside

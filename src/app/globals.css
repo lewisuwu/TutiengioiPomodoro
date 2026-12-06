@@ -2494,3 +2494,26 @@ html.perf-lite .app-shell * {
   font-size: 0.84rem;
   color: var(--text-secondary);
 }
+
+.gate-thien-dao-note {
+  margin-top: 2px;
+  font-size: 0.84rem;
+  font-style: italic;
+  color: rgba(235, 206, 148, 0.85);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+  letter-spacing: 0.02em;
+}
+
+.app-thien-dao-footer {
+  max-width: 1180px;
+  width: 100%;
+  margin: 4px auto 26px;
+  padding: 14px 24px 0;
+  border-top: 1px solid var(--border-subtle);
+  text-align: center;
+  font-size: 0.84rem;
+  font-style: italic;
+  color: var(--accent-gold);
+  letter-spacing: 0.02em;
+  opacity: 0.88;
+}

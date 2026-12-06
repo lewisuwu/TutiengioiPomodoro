@@ -120,6 +120,17 @@ export function WorldPlaza({
             <p className="surface-subtitle">
               Theo dõi các đạo hữu Bot đang bế quan thời gian thực, tranh hạng Tông Môn hoặc tự khai tông lập phái.
             </p>
+            <p
+              className="font-serif"
+              style={{
+                marginTop: 4,
+                fontSize: "0.82rem",
+                fontStyle: "italic",
+                color: "var(--accent-gold)",
+              }}
+            >
+              ✦ Thế giới được vận hành bởi Thiên Đạo mang tên Lewis
+            </p>
           </div>
           <div className="row-wrap">
             <button

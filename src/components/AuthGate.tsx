@@ -184,6 +184,20 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
             <span>• Bot cùng học 24/7</span>
             <span>• Xuất Ngọc Giản lưu Google Drive</span>
           </div>
+          <p
+            className="font-serif"
+            style={{
+              marginTop: 6,
+              paddingTop: 12,
+              borderTop: "1px solid rgba(226, 196, 132, 0.28)",
+              fontSize: "0.86rem",
+              fontStyle: "italic",
+              color: "#e8cfa0",
+              letterSpacing: "0.02em",
+            }}
+          >
+            ✦ Thế giới được vận hành bởi Thiên Đạo mang tên Lewis
+          </p>
         </div>
       </section>
 
