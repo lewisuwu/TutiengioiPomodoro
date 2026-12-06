@@ -157,15 +157,23 @@ export async function POST(request: Request) {
       include: { sect: true },
     });
 
-    await prisma.worldLog.create({
-      data: {
-        userId: user.id,
-        sectName: user.sect?.name ?? null,
-        eventType: createdSectName ? "SECT_FOUNDED" : "BREAKTHROUGH",
-        message: createdSectName
-          ? `${user.daoHieu} chính thức khai tông lập phái, sáng lập ${createdSectName} bước vào Tu Tiên Giới!`
-          : `${user.daoHieu} vừa nhập môn ${user.sect?.name ?? "Tu Tiên Giới"}, bắt đầu hành trình Luyện Khí Tầng 1!`,
-      },
+    await prisma.worldLog.createMany({
+      data: [
+        {
+          userId: user.id,
+          sectName: user.sect?.name ?? null,
+          eventType: createdSectName ? "SECT_FOUNDED" : "BREAKTHROUGH",
+          message: createdSectName
+            ? `${user.daoHieu} chính thức khai tông lập phái, sáng lập ${createdSectName} bước vào Tu Tiên Giới!`
+            : `${user.daoHieu} vừa nhập môn ${user.sect?.name ?? "Tu Tiên Giới"}, bắt đầu hành trình Luyện Khí Tầng 1!`,
+        },
+        {
+          userId: user.id,
+          sectName: user.sect?.name ?? null,
+          eventType: "USER_JOINED",
+          message: `${user.daoHieu} (${user.username}) vừa vào tu luyện!`,
+        },
+      ],
     });
 
     await setAuthCookie(user.id);

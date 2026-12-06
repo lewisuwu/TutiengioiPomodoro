@@ -44,7 +44,7 @@ export async function POST(request: Request) {
         userId: user.id,
         sectName: user.sect?.name ?? null,
         eventType: "USER_JOINED",
-        message: `${user.daoHieu} vừa vào tu luyện!`,
+        message: `${user.daoHieu} (${user.username}) vừa vào tu luyện!`,
       },
     });
 

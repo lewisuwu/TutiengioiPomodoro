@@ -12,8 +12,8 @@ import type {
 import {
   CheckCircle2,
   Flame,
-  Minimize2,
   Music,
+  PictureInPicture2,
   Play,
   Plus,
   Sparkles,
@@ -39,6 +39,7 @@ interface PomodoroAltarProps {
   onNotify: (msg: string) => void;
   onUpdatePreferences: (partial: Record<string, unknown>, immediate?: boolean) => Promise<void>;
   onOpenMiniTimer?: () => void;
+  isMiniOpen?: boolean;
   onOpenBreakthrough?: () => void;
 }
 
@@ -56,6 +57,7 @@ export function PomodoroAltar({
   onNotify,
   onUpdatePreferences,
   onOpenMiniTimer,
+  isMiniOpen,
   onOpenBreakthrough,
 }: PomodoroAltarProps) {
   const [mode, setMode] = useState<"FOCUS" | "SHORT_BREAK" | "LONG_BREAK">(
@@ -640,13 +642,13 @@ export function PomodoroAltar({
             {onOpenMiniTimer && (
               <button
                 type="button"
-                className="btn btn-ghost"
+                className={`btn ${isMiniOpen ? "btn-secondary" : "btn-ghost"}`}
                 onClick={onOpenMiniTimer}
                 id="btn-altar-mini-timer"
-                title="Thu nhỏ chỉ còn đồng hồ nổi"
+                title="Mở / đóng cửa sổ đồng hồ nổi luôn hiển thị trên mọi tab"
               >
-                <Minimize2 size={16} />
-                Thu nhỏ
+                <PictureInPicture2 size={16} />
+                {isMiniOpen ? "Đóng thu nhỏ" : "Thu nhỏ"}
               </button>
             )}
           </div>

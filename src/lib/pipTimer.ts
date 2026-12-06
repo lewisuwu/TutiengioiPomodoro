@@ -10,6 +10,11 @@ export interface PipTimerState {
   theme: string;
 }
 
+export interface PipTimerActions {
+  onToggle?: () => void;
+  onClose?: () => void;
+}
+
 class AlwaysOnTopTimerController {
   private docPipWindow: Window | null = null;
   private canvas: HTMLCanvasElement | null = null;
@@ -29,38 +34,33 @@ class AlwaysOnTopTimerController {
     const h = this.canvas.height;
     const isDark = state.theme === "night" || state.theme === "crimson";
 
-    // Background
     ctx.fillStyle = isDark ? "#151a1e" : "#f6f0e4";
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle border
-    ctx.strokeStyle = isDark ? "rgba(210,174,102,0.45)" : "rgba(158,50,38,0.35)";
+    ctx.strokeStyle = isDark ? "rgba(210,174,102,0.45)" : "rgba(158,50,38,0.3)";
     ctx.lineWidth = 4;
-    ctx.strokeRect(6, 6, w - 12, h - 12);
+    ctx.strokeRect(5, 5, w - 10, h - 10);
 
-    // Header label
-    ctx.fillStyle = isDark ? "#c79f56" : "#9e3226";
-    ctx.font = "600 18px Georgia, serif";
+    ctx.fillStyle = isDark ? "#d2ae66" : "#9e3226";
+    ctx.font = "700 15px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(
-      state.isRunning ? "ĐANG BẾ QUAN TỌA THIỀN" : "TĨNH TÂM TIÊN LỘ",
+      state.isRunning ? "ĐANG BẾ QUAN" : "SẴN SÀNG BẾ QUAN",
       w / 2,
-      40
+      34
     );
 
-    // Big countdown digits
     ctx.fillStyle = isDark ? "#f2eadc" : "#1f1a15";
-    ctx.font = "700 72px monospace";
-    ctx.fillText(`${state.mm}:${state.ss}`, w / 2, 122);
+    ctx.font = "700 66px monospace";
+    ctx.fillText(`${state.mm}:${state.ss}`, w / 2, 108);
 
-    // Progress bar
-    const barX = 36;
-    const barY = 148;
-    const barW = w - 72;
-    const barH = 10;
+    const barX = 32;
+    const barY = 128;
+    const barW = w - 64;
+    const barH = 8;
     ctx.fillStyle = isDark ? "rgba(255,255,255,0.12)" : "rgba(45,34,22,0.12)";
     ctx.beginPath();
-    ctx.roundRect(barX, barY, barW, barH, 6);
+    ctx.roundRect(barX, barY, barW, barH, 4);
     ctx.fill();
 
     ctx.fillStyle = isDark ? "#d2ae66" : "#9e3226";
@@ -68,16 +68,15 @@ class AlwaysOnTopTimerController {
     ctx.roundRect(
       barX,
       barY,
-      Math.max(6, (barW * Math.min(100, Math.max(0, state.pct))) / 100),
+      Math.max(4, (barW * Math.min(100, Math.max(0, state.pct))) / 100),
       barH,
-      6
+      4
     );
     ctx.fill();
 
-    // Realm footer
     ctx.fillStyle = isDark ? "#b9b1a3" : "#584e43";
-    ctx.font = "500 17px sans-serif";
-    ctx.fillText(`${state.daoHieu} · ${state.realmName}`, w / 2, 190);
+    ctx.font = "500 15px system-ui, sans-serif";
+    ctx.fillText(state.realmName, w / 2, 166);
   }
 
   private renderDocPip(state: PipTimerState) {
@@ -91,19 +90,26 @@ class AlwaysOnTopTimerController {
     const statusEl = doc.getElementById("pip-status");
     const fillEl = doc.getElementById("pip-fill");
     const metaEl = doc.getElementById("pip-meta");
+    const toggleBtn = doc.getElementById("pip-toggle-btn");
+
     if (digitsEl) digitsEl.textContent = `${state.mm}:${state.ss}`;
     if (statusEl) {
-      statusEl.textContent = state.isRunning
-        ? "Đang Bế Quan Tọa Thiền"
-        : "Sẵn Sàng Bế Quan";
+      statusEl.textContent = state.isRunning ? "Đang Bế Quan" : "Sẵn Sàng";
+      statusEl.className = state.isRunning ? "status running" : "status";
     }
     if (fillEl) fillEl.style.width = `${state.pct}%`;
-    if (metaEl) metaEl.textContent = `${state.daoHieu} · ${state.realmName}`;
+    if (metaEl) metaEl.textContent = state.realmName;
+    if (toggleBtn) {
+      toggleBtn.textContent = state.isRunning ? "■ Dừng" : "▶ Bắt đầu";
+      toggleBtn.className = state.isRunning
+        ? "pip-btn pip-btn-stop"
+        : "pip-btn pip-btn-start";
+    }
   }
 
   async open(
     initialState: PipTimerState,
-    onClose?: () => void
+    actions?: PipTimerActions
   ): Promise<{ ok: boolean; mode?: string; error?: string }> {
     if (typeof window === "undefined") return { ok: false };
 
@@ -120,12 +126,19 @@ class AlwaysOnTopTimerController {
 
     if (docPip && typeof docPip.requestWindow === "function") {
       try {
-        const pipWin = await docPip.requestWindow({ width: 290, height: 170 });
+        const pipWin = await docPip.requestWindow({ width: 252, height: 148 });
         this.docPipWindow = pipWin;
         this.activeMode = "doc-pip";
 
         const isDark =
           initialState.theme === "night" || initialState.theme === "crimson";
+        const accent = isDark ? "#d2ae66" : "#9e3226";
+        const bg = isDark ? "#151a1e" : "#f6f0e4";
+        const fg = isDark ? "#f2eadc" : "#1f1a15";
+        const muted = isDark ? "rgba(242,234,220,0.68)" : "rgba(31,26,21,0.62)";
+        const border = isDark ? "rgba(210,174,102,0.35)" : "rgba(158,50,38,0.22)";
+        const trackBg = isDark ? "rgba(255,255,255,0.12)" : "rgba(45,34,22,0.11)";
+
         pipWin.document.head.innerHTML = `
           <title>Tĩnh Tâm Tiên Lộ</title>
           <style>
@@ -134,59 +147,144 @@ class AlwaysOnTopTimerController {
               height: 100vh;
               display: flex;
               flex-direction: column;
-              justify-content: center;
-              align-items: center;
-              gap: 10px;
-              padding: 16px;
-              background: ${isDark ? "#151a1e" : "#f6f0e4"};
-              color: ${isDark ? "#f2eadc" : "#1f1a15"};
+              justify-content: space-between;
+              padding: 11px 14px 12px;
+              background: ${bg};
+              color: ${fg};
               font-family: system-ui, -apple-system, sans-serif;
-              border: 2px solid ${isDark ? "rgba(210,174,102,0.45)" : "rgba(158,50,38,0.3)"};
+              border: 1.5px solid ${border};
+              user-select: none;
+              overflow: hidden;
             }
-            #pip-status {
-              font-size: 12px;
+            .top-row {
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              gap: 8px;
+            }
+            .status {
+              font-size: 11px;
               font-weight: 700;
-              letter-spacing: 0.05em;
+              letter-spacing: 0.04em;
               text-transform: uppercase;
-              color: ${isDark ? "#d2ae66" : "#9e3226"};
+              color: ${accent};
+              white-space: nowrap;
+            }
+            .status.running::before {
+              content: "● ";
+              font-size: 9px;
+            }
+            #pip-meta {
+              font-size: 11px;
+              color: ${muted};
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+              max-width: 125px;
+              text-align: right;
+            }
+            .mid {
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              gap: 6px;
             }
             #pip-digits {
               font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-              font-size: 46px;
+              font-size: 38px;
               font-weight: 700;
               line-height: 1;
+              letter-spacing: 0.02em;
               font-variant-numeric: tabular-nums;
             }
             .track {
               width: 100%;
-              height: 7px;
+              height: 5px;
               border-radius: 999px;
-              background: ${isDark ? "rgba(255,255,255,0.12)" : "rgba(45,34,22,0.12)"};
+              background: ${trackBg};
               overflow: hidden;
             }
             #pip-fill {
               height: 100%;
               width: ${initialState.pct}%;
-              background: ${isDark ? "#d2ae66" : "#9e3226"};
+              background: ${accent};
+              border-radius: 999px;
               transition: width 0.5s linear;
             }
-            #pip-meta {
+            .controls {
+              display: flex;
+              align-items: center;
+              gap: 6px;
+            }
+            .pip-btn {
+              flex: 1;
+              border: none;
+              border-radius: 7px;
+              padding: 6px 10px;
               font-size: 12px;
-              opacity: 0.78;
+              font-weight: 600;
+              cursor: pointer;
+              transition: opacity 0.15s ease, transform 0.1s ease;
+            }
+            .pip-btn:active { transform: scale(0.97); }
+            .pip-btn-start {
+              background: ${accent};
+              color: ${isDark ? "#151a1e" : "#fffdf9"};
+            }
+            .pip-btn-stop {
+              background: ${isDark ? "rgba(255,255,255,0.12)" : "rgba(45,34,22,0.1)"};
+              color: ${fg};
+            }
+            .pip-btn-close {
+              flex: 0 0 auto;
+              width: 28px;
+              padding: 6px 0;
+              background: transparent;
+              color: ${muted};
+              border: 1px solid ${border};
+            }
+            .pip-btn-close:hover {
+              color: ${fg};
             }
           </style>
         `;
+
         pipWin.document.body.innerHTML = `
-          <div id="pip-status">${initialState.isRunning ? "Đang Bế Quan Tọa Thiền" : "Sẵn Sàng Bế Quan"}</div>
-          <div id="pip-digits">${initialState.mm}:${initialState.ss}</div>
-          <div class="track"><div id="pip-fill"></div></div>
-          <div id="pip-meta">${initialState.daoHieu} · ${initialState.realmName}</div>
+          <div class="top-row">
+            <span id="pip-status" class="status ${initialState.isRunning ? "running" : ""}">
+              ${initialState.isRunning ? "Đang Bế Quan" : "Sẵn Sàng"}
+            </span>
+            <span id="pip-meta">${initialState.realmName}</span>
+          </div>
+          <div class="mid">
+            <div id="pip-digits">${initialState.mm}:${initialState.ss}</div>
+            <div class="track"><div id="pip-fill"></div></div>
+          </div>
+          <div class="controls">
+            <button id="pip-toggle-btn" type="button" class="pip-btn ${
+              initialState.isRunning ? "pip-btn-stop" : "pip-btn-start"
+            }">
+              ${initialState.isRunning ? "■ Dừng" : "▶ Bắt đầu"}
+            </button>
+            <button id="pip-close-btn" type="button" class="pip-btn pip-btn-close" title="Đóng cửa sổ nổi">✕</button>
+          </div>
         `;
+
+        const toggleBtn = pipWin.document.getElementById("pip-toggle-btn");
+        toggleBtn?.addEventListener("click", () => {
+          actions?.onToggle?.();
+        });
+
+        const closeBtn = pipWin.document.getElementById("pip-close-btn");
+        closeBtn?.addEventListener("click", () => {
+          this.close();
+          actions?.onClose?.();
+        });
 
         pipWin.addEventListener("pagehide", () => {
           this.docPipWindow = null;
           this.activeMode = null;
-          onClose?.();
+          actions?.onClose?.();
         });
 
         return { ok: true, mode: "doc-pip" };
@@ -195,11 +293,11 @@ class AlwaysOnTopTimerController {
       }
     }
 
-    // 2. Fallback: Canvas stream + HTMLVideoElement Picture-in-Picture (works in Chrome, Edge, Safari, Opera)
+    // 2. Fallback: Canvas stream + HTMLVideoElement Picture-in-Picture
     try {
       const canvas = document.createElement("canvas");
-      canvas.width = 400;
-      canvas.height = 220;
+      canvas.width = 360;
+      canvas.height = 190;
       this.canvas = canvas;
       this.drawCanvas(initialState);
 
@@ -215,7 +313,7 @@ class AlwaysOnTopTimerController {
         this.activeMode = "video-pip";
         video.addEventListener("leavepictureinpicture", () => {
           this.close();
-          onClose?.();
+          actions?.onClose?.();
         });
         return { ok: true, mode: "video-pip" };
       }
@@ -229,7 +327,7 @@ class AlwaysOnTopTimerController {
       return {
         ok: false,
         error:
-          "Không thể mở cửa sổ nổi ngoài tab trong khung iframe này — hãy mở web trên tab trình duyệt riêng (Vercel) để dùng nổi ngoài tab!",
+          "Trình duyệt đang chặn cửa sổ nổi ngoài tab — đã mở đồng hồ thu nhỏ trong trang.",
       };
     }
   }

@@ -24,7 +24,6 @@ import {
   Flame,
   LogOut,
   Maximize2,
-  Minimize2,
   Music,
   Palette,
   PictureInPicture2,
@@ -58,6 +57,8 @@ export function TuTienApp() {
   const [gateClosing, setGateClosing] = useState(false);
   const [bootProgress, setBootProgress] = useState(18);
   const [miniTimerOpen, setMiniTimerOpen] = useState(false);
+  const [pipOpen, setPipOpen] = useState(false);
+  const pipToggleHandlerRef = React.useRef<() => void>(() => {});
   const [miniRemainingSec, setMiniRemainingSec] = useState(25 * 60);
   const [showWelcomeBanner, setShowWelcomeBanner] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -306,28 +307,45 @@ export function TuTienApp() {
     }
   }, []);
 
-  // Watch for newly logged-in real users in worldLogs and pop up "<name> vừa vào tu luyện!"
+  // Poll ultra-lightweight /api/world/events every 5s so ALL online users see "<username> vừa vào tu luyện!" live
   useEffect(() => {
-    const logs = world?.worldLogs;
-    if (!logs || logs.length === 0) return;
-    const latestJoin = logs.find((l) => l.eventType === "USER_JOINED");
-    if (!latestJoin) return;
-    if (seenJoinLogIdRef.current === null) {
-      seenJoinLogIdRef.current = latestJoin.id;
-      return;
-    }
-    if (seenJoinLogIdRef.current !== latestJoin.id) {
-      seenJoinLogIdRef.current = latestJoin.id;
-      notify(latestJoin.message);
-    }
-  }, [world?.worldLogs, notify]);
+    if (!user) return;
+
+    const checkJoinEvent = async () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      try {
+        const res = await fetch("/api/world/events", { credentials: "same-origin" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const latestJoin = data?.latestJoin;
+        if (!latestJoin?.id) return;
+
+        if (seenJoinLogIdRef.current === null) {
+          seenJoinLogIdRef.current = latestJoin.id;
+          return;
+        }
+        if (seenJoinLogIdRef.current !== latestJoin.id) {
+          seenJoinLogIdRef.current = latestJoin.id;
+          notify(latestJoin.message);
+        }
+      } catch {
+        // ignore transient network glitches
+      }
+    };
+
+    void checkJoinEvent();
+    const id = setInterval(() => void checkJoinEvent(), 5000);
+    return () => clearInterval(id);
+  }, [user, notify]);
 
   useEffect(() => {
     if (!user || !gateReady) return;
     if (welcomePlayedForUserRef.current) return;
     welcomePlayedForUserRef.current = user.id;
 
-    notify(`${user.daoHieu} vừa vào tu luyện!`);
+    notify(`${user.daoHieu} (${user.username}) vừa vào tu luyện!`);
     startWelcomeAudioAndSubtitles();
   }, [user, gateReady, startWelcomeAudioAndSubtitles, notify]);
 
@@ -568,6 +586,54 @@ export function TuTienApp() {
       notify("Đã dừng phiên bế quan từ đồng hồ thu nhỏ.");
     }
 
+    pipToggleHandlerRef.current = () => {
+      if (miniIsRunning) {
+        void handleMiniQuickStop();
+      } else {
+        void handleMiniQuickStart();
+      }
+    };
+
+    async function handleToggleFloatingTimer() {
+      if (pipTimer.isOpen()) {
+        pipTimer.close();
+        setPipOpen(false);
+        setMiniTimerOpen(false);
+        return;
+      }
+      if (miniTimerOpen) {
+        setMiniTimerOpen(false);
+        return;
+      }
+      if (!user) return;
+
+      const res = await pipTimer.open(
+        {
+          mm: miniMm,
+          ss: miniSs,
+          pct: miniPct,
+          isRunning: miniIsRunning,
+          realmName: user.realm.fullName,
+          daoHieu: user.daoHieu,
+          theme: user.preferences.theme,
+        },
+        {
+          onToggle: () => pipToggleHandlerRef.current(),
+          onClose: () => setPipOpen(false),
+        }
+      );
+
+      if (res.ok) {
+        setPipOpen(true);
+        setMiniTimerOpen(false);
+      } else {
+        // Fallback to compact in-page floating card when PiP is unavailable
+        setMiniTimerOpen(true);
+      }
+    }
+
+    const isFloatingOpen = pipOpen || miniTimerOpen;
+
     return (
       <div className="app-shell">
         <header className="hero-backdrop">
@@ -642,12 +708,12 @@ export function TuTienApp() {
               <button
                 type="button"
                 className="theme-quick-btn"
-                onClick={() => setMiniTimerOpen((v) => !v)}
+                onClick={handleToggleFloatingTimer}
                 id="btn-toggle-mini-timer"
-                title="Thu nhỏ chỉ hiện đồng hồ pop-up"
+                title="Mở / đóng cửa sổ đồng hồ nổi luôn hiển thị trên mọi tab"
               >
-                <Minimize2 size={14} />
-                {miniTimerOpen ? "Đóng Mini" : "Thu nhỏ"}
+                <PictureInPicture2 size={14} />
+                {isFloatingOpen ? "Đóng Thu Nhỏ" : "Thu nhỏ"}
               </button>
               <button
                 type="button"
@@ -756,7 +822,8 @@ export function TuTienApp() {
               onRefreshAll={fetchAll}
               onNotify={notify}
               onUpdatePreferences={handleUpdatePreferences}
-              onOpenMiniTimer={() => setMiniTimerOpen(true)}
+              onOpenMiniTimer={handleToggleFloatingTimer}
+              isMiniOpen={isFloatingOpen}
               onOpenBreakthrough={() => {
                 setBreakthroughPreviewOutcome(null);
                 setBreakthroughModalOpen(true);
@@ -814,67 +881,59 @@ export function TuTienApp() {
         </main>
 
         {miniTimerOpen && (
-          <aside className="mini-timer-popup" aria-label="Đồng hồ Bế Quan thu nhỏ">
-            <div className="mini-timer-header">
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Flame size={14} color="var(--accent-primary)" />
-                {miniIsRunning ? "Đang Bế Quan" : "Đồng Hồ Thu Nhỏ"}
+          <aside
+            className="mini-timer-popup"
+            aria-label="Đồng hồ Bế Quan thu nhỏ"
+            style={{ width: 236, padding: "12px 14px", gap: 8 }}
+          >
+            <div className="mini-timer-header" style={{ flexWrap: "nowrap", gap: 6 }}>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  whiteSpace: "nowrap",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  color: "var(--accent-primary)",
+                }}
+              >
+                <Flame size={13} color="var(--accent-primary)" />
+                {miniIsRunning ? "Đang Bế Quan" : "Sẵn Sàng"}
               </span>
-              <div className="row-wrap" style={{ gap: 4 }}>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  style={{ padding: "3px 6px" }}
-                  onClick={async () => {
-                    const res = await pipTimer.open({
-                      mm: miniMm,
-                      ss: miniSs,
-                      pct: miniPct,
-                      isRunning: miniIsRunning,
-                      realmName: user.realm.fullName,
-                      daoHieu: user.daoHieu,
-                      theme: user.preferences.theme,
-                    });
-                    if (res.ok) {
-                      notify("Đã mở cửa sổ đồng hồ nổi ngoài tab (Picture-in-Picture)!");
-                    } else if (res.error) {
-                      notify(res.error);
-                    }
-                  }}
-                  id="btn-open-pip-window"
-                  title="Tách thành cửa sổ nổi luôn hiện trên mọi tab & ứng dụng khác"
-                >
-                  <PictureInPicture2 size={13} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  style={{ padding: "3px 6px" }}
+                  style={{ padding: "3px 5px" }}
                   onClick={() => {
                     setTab("altar");
                     setMiniTimerOpen(false);
                   }}
                   title="Mở rộng về Tọa Thiền"
                 >
-                  <Maximize2 size={13} />
+                  <Maximize2 size={12} />
                 </button>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  style={{ padding: "3px 6px" }}
+                  style={{ padding: "3px 5px" }}
                   onClick={() => setMiniTimerOpen(false)}
-                  title="Đóng pop-up"
+                  title="Đóng"
                 >
-                  <X size={13} />
+                  <X size={12} />
                 </button>
               </div>
             </div>
 
-            <div className="mini-timer-digits font-mono">
+            <div
+              className="mini-timer-digits font-mono"
+              style={{ fontSize: "2.15rem", lineHeight: 1 }}
+            >
               {miniMm}:{miniSs}
             </div>
 
-            <div className="progress-track" style={{ height: 6 }}>
+            <div className="progress-track" style={{ height: 5 }}>
               <div
                 className="progress-fill"
                 style={{
@@ -884,26 +943,43 @@ export function TuTienApp() {
               />
             </div>
 
-            <div className="row-wrap" style={{ justifyContent: "space-between" }}>
-              <span className="list-item-sub" style={{ fontSize: "0.75rem" }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+            >
+              <span
+                className="list-item-sub"
+                style={{
+                  fontSize: "0.72rem",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
                 {user.realm.fullName}
               </span>
               {!miniIsRunning ? (
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
+                  style={{ padding: "5px 10px", flexShrink: 0 }}
                   onClick={handleMiniQuickStart}
                 >
-                  <Play size={13} />
+                  <Play size={12} />
                   Bắt đầu
                 </button>
               ) : (
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
+                  style={{ padding: "5px 10px", flexShrink: 0 }}
                   onClick={handleMiniQuickStop}
                 >
-                  <Square size={12} />
+                  <Square size={11} />
                   Dừng
                 </button>
               )}
