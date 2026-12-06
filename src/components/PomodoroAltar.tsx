@@ -43,7 +43,7 @@ interface PomodoroAltarProps {
   onOpenBreakthrough?: () => void;
 }
 
-const FOCUS_PRESETS = [15, 25, 45, 60];
+const FOCUS_PRESETS = [15, 25, 30, 45, 60];
 
 export function PomodoroAltar({
   user,

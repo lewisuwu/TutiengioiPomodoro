@@ -2,13 +2,15 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import {
+  BREAKTHROUGH_BOOST_STEP_PCT,
+  getBreakthroughStoneCostPer5Pct,
   getBreakthroughSuccessRate,
   getNextRealm,
   getRealmByLevel,
 } from "@/lib/realms";
 import { maybeAutoBackupToDrive } from "@/lib/driveBackup";
 
-export async function POST() {
+export async function POST(request: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) {
@@ -44,21 +46,50 @@ export async function POST() {
       );
     }
 
-    // Rule 2: Success rate scales down at higher realms
-    const successRate = getBreakthroughSuccessRate(nextRealm.level);
-    const roll = Math.random() * 100;
-    const success = roll < successRate;
+    let requestedSteps = 0;
+    try {
+      const body = await request.json();
+      if (body && typeof body.boostSteps === "number" && Number.isFinite(body.boostSteps)) {
+        requestedSteps = Math.max(0, Math.floor(body.boostSteps));
+      }
+    } catch {
+      // Empty body is fine (0 boost)
+    }
+
+    const baseRate = Math.round(getBreakthroughSuccessRate(nextRealm.level));
+    const costPerStep = getBreakthroughStoneCostPer5Pct(nextRealm.level);
+    const maxUsefulSteps = Math.ceil(
+      Math.max(0, 100 - baseRate) / BREAKTHROUGH_BOOST_STEP_PCT
+    );
+    const boostSteps = Math.min(requestedSteps, maxUsefulSteps);
+    const stonesSpent = boostSteps * costPerStep;
+
+    if (stonesSpent > user.spiritStones) {
+      return NextResponse.json(
+        {
+          error: `Không đủ Linh Thạch! Cần ${stonesSpent.toLocaleString("vi-VN")} Linh Thạch (hiện có ${user.spiritStones.toLocaleString("vi-VN")}).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const boostPct = boostSteps * BREAKTHROUGH_BOOST_STEP_PCT;
+    const successRate = Math.min(100, baseRate + boostPct);
+
+    // >80% auto-succeeds; <=80% rolls RNG
+    const success = successRate > 80 ? true : Math.random() * 100 < successRate;
 
     if (success) {
       const isMajorBreakthrough = nextRealm.majorIndex > currentRealm.majorIndex;
       const bonusStones = isMajorBreakthrough ? 100 : 25;
       const bonusContribution = isMajorBreakthrough ? 150 : 30;
+      const netStonesDelta = bonusStones - stonesSpent;
 
       const updated = await prisma.user.update({
         where: { id: user.id },
         data: {
           realmLevel: nextRealm.level,
-          spiritStones: { increment: bonusStones },
+          spiritStones: { increment: netStonesDelta },
         },
       });
 
@@ -86,6 +117,7 @@ export async function POST() {
         ok: true,
         success: true,
         successRate,
+        stonesSpent,
         newRealm: nextRealm,
         isMajorBreakthrough,
         bonusStones,
@@ -106,6 +138,9 @@ export async function POST() {
         data: {
           realmLevel: droppedLevel,
           currentExp: expAfterPenalty,
+          ...(stonesSpent > 0
+            ? { spiritStones: { decrement: stonesSpent } }
+            : {}),
         },
       });
 
@@ -124,6 +159,7 @@ export async function POST() {
         ok: true,
         success: false,
         successRate,
+        stonesSpent,
         droppedRealm,
         targetRealm: nextRealm,
         realmLevel: droppedLevel,

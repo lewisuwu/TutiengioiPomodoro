@@ -2,9 +2,13 @@
 
 import React, { useState } from "react";
 import { audioEngine } from "@/lib/audio";
-import { getBreakthroughSuccessRate } from "@/lib/realms";
+import {
+  BREAKTHROUGH_BOOST_STEP_PCT,
+  getBreakthroughStoneCostPer5Pct,
+  getBreakthroughSuccessRate,
+} from "@/lib/realms";
 import type { UserProfile } from "@/lib/types";
-import { AlertTriangle, Sparkles, X, Zap } from "lucide-react";
+import { AlertTriangle, Gem, Minus, Plus, Sparkles, X, Zap } from "lucide-react";
 
 interface BreakthroughModalProps {
   user: UserProfile;
@@ -28,6 +32,7 @@ export function BreakthroughModal({
   );
   const [resultText, setResultText] = useState("");
   const [subText, setSubText] = useState("");
+  const [boostSteps, setBoostSteps] = useState(0);
 
   React.useEffect(() => {
     if (!previewOutcome) return;
@@ -62,9 +67,21 @@ export function BreakthroughModal({
   }, [previewOutcome, user.nextRealm?.fullName, user.preferences.soundEnabled]);
 
   const nextRealm = user.nextRealm;
-  const successRate = nextRealm
+  const baseRate = nextRealm
     ? Math.round(getBreakthroughSuccessRate(nextRealm.level))
     : 0;
+  const costPerStep = nextRealm
+    ? getBreakthroughStoneCostPer5Pct(nextRealm.level)
+    : 15;
+  const maxUsefulSteps = Math.ceil(
+    Math.max(0, 100 - baseRate) / BREAKTHROUGH_BOOST_STEP_PCT
+  );
+  const maxAffordableSteps = Math.floor(user.spiritStones / costPerStep);
+  const maxAllowedSteps = Math.min(maxUsefulSteps, maxAffordableSteps);
+  const safeBoostSteps = Math.min(boostSteps, maxAllowedSteps);
+  const stonesToSpend = safeBoostSteps * costPerStep;
+  const boostPct = safeBoostSteps * BREAKTHROUGH_BOOST_STEP_PCT;
+  const successRate = Math.min(100, baseRate + boostPct);
   const isMortal = user.realmLevel <= 0;
   const canAttempt = !isMortal && user.canBreakthrough && Boolean(nextRealm);
 
@@ -81,6 +98,8 @@ export function BreakthroughModal({
     try {
       const res = await fetch("/api/cultivation/breakthrough", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ boostSteps: safeBoostSteps }),
       });
       const data = await res.json();
 
@@ -320,18 +339,115 @@ export function BreakthroughModal({
             )}
 
             {nextRealm && !isMortal && (
-              <div className="row-wrap" style={{ gap: 10 }}>
-                <span className="tag">
-                  Tu Vi: {user.currentExp.toLocaleString("vi-VN")} /{" "}
-                  {nextRealm.requiredExp.toLocaleString("vi-VN")} Linh Khí
-                </span>
-                <span className="tag">
-                  Tỉ lệ thành công: <strong>{successRate}%</strong>
-                </span>
-                <span className="tag">
-                  Số lần hủy hiện tại: {user.preferences.cancelCount || 0} / 15
-                </span>
-              </div>
+              <>
+                <div className="row-wrap" style={{ gap: 10 }}>
+                  <span className="tag">
+                    Tu Vi: {user.currentExp.toLocaleString("vi-VN")} /{" "}
+                    {nextRealm.requiredExp.toLocaleString("vi-VN")} Linh Khí
+                  </span>
+                  <span className="tag">
+                    Tỉ lệ thành công:{" "}
+                    <strong style={{ color: "var(--accent-primary)" }}>
+                      {successRate}%
+                    </strong>
+                    {boostPct > 0 && (
+                      <span style={{ opacity: 0.78 }}>
+                        {" "}
+                        (gốc {baseRate}% + {boostPct}%)
+                      </span>
+                    )}
+                  </span>
+                  <span className="tag">
+                    Linh Thạch: <strong>{user.spiritStones.toLocaleString("vi-VN")}</strong>
+                  </span>
+                  <span className="tag">
+                    Số lần hủy hiện tại: {user.preferences.cancelCount || 0} / 15
+                  </span>
+                </div>
+
+                {baseRate < 100 && (
+                  <div
+                    className="alert-box stack-sm"
+                    style={{
+                      fontSize: "0.85rem",
+                      borderColor: "var(--accent-gold)",
+                    }}
+                  >
+                    <div
+                      className="row-wrap"
+                      style={{ justifyContent: "space-between", gap: 8 }}
+                    >
+                      <strong
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 6,
+                        }}
+                      >
+                        <Gem size={14} color="var(--accent-gold)" />
+                        Dùng Linh Thạch Tăng Cơ Hội Đột Phá
+                      </strong>
+                      <span className="list-item-sub" style={{ fontSize: "0.78rem" }}>
+                        {costPerStep.toLocaleString("vi-VN")} Linh Thạch / +{BREAKTHROUGH_BOOST_STEP_PCT}%
+                      </span>
+                    </div>
+
+                    <div
+                      className="row-wrap"
+                      style={{ justifyContent: "space-between", gap: 8 }}
+                    >
+                      <div className="row-wrap" style={{ gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={safeBoostSteps <= 0}
+                          onClick={() => setBoostSteps((s) => Math.max(0, s - 1))}
+                          title="Giảm 5%"
+                        >
+                          <Minus size={13} />
+                          5%
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={safeBoostSteps >= maxAllowedSteps}
+                          onClick={() =>
+                            setBoostSteps((s) => Math.min(maxAllowedSteps, s + 1))
+                          }
+                          title="Tăng 5%"
+                        >
+                          <Plus size={13} />
+                          5%
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={maxAllowedSteps <= 0 || safeBoostSteps === maxAllowedSteps}
+                          onClick={() => setBoostSteps(maxAllowedSteps)}
+                        >
+                          Tối đa
+                        </button>
+                        {safeBoostSteps > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setBoostSteps(0)}
+                          >
+                            Đặt lại
+                          </button>
+                        )}
+                      </div>
+
+                      <span className="font-mono" style={{ fontSize: "0.82rem" }}>
+                        Tiêu hao:{" "}
+                        <strong style={{ color: "var(--accent-gold)" }}>
+                          {stonesToSpend.toLocaleString("vi-VN")} LT
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
 
             <div className="alert-box stack-sm" style={{ fontSize: "0.84rem" }}>
@@ -341,7 +457,7 @@ export function BreakthroughModal({
               </strong>
               <ul style={{ paddingLeft: 18, display: "flex", flexDirection: "column", gap: 5 }}>
                 <li>
-                  <strong>Tỉ lệ độ kiếp:</strong> Cảnh giới càng cao, tỉ lệ đột phá thành công càng thấp. Nếu <strong>thất bại</strong>, sẽ bị Thiên Lôi đánh tơi tả, <strong>hạ 1 bậc cảnh giới</strong> và hao tổn 20% Linh Khí.
+                  <strong>Tỉ lệ độ kiếp:</strong> Cảnh giới càng cao, tỉ lệ đột phá thành công càng thấp. Có thể dùng <strong>Linh Thạch</strong> để gia tăng cơ hội thành công (cảnh giới càng cao tốn càng nhiều Linh Thạch). Nếu <strong>thất bại</strong>, sẽ bị Thiên Lôi đánh tơi tả, <strong>hạ 1 bậc cảnh giới</strong> và hao tổn 20% Linh Khí.
                 </li>
                 <li>
                   <strong>Án phạt hủy giữa chừng (&gt; 15 lần):</strong> Bỏ dở phiên bế quan quá 15 lần sẽ tẩu hỏa nhập ma, <strong>hạ 2 bậc cảnh giới</strong>. Nếu không đủ bậc để hạ, sẽ đọa xuống làm <strong>Phàm Nhân</strong> và phải hoàn thành đủ <strong>30 phút Pomodoro</strong> mới được trở lại Luyện Khí Tầng 1.

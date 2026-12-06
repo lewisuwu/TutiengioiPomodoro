@@ -234,6 +234,23 @@ export function getBreakthroughSuccessRate(targetLevel: number): number {
   return Math.max(15, 20 - Math.floor((targetLevel - 38) * 0.7));
 }
 
+export const BREAKTHROUGH_BOOST_STEP_PCT = 5;
+
+/**
+ * Spirit Stones required per +5% breakthrough success boost, scaling with target realm tier.
+ */
+export function getBreakthroughStoneCostPer5Pct(targetLevel: number): number {
+  if (targetLevel <= 13) return 15; // Luyện Khí
+  if (targetLevel <= 17) return 35; // Trúc Cơ
+  if (targetLevel <= 21) return 70; // Kết Đan
+  if (targetLevel <= 25) return 120; // Nguyên Anh
+  if (targetLevel <= 29) return 200; // Hóa Thần
+  if (targetLevel <= 33) return 320; // Luyện Hư
+  if (targetLevel <= 37) return 480; // Hợp Thể
+  if (targetLevel <= 41) return 700; // Đại Thừa
+  return 1000; // Độ Kiếp -> Chân Tiên
+}
+
 export function getElementInfo(code: string): ElementInfo {
   return SPIRIT_ELEMENTS.find((e) => e.code === code) || SPIRIT_ELEMENTS[0];
 }

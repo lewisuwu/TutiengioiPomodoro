@@ -39,12 +39,18 @@ export async function POST(request: Request) {
 
     await setAuthCookie(user.id);
 
+    const timestamp = Date.now();
     await prisma.worldLog.create({
       data: {
         userId: user.id,
-        sectName: user.sect?.name ?? null,
+        sectName: JSON.stringify({
+          userId: user.id,
+          daoHieu: user.daoHieu,
+          timestamp,
+        }),
         eventType: "USER_JOINED",
         message: `${user.daoHieu} vừa vào tu luyện!`,
+        createdAt: new Date(timestamp),
       },
     });
 

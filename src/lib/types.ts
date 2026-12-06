@@ -113,12 +113,10 @@ export interface RealMemberItem {
   createdAt: string;
 }
 
-export interface RecentJoinEvent {
-  id: string;
-  userId: string | null;
+export interface RecentLoginItem {
+  userId: string;
   daoHieu: string;
-  loginTime: string;
-  message: string;
+  timestamp: number;
 }
 
 export interface WorldSyncData {
@@ -128,5 +126,5 @@ export interface WorldSyncData {
   cultivatorLeaderboard: CultivatorRankItem[];
   realMembers: RealMemberItem[];
   worldLogs: WorldLogItem[];
-  recentJoins?: RecentJoinEvent[];
+  recentLogins?: RecentLoginItem[];
 }

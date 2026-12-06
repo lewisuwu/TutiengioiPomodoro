@@ -69,10 +69,13 @@ export async function POST(
       }
       newLastFocusDate = todayIso;
 
-      // Streak bonus: +5% per 3 days, capped at +35%
-      const streakMultiplier = 1 + Math.min(0.35, Math.floor(newStreak / 3) * 0.05);
-      expEarned = Math.round(session.plannedMinutes * 10 * streakMultiplier);
-      stonesEarned = Math.max(2, Math.round(session.plannedMinutes * 0.8));
+      // 1 minute = 25 Linh Khí; every full 30 minutes awards random 0..50 Linh Thạch
+      expEarned = session.plannedMinutes * 25;
+      const thirtyMinBlocks = Math.floor(session.plannedMinutes / 30);
+      stonesEarned = 0;
+      for (let i = 0; i < thirtyMinBlocks; i++) {
+        stonesEarned += Math.floor(Math.random() * 51);
+      }
       contributionEarned = Math.max(5, Math.round(session.plannedMinutes * 1.2));
     }
 

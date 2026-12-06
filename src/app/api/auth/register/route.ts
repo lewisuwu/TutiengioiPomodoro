@@ -157,6 +157,7 @@ export async function POST(request: Request) {
       include: { sect: true },
     });
 
+    const timestamp = Date.now();
     await prisma.worldLog.createMany({
       data: [
         {
@@ -169,9 +170,14 @@ export async function POST(request: Request) {
         },
         {
           userId: user.id,
-          sectName: user.sect?.name ?? null,
+          sectName: JSON.stringify({
+            userId: user.id,
+            daoHieu: user.daoHieu,
+            timestamp,
+          }),
           eventType: "USER_JOINED",
-          message: `${user.daoHieu} (${user.username}) vừa vào tu luyện!`,
+          message: `${user.daoHieu} vừa vào tu luyện!`,
+          createdAt: new Date(timestamp),
         },
       ],
     });
