@@ -21,7 +21,7 @@ interface ThienDaoPanelProps {
   onReplayWelcomeAudio: () => void;
   onPreviewBreakthrough: (outcome: "success" | "fail") => void;
   onOpenRealBreakthrough: () => void;
-  onTestBroadcastPopup?: (message: string) => void;
+  onTestBroadcastPopup?: (message: string, isThienDao?: boolean) => void;
 }
 
 const ALL_LEVEL_OPTIONS = [MORTAL_REALM, ...REALMS];
@@ -155,11 +155,14 @@ export function ThienDaoPanel({
             type="button"
             className="btn btn-ghost"
             onClick={() =>
-              (onTestBroadcastPopup || onNotify)(`Đạo hữu ${user.daoHieu} vừa vào tu luyện!`)
+              (onTestBroadcastPopup || onNotify)(
+                `Đạo hữu ${user.daoHieu} vừa quay trở lại tu luyện!`,
+                true
+              )
             }
             id="td-test-join-toast"
           >
-            Test Pop-up &quot;Vừa vào tu luyện&quot;
+            Test Pop-up Cháy Nổ Thiên Đạo
           </button>
         </div>
       </section>

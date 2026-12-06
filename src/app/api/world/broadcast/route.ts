@@ -23,7 +23,14 @@ export async function GET() {
       },
       orderBy: { createdAt: "desc" },
       take: 5,
-      select: { id: true, userId: true, eventType: true, message: true, createdAt: true },
+      select: {
+        id: true,
+        userId: true,
+        eventType: true,
+        message: true,
+        createdAt: true,
+        user: { select: { username: true } },
+      },
     });
 
     const broadcasts = logs.map((log) => ({
@@ -32,6 +39,9 @@ export async function GET() {
       eventType: log.eventType,
       message: log.message,
       createdAt: log.createdAt.toISOString(),
+      isThienDao:
+        log.eventType === "THIEN_DAO" ||
+        log.user?.username?.toLowerCase() === "lewis",
     }));
 
     return NextResponse.json({ broadcasts }, { headers });

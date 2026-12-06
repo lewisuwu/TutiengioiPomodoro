@@ -135,6 +135,7 @@ export interface BroadcastItem {
   eventType: string;
   message: string;
   createdAt: string;
+  isThienDao?: boolean;
 }
 
 export interface BroadcastResponse {

@@ -5,19 +5,52 @@ import { parsePreferences } from "@/lib/realms";
 import { ensureWorldSeeded } from "@/lib/seedData";
 import { buildUserSessionPayload } from "@/lib/userProfile";
 
-export async function GET() {
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+export async function GET(request: Request) {
+  const headers = { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" };
   try {
     await ensureWorldSeeded();
     const user = await getCurrentUser();
     if (!user) {
-      return NextResponse.json({ user: null });
+      return NextResponse.json({ user: null }, { headers });
     }
 
-    const payload = await buildUserSessionPayload(user);
-    return NextResponse.json(payload);
+    const isBoot = new URL(request.url).searchParams.get("boot") === "1";
+
+    const logReturnIfBoot = async () => {
+      if (!isBoot || user.isBot) return;
+      const recentSelfJoin = await prisma.worldLog.findFirst({
+        where: {
+          userId: user.id,
+          eventType: "USER_JOINED",
+          createdAt: { gte: new Date(Date.now() - 4_000) },
+        },
+        select: { id: true },
+      });
+      if (!recentSelfJoin) {
+        await prisma.worldLog.create({
+          data: {
+            userId: user.id,
+            sectName: user.sect?.name ?? null,
+            eventType: "USER_JOINED",
+            message: `Đạo hữu ${user.daoHieu} vừa quay trở lại tu luyện!`,
+            createdAt: new Date(),
+          },
+        });
+      }
+    };
+
+    const [payload] = await Promise.all([
+      buildUserSessionPayload(user),
+      logReturnIfBoot(),
+    ]);
+
+    return NextResponse.json(payload, { headers });
   } catch (err) {
     console.error("GET /api/auth/me error:", err);
-    return NextResponse.json({ error: "Lỗi máy chủ." }, { status: 500 });
+    return NextResponse.json({ error: "Lỗi máy chủ." }, { status: 500, headers });
   }
 }
 

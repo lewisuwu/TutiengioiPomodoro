@@ -139,7 +139,11 @@ export function TuTienApp() {
   const [world, setWorld] = useState<WorldSyncData | null>(null);
   const [tab, setTab] = useState<ActiveTab>("altar");
   const [toast, setToast] = useState<string | null>(null);
-  const [joinPopup, setJoinPopup] = useState<{ key: string; message: string } | null>(null);
+  const [joinPopup, setJoinPopup] = useState<{
+    key: string;
+    message: string;
+    isThienDao?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     activeSessionRef.current = activeSession;
@@ -270,8 +274,9 @@ export function TuTienApp() {
 
       try {
         if (isInitialBoot) setBootProgress(42);
-        const meRes = await fetch("/api/auth/me", {
+        const meRes = await fetch(isInitialBoot ? "/api/auth/me?boot=1" : "/api/auth/me", {
           credentials: "same-origin",
+          cache: "no-store",
           signal: controller.signal,
         });
         if (isInitialBoot) setBootProgress(78);
@@ -358,7 +363,7 @@ export function TuTienApp() {
 
   useEffect(() => {
     if (!joinPopup) return;
-    const t = setTimeout(() => setJoinPopup(null), 5000);
+    const t = setTimeout(() => setJoinPopup(null), joinPopup.isThienDao ? 6500 : 5000);
     return () => clearTimeout(t);
   }, [joinPopup]);
 
@@ -440,9 +445,11 @@ export function TuTienApp() {
         }
 
         if (toNotify) {
-          setJoinPopup({ key: toNotify.id, message: toNotify.message });
+          const isTD = Boolean(toNotify.isThienDao);
+          setJoinPopup({ key: toNotify.id, message: toNotify.message, isThienDao: isTD });
           try {
-            audioEngine.playJoinTing();
+            if (isTD) audioEngine.playThienDaoBoom();
+            else audioEngine.playJoinTing();
           } catch {
             // ignore audio errors
           }
@@ -1181,10 +1188,11 @@ export function TuTienApp() {
                 setBreakthroughPreviewOutcome(null);
                 setBreakthroughModalOpen(true);
               }}
-              onTestBroadcastPopup={(message) => {
-                setJoinPopup({ key: `test-${Date.now()}`, message });
+              onTestBroadcastPopup={(message, isThienDao = true) => {
+                setJoinPopup({ key: `test-${Date.now()}`, message, isThienDao });
                 try {
-                  audioEngine.playJoinTing();
+                  if (isThienDao) audioEngine.playThienDaoBoom();
+                  else audioEngine.playJoinTing();
                 } catch {
                   // ignore audio errors
                 }
@@ -1356,22 +1364,51 @@ export function TuTienApp() {
         {joinPopup && (
           <div
             key={joinPopup.key}
-            className="join-toast-popup"
+            className={`join-toast-popup ${joinPopup.isThienDao ? "thien-dao-epic" : ""}`}
             role="status"
             aria-live="polite"
           >
-            <span className="join-toast-dot" />
-            <div className="join-toast-text">
+            {joinPopup.isThienDao ? (
+              <>
+                <span className="td-shockwave" aria-hidden="true" />
+                <span className="td-shockwave td-shockwave-2" aria-hidden="true" />
+                <span className="td-flame-aura" aria-hidden="true" />
+                <span className="td-flash" aria-hidden="true" />
+                <span className="td-spark td-spark-1" aria-hidden="true" />
+                <span className="td-spark td-spark-2" aria-hidden="true" />
+                <span className="td-spark td-spark-3" aria-hidden="true" />
+                <span className="td-spark td-spark-4" aria-hidden="true" />
+                <span className="td-spark td-spark-5" aria-hidden="true" />
+                <span className="td-spark td-spark-6" aria-hidden="true" />
+                <span className="td-spark td-spark-7" aria-hidden="true" />
+                <span className="td-spark td-spark-8" aria-hidden="true" />
+                <span className="td-spark td-spark-9" aria-hidden="true" />
+                <span className="td-spark td-spark-10" aria-hidden="true" />
+                <span className="td-spark td-spark-11" aria-hidden="true" />
+                <span className="td-spark td-spark-12" aria-hidden="true" />
+                <div className="td-emblem" aria-hidden="true">
+                  <Crown size={18} />
+                </div>
+              </>
+            ) : (
+              <span className="join-toast-dot" />
+            )}
+            <div className={`join-toast-text ${joinPopup.isThienDao ? "td-epic-text" : ""}`}>
               {joinPopup.message}
             </div>
             <button
               type="button"
-              className="join-toast-close"
+              className={`join-toast-close ${joinPopup.isThienDao ? "td-epic-close" : ""}`}
               onClick={() => setJoinPopup(null)}
               aria-label="Đóng thông báo"
             >
               <X size={13} />
             </button>
+            {joinPopup.isThienDao && (
+              <div className="td-fuse-track" aria-hidden="true">
+                <div className="td-fuse-bar" />
+              </div>
+            )}
           </div>
         )}
       </div>

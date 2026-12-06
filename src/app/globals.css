@@ -1954,6 +1954,260 @@ button {
   }
 }
 
+/* ---------- Epic Thiên Đạo Lewis Fiery Explosion Pop-up ---------- */
+
+.join-toast-popup.thien-dao-epic {
+  min-width: 310px;
+  max-width: 440px;
+  padding: 15px 18px 17px;
+  border-radius: 14px;
+  border: 2px solid #ffb347;
+  background: linear-gradient(135deg, #1b0503 0%, #3d0c05 48%, #1e0704 100%);
+  color: #fff4d6;
+  overflow: visible;
+  z-index: 98;
+  box-shadow: 0 0 26px rgba(255, 102, 0, 0.72),
+    0 0 58px rgba(255, 42, 0, 0.45),
+    inset 0 0 18px rgba(255, 190, 70, 0.28);
+  animation: tdEpicEntrance 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards,
+    tdFirePulse 1.05s ease-in-out 0.55s infinite alternate;
+}
+
+.thien-dao-epic .td-emblem,
+.thien-dao-epic .td-epic-text,
+.thien-dao-epic .td-epic-close {
+  position: relative;
+  z-index: 2;
+}
+
+.thien-dao-epic .td-epic-text {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #fff6dc;
+  flex: 1;
+  text-shadow: 0 0 10px rgba(255, 174, 52, 0.75), 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.thien-dao-epic .td-epic-close {
+  color: rgba(255, 222, 168, 0.78);
+}
+
+.thien-dao-epic .td-epic-close:hover {
+  color: #fff6dc;
+}
+
+.td-emblem {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  color: #fff9e6;
+  background: radial-gradient(circle at 35% 30%, #ffe27a 0%, #ff6a00 58%, #9c1100 100%);
+  border: 1.5px solid #ffd57e;
+  box-shadow: 0 0 16px rgba(255, 168, 44, 0.92), 0 0 30px rgba(255, 58, 0, 0.65);
+  animation: tdEmblemSpin 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.td-flame-aura {
+  position: absolute;
+  inset: -6px;
+  border-radius: 18px;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 60%,
+    rgba(255, 128, 0, 0.55) 0%,
+    rgba(255, 38, 0, 0.32) 55%,
+    transparent 78%
+  );
+  animation: tdAuraFlicker 0.85s ease-in-out infinite alternate;
+}
+
+.td-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  z-index: 3;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 30% 50%,
+    rgba(255, 255, 240, 0.98) 0%,
+    rgba(255, 196, 82, 0.78) 45%,
+    rgba(255, 72, 0, 0) 80%
+  );
+  animation: tdBlastFlash 0.5s ease-out forwards;
+}
+
+.td-shockwave {
+  position: absolute;
+  inset: -4px;
+  border-radius: 16px;
+  border: 3px solid rgba(255, 200, 90, 0.92);
+  box-shadow: 0 0 20px rgba(255, 118, 24, 0.85);
+  z-index: 0;
+  pointer-events: none;
+  animation: tdShockwaveExpand 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.td-shockwave.td-shockwave-2 {
+  border-color: rgba(255, 88, 24, 0.85);
+  animation-duration: 0.95s;
+  animation-delay: 0.08s;
+}
+
+.td-spark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 4;
+  background: radial-gradient(circle, #fff8d4 0%, #ff981a 55%, #ff2600 100%);
+  box-shadow: 0 0 10px #ff9d2e, 0 0 18px #ff4000;
+  opacity: 0;
+  animation: tdSparkBurst 0.95s cubic-bezier(0.15, 0.88, 0.25, 1) var(--delay, 0s) forwards;
+}
+
+.td-spark-1  { --dx: -175px; --dy: -75px; --delay: 0s; }
+.td-spark-2  { --dx: -135px; --dy: -88px; --delay: 0.04s; }
+.td-spark-3  { --dx: -65px;  --dy: -90px; --delay: 0.02s; }
+.td-spark-4  { --dx: 15px;   --dy: -86px; --delay: 0.05s; }
+.td-spark-5  { --dx: 95px;   --dy: -82px; --delay: 0.01s; }
+.td-spark-6  { --dx: 165px;  --dy: -68px; --delay: 0.06s; }
+.td-spark-7  { --dx: 190px;  --dy: -8px;  --delay: 0.03s; }
+.td-spark-8  { --dx: 155px;  --dy: 62px;  --delay: 0.07s; }
+.td-spark-9  { --dx: 65px;   --dy: 74px;  --delay: 0.02s; }
+.td-spark-10 { --dx: -45px;  --dy: 75px;  --delay: 0.05s; }
+.td-spark-11 { --dx: -145px; --dy: 65px;  --delay: 0.03s; }
+.td-spark-12 { --dx: -188px; --dy: 10px;  --delay: 0.06s; }
+
+.td-fuse-track {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 5px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 210, 130, 0.2);
+  overflow: hidden;
+  z-index: 2;
+}
+
+.td-fuse-bar {
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #ffe380 0%, #ff841a 60%, #ff2e00 100%);
+  box-shadow: 0 0 8px rgba(255, 160, 40, 0.9);
+  animation: tdFuseShrink 6.5s linear forwards;
+}
+
+@keyframes tdEpicEntrance {
+  0% {
+    opacity: 0;
+    transform: translate3d(40px, 28px, 0) scale(0.55);
+  }
+  42% {
+    opacity: 1;
+    transform: translate3d(-8px, -6px, 0) scale(1.07);
+  }
+  62% {
+    transform: translate3d(5px, 3px, 0) scale(0.98);
+  }
+  80% {
+    transform: translate3d(-3px, -2px, 0) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes tdFirePulse {
+  from {
+    box-shadow: 0 0 24px rgba(255, 102, 0, 0.68),
+      0 0 50px rgba(255, 42, 0, 0.42),
+      inset 0 0 16px rgba(255, 190, 70, 0.25);
+  }
+  to {
+    box-shadow: 0 0 34px rgba(255, 148, 28, 0.95),
+      0 0 72px rgba(255, 48, 0, 0.68),
+      inset 0 0 24px rgba(255, 224, 118, 0.42);
+  }
+}
+
+@keyframes tdAuraFlicker {
+  from {
+    opacity: 0.72;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes tdEmblemSpin {
+  0% {
+    transform: scale(0.3) rotate(-140deg);
+  }
+  70% {
+    transform: scale(1.15) rotate(12deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes tdBlastFlash {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes tdShockwaveExpand {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.25);
+  }
+}
+
+@keyframes tdSparkBurst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.25);
+  }
+  65% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dx), var(--dy), 0) scale(0.25);
+  }
+}
+
+@keyframes tdFuseShrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 /* ===== Perf-lite mode: bật khi mở đồng hồ thu nhỏ để giảm tối đa tải CPU/GPU ===== */
 html.perf-lite,
 html.perf-lite body {
