@@ -116,8 +116,9 @@ export interface RealMemberItem {
 export interface RecentJoinEvent {
   id: string;
   userId: string | null;
+  daoHieu: string;
+  loginTime: string;
   message: string;
-  createdAt: string;
 }
 
 export interface WorldSyncData {

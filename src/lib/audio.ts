@@ -105,6 +105,37 @@ class XianxiaAudioEngine {
     }
   }
 
+  /** Synthesize a light, crystalline "ting" chime when another cultivator joins */
+  playJoinTing() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 1318.51, start: 0, dur: 0.65, gain: 0.14 }, // E6
+      { freq: 1975.53, start: 0.055, dur: 0.55, gain: 0.085 }, // B6 gentle overtone
+    ];
+
+    notes.forEach(({ freq, start, dur, gain }) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + start);
+
+      g.gain.setValueAtTime(0.0001, now + start);
+      g.gain.exponentialRampToValueAtTime(
+        Math.max(0.001, gain * Math.max(0.45, this.volume)),
+        now + start + 0.014
+      );
+      g.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + start);
+      osc.stop(now + start + dur + 0.03);
+    });
+  }
+
   /** Synthesize a resonant monastery singing-bowl / temple bell chime */
   playBell(type: "complete" | "breakthrough" | "start" = "complete") {
     const ctx = this.ensureContext();

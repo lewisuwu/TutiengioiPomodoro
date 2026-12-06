@@ -14,7 +14,7 @@ import { CultivationCodex } from "./CultivationCodex";
 import { DongPhuSettings } from "./DongPhuSettings";
 import { BreakthroughModal } from "./BreakthroughModal";
 import { ThienDaoPanel } from "./ThienDaoPanel";
-import { DAOHUU_SUBTITLES, DEFAULT_TRACKS } from "@/lib/audio";
+import { audioEngine, DAOHUU_SUBTITLES, DEFAULT_TRACKS } from "@/lib/audio";
 import { pipTimer } from "@/lib/pipTimer";
 import {
   BookOpen,
@@ -68,6 +68,7 @@ export function TuTienApp() {
   const [world, setWorld] = useState<WorldSyncData | null>(null);
   const [tab, setTab] = useState<ActiveTab>("altar");
   const [toast, setToast] = useState<string | null>(null);
+  const [joinPopup, setJoinPopup] = useState<{ key: string; daoHieu: string } | null>(null);
 
   // Live ticker for both the in-page Mini Timer & Always-On-Top Picture-in-Picture window
   useEffect(() => {
@@ -265,7 +266,13 @@ export function TuTienApp() {
   const [welcomeLineIdx, setWelcomeLineIdx] = useState(0);
   const welcomeAudioRef = React.useRef<HTMLAudioElement | null>(null);
   const welcomePlayedForUserRef = React.useRef<string | null>(null);
-  const seenJoinIdsRef = React.useRef<Set<string>>(new Set());
+  const seenJoinKeysRef = React.useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!joinPopup) return;
+    const t = setTimeout(() => setJoinPopup(null), 5000);
+    return () => clearTimeout(t);
+  }, [joinPopup]);
 
   const startWelcomeAudioAndSubtitles = useCallback(() => {
     try {
@@ -310,19 +317,28 @@ export function TuTienApp() {
     }
   }, []);
 
-  // Show each recent login event (from world/sync within last 30s) exactly ONCE on every online machine
+  // Show bottom-right pop-up + "ting" chime when ANOTHER user logs in (within last 20s), once per loginTime
   useEffect(() => {
+    if (!user) return;
     const joins = world?.recentJoins;
     if (!joins || joins.length === 0) return;
 
-    const unseen = joins.filter((ev) => !seenJoinIdsRef.current.has(ev.id));
-    if (unseen.length === 0) return;
+    const unseenOthers = joins.filter((ev) => {
+      const key = `${ev.userId || ev.id}:${ev.loginTime}`;
+      if (seenJoinKeysRef.current.has(key)) return false;
+      seenJoinKeysRef.current.add(key);
+      return !ev.userId || ev.userId !== user.id;
+    });
 
-    for (const ev of unseen) {
-      seenJoinIdsRef.current.add(ev.id);
-    }
-    notify(unseen[0].message);
-  }, [world?.recentJoins, notify]);
+    if (unseenOthers.length === 0) return;
+
+    const latest = unseenOthers[0];
+    setJoinPopup({
+      key: `${latest.userId || latest.id}:${latest.loginTime}`,
+      daoHieu: latest.daoHieu,
+    });
+    audioEngine.playJoinTing();
+  }, [world?.recentJoins, user]);
 
   useEffect(() => {
     if (!user || !gateReady) return;
@@ -332,7 +348,7 @@ export function TuTienApp() {
     startWelcomeAudioAndSubtitles();
   }, [user, gateReady, startWelcomeAudioAndSubtitles]);
 
-  // Periodically sync world (bots + recent login broadcasts) every 7 seconds while online
+  // Periodically sync world (bots + recent login broadcasts) every 5 seconds while online
   useEffect(() => {
     if (!user) return;
     const timer = setInterval(() => {
@@ -340,7 +356,7 @@ export function TuTienApp() {
         return;
       }
       fetchWorld().catch(() => {});
-    }, 7000);
+    }, 5000);
     return () => clearInterval(timer);
   }, [user, fetchWorld]);
 
@@ -1035,6 +1051,28 @@ export function TuTienApp() {
           <div className="toast-bar" role="status" aria-live="polite">
             <Sparkles size={16} />
             <span>{toast}</span>
+          </div>
+        )}
+
+        {joinPopup && (
+          <div
+            key={joinPopup.key}
+            className="join-toast-popup"
+            role="status"
+            aria-live="polite"
+          >
+            <span className="join-toast-dot" />
+            <div className="join-toast-text">
+              <strong>{joinPopup.daoHieu}</strong> vừa vào tu luyện!
+            </div>
+            <button
+              type="button"
+              className="join-toast-close"
+              onClick={() => setJoinPopup(null)}
+              aria-label="Đóng thông báo"
+            >
+              <X size={13} />
+            </button>
           </div>
         )}
       </div>

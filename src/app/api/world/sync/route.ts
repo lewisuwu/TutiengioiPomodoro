@@ -9,7 +9,7 @@ export async function GET() {
   try {
     await simulateWorldBots();
 
-    const thirtySecAgo = new Date(Date.now() - 30_000);
+    const twentySecAgo = new Date(Date.now() - 20_000);
 
     const [
       activeBots,
@@ -57,10 +57,10 @@ export async function GET() {
       prisma.worldLog.findMany({
         where: {
           eventType: "USER_JOINED",
-          createdAt: { gte: thirtySecAgo },
+          createdAt: { gte: twentySecAgo },
         },
         orderBy: { createdAt: "desc" },
-        take: 5,
+        take: 10,
         select: {
           id: true,
           userId: true,
@@ -69,6 +69,8 @@ export async function GET() {
         },
       }),
     ]);
+
+    const realUserDaoHieuMap = new Map(realUsers.map((u) => [u.id, u.daoHieu]));
 
     const nowMs = Date.now();
     const realMeditating = activeRealSessions
@@ -145,12 +147,18 @@ export async function GET() {
         };
       }),
       worldLogs: logs,
-      recentJoins: recentJoins.map((j) => ({
-        id: j.id,
-        userId: j.userId,
-        message: j.message,
-        createdAt: j.createdAt.toISOString(),
-      })),
+      recentJoins: recentJoins.map((j) => {
+        const daoHieu =
+          (j.userId ? realUserDaoHieuMap.get(j.userId) : undefined) ||
+          j.message.replace(/\s*vừa vào tu luyện!?$/i, "").trim();
+        return {
+          id: j.id,
+          userId: j.userId,
+          daoHieu,
+          loginTime: j.createdAt.toISOString(),
+          message: `${daoHieu} vừa vào tu luyện!`,
+        };
+      }),
     });
   } catch (err) {
     console.error("GET /api/world/sync error:", err);
