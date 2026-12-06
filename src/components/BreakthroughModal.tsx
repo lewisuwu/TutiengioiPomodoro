@@ -131,38 +131,135 @@ export function BreakthroughModal({
       aria-modal="true"
       aria-label="Đột phá cảnh giới"
     >
-      {/* Lightning Bolts SVG Layer (Phase: lightning & fail) */}
+      {/* Realistic Multi-Branched Lightning Bolts SVG Layer (Phase: lightning & fail) */}
       {(phase === "lightning" || phase === "fail") && (
         <div className="lightning-layer" aria-hidden="true">
-          <svg className="bolt bolt-1" viewBox="0 0 120 320" fill="none">
-            <path
-              d="M72 0 L34 110 L66 118 L18 235 L58 242 L22 320"
-              stroke={phase === "fail" ? "#ff6b57" : "#ffe9a6"}
-              strokeWidth="4.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <svg className="bolt bolt-2" viewBox="0 0 120 320" fill="none">
-            <path
-              d="M44 0 L82 95 L50 108 L96 225 L56 238 L86 320"
-              stroke={phase === "fail" ? "#ff4633" : "#fff7d6"}
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          {phase === "fail" && (
-            <svg className="bolt bolt-3" viewBox="0 0 120 320" fill="none">
+          <div className={`lightning-flash-veil ${phase === "fail" ? "crimson" : ""}`} />
+
+          {/* Main Left Forked Bolt */}
+          <svg className="bolt bolt-1" viewBox="0 0 220 500" fill="none" preserveAspectRatio="none">
+            <g className="bolt-aura">
               <path
-                d="M60 0 L28 125 L70 135 L15 265 L64 270 L32 320"
-                stroke="#ff9680"
-                strokeWidth="5"
+                d="M120 0 L92 92 L126 106 L74 220 L114 234 L56 365 L94 378 L42 500"
+                stroke={phase === "fail" ? "#ff3b28" : "#ffd66b"}
+                strokeWidth="12"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-            </svg>
-          )}
+              <path
+                d="M92 92 L48 165 L66 174 L30 245"
+                stroke={phase === "fail" ? "#ff5a47" : "#ffe28a"}
+                strokeWidth="6"
+                strokeLinecap="round"
+              />
+              <path
+                d="M114 234 L168 310 L148 320 L186 390"
+                stroke={phase === "fail" ? "#ff5a47" : "#ffe28a"}
+                strokeWidth="5"
+                strokeLinecap="round"
+              />
+            </g>
+            <path
+              d="M120 0 L92 92 L126 106 L74 220 L114 234 L56 365 L94 378 L42 500"
+              stroke="#ffffff"
+              strokeWidth="3.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M92 92 L48 165 L66 174 L30 245"
+              stroke="#fffdf2"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M114 234 L168 310 L148 320 L186 390"
+              stroke="#fffdf2"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+          </svg>
+
+          {/* Main Right Forked Bolt */}
+          <svg className="bolt bolt-2" viewBox="0 0 220 500" fill="none" preserveAspectRatio="none">
+            <g className="bolt-aura">
+              <path
+                d="M95 0 L132 105 L96 118 L148 242 L106 258 L162 392 L124 406 L176 500"
+                stroke={phase === "fail" ? "#ff2d1a" : "#7ad4ff"}
+                strokeWidth="11"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M132 105 L184 182 L166 192 L196 254"
+                stroke={phase === "fail" ? "#ff6852" : "#b8e7ff"}
+                strokeWidth="5"
+                strokeLinecap="round"
+              />
+            </g>
+            <path
+              d="M95 0 L132 105 L96 118 L148 242 L106 258 L162 392 L124 406 L176 500"
+              stroke="#ffffff"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M132 105 L184 182 L166 192 L196 254"
+              stroke="#ffffff"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+          </svg>
+
+          {/* Center Direct-Strike Bolt */}
+          <svg
+            className={`bolt bolt-3 ${phase === "fail" ? "bolt-shatter" : ""}`}
+            viewBox="0 0 220 500"
+            fill="none"
+            preserveAspectRatio="none"
+          >
+            <g className="bolt-aura">
+              <path
+                d="M110 0 L84 115 L134 128 L72 252 L130 268 L62 398 L116 414 L92 500"
+                stroke={phase === "fail" ? "#ff1f1f" : "#ffdf78"}
+                strokeWidth={phase === "fail" ? "16" : "10"}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M72 252 L22 325 L48 334 L12 410"
+                stroke={phase === "fail" ? "#ff5e4d" : "#fff0b3"}
+                strokeWidth="5.5"
+                strokeLinecap="round"
+              />
+              <path
+                d="M130 268 L188 338 L160 348 L204 422"
+                stroke={phase === "fail" ? "#ff5e4d" : "#fff0b3"}
+                strokeWidth="5.5"
+                strokeLinecap="round"
+              />
+            </g>
+            <path
+              d="M110 0 L84 115 L134 128 L72 252 L130 268 L62 398 L116 414 L92 500"
+              stroke="#ffffff"
+              strokeWidth={phase === "fail" ? "4.5" : "3"}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M72 252 L22 325 L48 334 L12 410"
+              stroke="#ffffff"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M130 268 L188 338 L160 348 L204 422"
+              stroke="#ffffff"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </svg>
         </div>
       )}
 

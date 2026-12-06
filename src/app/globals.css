@@ -1629,28 +1629,61 @@ button {
   overflow: hidden;
 }
 
+.lightning-flash-veil {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at 50% 25%,
+    rgba(255, 248, 224, 0.32) 0%,
+    rgba(130, 180, 255, 0.12) 45%,
+    transparent 75%
+  );
+  animation: veilCrack 0.95s steps(1, end) infinite;
+}
+
+.lightning-flash-veil.crimson {
+  background: radial-gradient(
+    ellipse at 50% 35%,
+    rgba(255, 92, 68, 0.42) 0%,
+    rgba(190, 28, 24, 0.2) 50%,
+    transparent 78%
+  );
+  animation: veilCrack 0.72s steps(1, end) infinite;
+}
+
 .bolt {
   position: absolute;
   top: 0;
   height: 100%;
-  width: 180px;
-  filter: drop-shadow(0 0 18px rgba(255, 224, 130, 0.9));
-  animation: boltStrike 0.55s ease-in-out infinite;
+  width: 240px;
+  opacity: 0;
+  animation: boltCrack 1.15s linear infinite;
+}
+
+.bolt-aura {
+  filter: blur(5px);
+  opacity: 0.9;
 }
 
 .bolt-1 {
-  left: 14%;
+  left: 8%;
   animation-delay: 0s;
 }
 
 .bolt-2 {
-  right: 16%;
-  animation-delay: 0.22s;
+  right: 8%;
+  animation-delay: 0.42s;
 }
 
 .bolt-3 {
-  left: 44%;
-  animation-delay: 0.12s;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 280px;
+  animation-delay: 0.18s;
+}
+
+.bolt-shatter {
+  animation-duration: 0.78s;
 }
 
 .petals-layer {
@@ -1698,17 +1731,42 @@ button {
   }
 }
 
-@keyframes boltStrike {
-  0%, 100% {
-    opacity: 0.15;
-    transform: scaleY(0.96);
+@keyframes boltCrack {
+  0%, 6% {
+    opacity: 0;
   }
-  30% {
+  8% {
     opacity: 1;
-    transform: scaleY(1.03);
   }
-  60% {
-    opacity: 0.35;
+  12% {
+    opacity: 0.15;
+  }
+  15% {
+    opacity: 1;
+  }
+  24% {
+    opacity: 0.75;
+  }
+  34%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes veilCrack {
+  0%, 7% {
+    opacity: 0;
+  }
+  8%, 11% {
+    opacity: 1;
+  }
+  12%, 14% {
+    opacity: 0.15;
+  }
+  15%, 19% {
+    opacity: 0.9;
+  }
+  20%, 100% {
+    opacity: 0;
   }
 }
 

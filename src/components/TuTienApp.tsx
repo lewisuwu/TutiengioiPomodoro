@@ -15,6 +15,7 @@ import { DongPhuSettings } from "./DongPhuSettings";
 import { BreakthroughModal } from "./BreakthroughModal";
 import { ThienDaoPanel } from "./ThienDaoPanel";
 import { DAOHUU_SUBTITLES, DEFAULT_TRACKS } from "@/lib/audio";
+import { pipTimer } from "@/lib/pipTimer";
 import {
   BookOpen,
   ChevronRight,
@@ -26,6 +27,7 @@ import {
   Minimize2,
   Music,
   Palette,
+  PictureInPicture2,
   Play,
   Sliders,
   Sparkles,
@@ -66,22 +68,46 @@ export function TuTienApp() {
   const [tab, setTab] = useState<ActiveTab>("altar");
   const [toast, setToast] = useState<string | null>(null);
 
-  // Live ticker for the floating Mini Timer Pop-up
+  // Live ticker for both the in-page Mini Timer & Always-On-Top Picture-in-Picture window
   useEffect(() => {
+    const syncPip = (remSec: number) => {
+      if (!user || !pipTimer.isOpen()) return;
+      const running = Boolean(activeSession && activeSession.status === "IN_PROGRESS");
+      const total =
+        (running
+          ? activeSession!.plannedMinutes
+          : user.preferences.defaultFocusMinutes || 25) * 60;
+      const pct =
+        total > 0 ? Math.min(100, Math.round(((total - remSec) / total) * 100)) : 0;
+      pipTimer.update({
+        mm: String(Math.floor(remSec / 60)).padStart(2, "0"),
+        ss: String(remSec % 60).padStart(2, "0"),
+        pct,
+        isRunning: running,
+        realmName: user.realm.fullName,
+        daoHieu: user.daoHieu,
+        theme: user.preferences.theme,
+      });
+    };
+
     if (!activeSession || activeSession.status !== "IN_PROGRESS") {
-      setMiniRemainingSec((user?.preferences.defaultFocusMinutes || 25) * 60);
+      const defSec = (user?.preferences.defaultFocusMinutes || 25) * 60;
+      setMiniRemainingSec(defSec);
+      syncPip(defSec);
       return;
     }
     const updateMini = () => {
       const startMs = new Date(activeSession.startedAt).getTime();
       const totalSec = activeSession.plannedMinutes * 60;
       const elapsed = Math.floor((Date.now() - startMs) / 1000);
-      setMiniRemainingSec(Math.max(0, totalSec - elapsed));
+      const rem = Math.max(0, totalSec - elapsed);
+      setMiniRemainingSec(rem);
+      syncPip(rem);
     };
     updateMini();
     const id = setInterval(updateMini, 1000);
     return () => clearInterval(id);
-  }, [activeSession, user?.preferences.defaultFocusMinutes]);
+  }, [activeSession, user]);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -795,6 +821,31 @@ export function TuTienApp() {
                 {miniIsRunning ? "Đang Bế Quan" : "Đồng Hồ Thu Nhỏ"}
               </span>
               <div className="row-wrap" style={{ gap: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: "3px 6px" }}
+                  onClick={async () => {
+                    const res = await pipTimer.open({
+                      mm: miniMm,
+                      ss: miniSs,
+                      pct: miniPct,
+                      isRunning: miniIsRunning,
+                      realmName: user.realm.fullName,
+                      daoHieu: user.daoHieu,
+                      theme: user.preferences.theme,
+                    });
+                    if (res.ok) {
+                      notify("Đã mở cửa sổ đồng hồ nổi ngoài tab (Picture-in-Picture)!");
+                    } else if (res.error) {
+                      notify(res.error);
+                    }
+                  }}
+                  id="btn-open-pip-window"
+                  title="Tách thành cửa sổ nổi luôn hiện trên mọi tab & ứng dụng khác"
+                >
+                  <PictureInPicture2 size={13} />
+                </button>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
