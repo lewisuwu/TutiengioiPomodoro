@@ -19,6 +19,11 @@ import { ThienDaoPanel } from "./ThienDaoPanel";
 import { audioEngine, DAOHUU_SUBTITLES, DEFAULT_TRACKS, extractYouTubeId } from "@/lib/audio";
 import { pipTimer } from "@/lib/pipTimer";
 import {
+  THIEN_DAO_DRAGON_IMG,
+  THIEN_DAO_PHOENIX_IMG,
+  THIEN_DAO_HALO_IMG,
+} from "@/lib/thienDaoArt";
+import {
   BookOpen,
   ChevronRight,
   Compass,
@@ -1052,7 +1057,7 @@ export function TuTienApp() {
                   <div className="td-title-stage">
                     <img
                       className="td-title-halo-img"
-                      src="/images/thien-dao-halo.png"
+                      src={THIEN_DAO_HALO_IMG}
                       alt=""
                       aria-hidden="true"
                       draggable={false}
@@ -1063,14 +1068,14 @@ export function TuTienApp() {
                     <span className="td-title-cloud td-title-cloud-2" aria-hidden="true" />
                     <img
                       className="td-title-creature td-title-dragon-img"
-                      src="/images/thien-dao-dragon.png"
+                      src={THIEN_DAO_DRAGON_IMG}
                       alt=""
                       aria-hidden="true"
                       draggable={false}
                     />
                     <img
                       className="td-title-creature td-title-phoenix-img"
-                      src="/images/thien-dao-phoenix.png"
+                      src={THIEN_DAO_PHOENIX_IMG}
                       alt=""
                       aria-hidden="true"
                       draggable={false}
@@ -1393,23 +1398,24 @@ export function TuTienApp() {
           </div>
         )}
 
-        {joinPopup && (
-          <div
-            key={joinPopup.key}
-            className={`join-toast-popup ${joinPopup.isThienDao ? "thien-dao-epic" : ""}`}
-            role="status"
-            aria-live="polite"
-          >
-            {joinPopup.isThienDao ? (
-              <>
+        {joinPopup &&
+          (joinPopup.isThienDao ? (
+            <div
+              key={joinPopup.key}
+              className="td-epic-stage"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="join-toast-popup thien-dao-epic">
                 <img
                   className="td-popup-halo-img"
-                  src="/images/thien-dao-halo.png"
+                  src={THIEN_DAO_HALO_IMG}
                   alt=""
                   aria-hidden="true"
                   draggable={false}
                 />
                 <span className="td-popup-orbit-ring" aria-hidden="true" />
+                <span className="td-popup-orbit-ring-2" aria-hidden="true" />
                 <span className="td-dao-halo" aria-hidden="true" />
                 <span className="td-blast-core" aria-hidden="true" />
                 <span className="td-shockwave" aria-hidden="true" />
@@ -1451,21 +1457,21 @@ export function TuTienApp() {
 
                 <img
                   className="td-popup-creature td-dragon-1"
-                  src="/images/thien-dao-dragon.png"
+                  src={THIEN_DAO_DRAGON_IMG}
                   alt=""
                   aria-hidden="true"
                   draggable={false}
                 />
                 <img
                   className="td-popup-creature td-phoenix-1"
-                  src="/images/thien-dao-phoenix.png"
+                  src={THIEN_DAO_PHOENIX_IMG}
                   alt=""
                   aria-hidden="true"
                   draggable={false}
                 />
                 <img
                   className="td-popup-creature td-dragon-2"
-                  src="/images/thien-dao-dragon.png"
+                  src={THIEN_DAO_DRAGON_IMG}
                   alt=""
                   aria-hidden="true"
                   draggable={false}
@@ -1520,33 +1526,42 @@ export function TuTienApp() {
                 <div className="td-emblem" aria-hidden="true">
                   <Crown size={22} />
                 </div>
-              </>
-            ) : (
-              <span className="join-toast-dot" />
-            )}
-            {joinPopup.isThienDao ? (
-              <div className="join-toast-text td-epic-text">
-                <span className="td-epic-kicker">✦ THIÊN ĐẠO GIÁNG THẾ ✦</span>
-                <span className="td-epic-headline">{joinPopup.message}</span>
+                <div className="join-toast-text td-epic-text">
+                  <span className="td-epic-kicker">✦ THIÊN ĐẠO GIÁNG THẾ ✦</span>
+                  <span className="td-epic-headline">{joinPopup.message}</span>
+                </div>
+                <button
+                  type="button"
+                  className="join-toast-close td-epic-close"
+                  onClick={() => setJoinPopup(null)}
+                  aria-label="Đóng thông báo"
+                >
+                  <X size={13} />
+                </button>
+                <div className="td-fuse-track" aria-hidden="true">
+                  <div className="td-fuse-bar" />
+                </div>
               </div>
-            ) : (
-              <div className="join-toast-text">{joinPopup.message}</div>
-            )}
-            <button
-              type="button"
-              className={`join-toast-close ${joinPopup.isThienDao ? "td-epic-close" : ""}`}
-              onClick={() => setJoinPopup(null)}
-              aria-label="Đóng thông báo"
+            </div>
+          ) : (
+            <div
+              key={joinPopup.key}
+              className="join-toast-popup"
+              role="status"
+              aria-live="polite"
             >
-              <X size={13} />
-            </button>
-            {joinPopup.isThienDao && (
-              <div className="td-fuse-track" aria-hidden="true">
-                <div className="td-fuse-bar" />
-              </div>
-            )}
-          </div>
-        )}
+              <span className="join-toast-dot" />
+              <div className="join-toast-text">{joinPopup.message}</div>
+              <button
+                type="button"
+                className="join-toast-close"
+                onClick={() => setJoinPopup(null)}
+                aria-label="Đóng thông báo"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          ))}
       </div>
     );
   })();

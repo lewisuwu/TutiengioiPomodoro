@@ -304,7 +304,7 @@ button {
   z-index: 2;
   max-width: 1180px;
   margin: 0 auto;
-  padding: 8px 24px 20px;
+  padding: 8px 24px 34px;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -327,6 +327,8 @@ button {
 /* ---------- Thiên Đạo Lewis Title Stage: Realistic Long Phượng Trình Tường ---------- */
 
 .td-title-stage {
+  --torx: 165px;
+  --tory: 38px;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -488,28 +490,31 @@ button {
 
 .td-title-creature {
   position: absolute;
+  left: 50%;
+  top: 50%;
   height: auto;
   max-width: none;
+  transform-origin: center center;
   pointer-events: none;
   z-index: 4;
   will-change: transform, opacity;
 }
 
 .td-title-dragon-img {
-  width: 215px;
-  top: -46px;
-  left: -44px;
-  filter: drop-shadow(0 4px 14px rgba(196, 144, 42, 0.52));
-  animation: tdTitleDragonOrbit 10s ease-in-out infinite;
+  width: 185px;
+  margin-left: -92px;
+  margin-top: -48px;
+  filter: drop-shadow(0 4px 14px rgba(196, 144, 42, 0.56));
+  animation: tdTitleOrbitDragon 7.2s linear infinite;
 }
 
 .td-title-phoenix-img {
-  width: 200px;
-  bottom: -22px;
-  right: -48px;
-  filter: drop-shadow(0 4px 14px rgba(130, 186, 172, 0.5))
-    drop-shadow(0 0 10px rgba(224, 184, 96, 0.35));
-  animation: tdTitlePhoenixOrbit 10.6s ease-in-out infinite;
+  width: 175px;
+  margin-left: -87px;
+  margin-top: -46px;
+  filter: drop-shadow(0 4px 14px rgba(130, 186, 172, 0.52))
+    drop-shadow(0 0 10px rgba(224, 184, 96, 0.38));
+  animation: tdTitleOrbitPhoenix 7.2s linear infinite;
 }
 
 [data-theme="night"] .td-title-dragon-img,
@@ -600,51 +605,81 @@ button {
   }
 }
 
-@keyframes tdTitleDragonOrbit {
+@keyframes tdTitleOrbitDragon {
   0% {
-    opacity: 0;
-    transform: translate3d(-40px, 24px, 0) rotate(-14deg) scale(0.84);
-  }
-  12% {
     opacity: 0.96;
-    transform: translate3d(-8px, 6px, 0) rotate(-8deg) scale(1);
+    transform: translate3d(0, calc(-1 * var(--tory)), 0) scaleX(1) rotate(0deg) scale(1.03);
+  }
+  12.5% {
+    opacity: 0.98;
+    transform: translate3d(calc(0.71 * var(--torx)), calc(-0.71 * var(--tory)), 0) scaleX(0.86) rotate(12deg) scale(0.96);
+  }
+  25% {
+    opacity: 0.82;
+    transform: translate3d(var(--torx), 0, 0) scaleX(0.06) rotate(0deg) scale(0.86);
+  }
+  37.5% {
+    opacity: 0.94;
+    transform: translate3d(calc(0.71 * var(--torx)), calc(0.71 * var(--tory)), 0) scaleX(-0.86) rotate(-12deg) scale(0.96);
   }
   50% {
-    opacity: 1;
-    transform: translate3d(135px, -16px, 0) rotate(2deg) scale(1.05);
+    opacity: 0.98;
+    transform: translate3d(0, var(--tory), 0) scaleX(-1) rotate(0deg) scale(1.03);
   }
-  84% {
+  62.5% {
     opacity: 0.94;
-    transform: translate3d(265px, 10px, 0) rotate(12deg) scale(0.95);
+    transform: translate3d(calc(-0.71 * var(--torx)), calc(0.71 * var(--tory)), 0) scaleX(-0.86) rotate(12deg) scale(0.96);
   }
-  94%,
+  75% {
+    opacity: 0.82;
+    transform: translate3d(calc(-1 * var(--torx)), 0, 0) scaleX(-0.06) rotate(0deg) scale(0.86);
+  }
+  87.5% {
+    opacity: 0.98;
+    transform: translate3d(calc(-0.71 * var(--torx)), calc(-0.71 * var(--tory)), 0) scaleX(0.86) rotate(-12deg) scale(0.96);
+  }
   100% {
-    opacity: 0;
-    transform: translate3d(305px, 22px, 0) rotate(16deg) scale(0.82);
+    opacity: 0.96;
+    transform: translate3d(0, calc(-1 * var(--tory)), 0) scaleX(1) rotate(0deg) scale(1.03);
   }
 }
 
-@keyframes tdTitlePhoenixOrbit {
+@keyframes tdTitleOrbitPhoenix {
   0% {
-    opacity: 0;
-    transform: translate3d(30px, -18px, 0) rotate(10deg) scale(0.84);
-  }
-  14% {
     opacity: 0.96;
-    transform: translate3d(6px, -4px, 0) rotate(5deg) scale(1);
+    transform: translate3d(0, var(--tory), 0) scaleX(1) rotate(0deg) scale(1.03);
   }
-  52% {
-    opacity: 1;
-    transform: translate3d(-120px, 6px, 0) rotate(-3deg) scale(1.04);
+  12.5% {
+    opacity: 0.98;
+    transform: translate3d(calc(-0.71 * var(--torx)), calc(0.71 * var(--tory)), 0) scaleX(0.86) rotate(12deg) scale(0.96);
   }
-  84% {
-    opacity: 0.92;
-    transform: translate3d(-255px, -12px, 0) rotate(-10deg) scale(0.94);
+  25% {
+    opacity: 0.82;
+    transform: translate3d(calc(-1 * var(--torx)), 0, 0) scaleX(0.06) rotate(0deg) scale(0.86);
   }
-  94%,
+  37.5% {
+    opacity: 0.94;
+    transform: translate3d(calc(-0.71 * var(--torx)), calc(-0.71 * var(--tory)), 0) scaleX(-0.86) rotate(-12deg) scale(0.96);
+  }
+  50% {
+    opacity: 0.98;
+    transform: translate3d(0, calc(-1 * var(--tory)), 0) scaleX(-1) rotate(0deg) scale(1.03);
+  }
+  62.5% {
+    opacity: 0.94;
+    transform: translate3d(calc(0.71 * var(--torx)), calc(-0.71 * var(--tory)), 0) scaleX(-0.86) rotate(12deg) scale(0.96);
+  }
+  75% {
+    opacity: 0.82;
+    transform: translate3d(var(--torx), 0, 0) scaleX(-0.06) rotate(0deg) scale(0.86);
+  }
+  87.5% {
+    opacity: 0.98;
+    transform: translate3d(calc(0.71 * var(--torx)), calc(0.71 * var(--tory)), 0) scaleX(0.86) rotate(-12deg) scale(0.96);
+  }
   100% {
-    opacity: 0;
-    transform: translate3d(-295px, -24px, 0) rotate(-14deg) scale(0.82);
+    opacity: 0.96;
+    transform: translate3d(0, var(--tory), 0) scaleX(1) rotate(0deg) scale(1.03);
   }
 }
 
@@ -2298,10 +2333,23 @@ button {
 
 /* ---------- Epic Thiên Đạo Lewis Mặc Kim Tiên Vân Explosion Pop-up ---------- */
 
+.td-epic-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 98;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 112px;
+}
+
 .join-toast-popup.thien-dao-epic {
-  min-width: 420px;
-  max-width: 590px;
-  padding: 22px 26px 24px;
+  --orx: 265px;
+  --ory: 94px;
+  min-width: 440px;
+  max-width: 600px;
+  padding: 24px 28px 26px;
   gap: 14px;
   border-radius: 16px;
   border: 2px solid rgba(226, 196, 128, 0.9);
@@ -2314,6 +2362,13 @@ button {
     inset 0 0 0 1px rgba(242, 224, 178, 0.2);
   animation: tdEpicEntrance 0.65s cubic-bezier(0.2, 0.9, 0.28, 1) forwards,
     tdAuraBreath 1.8s ease-in-out 0.65s infinite alternate;
+}
+
+.td-epic-stage .join-toast-popup.thien-dao-epic {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  pointer-events: auto;
 }
 
 .thien-dao-epic .td-emblem,
@@ -2648,14 +2703,14 @@ button {
 
 .td-popup-halo-img {
   position: absolute;
-  width: 310px;
+  width: 410px;
   max-width: none;
   height: auto;
   left: 50%;
   top: 50%;
-  margin-left: -155px;
-  margin-top: -155px;
-  opacity: 0.72;
+  margin-left: -205px;
+  margin-top: -205px;
+  opacity: 0.78;
   mix-blend-mode: screen;
   z-index: 0;
   pointer-events: none;
@@ -2674,48 +2729,58 @@ button {
   animation: tdAuraFlicker 1.6s ease-in-out infinite alternate;
 }
 
-/* 3 Realistic 3D CGI Long Phượng Creatures framing the Thiên Đạo Pop-up */
+.td-popup-orbit-ring-2 {
+  position: absolute;
+  inset: -26px -34px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(226, 192, 114, 0.36);
+  box-shadow: 0 0 28px rgba(218, 180, 96, 0.28);
+  z-index: 1;
+  pointer-events: none;
+  animation: tdAuraFlicker 2.2s ease-in-out infinite alternate;
+}
+
+/* 3 Realistic 3D CGI Long Phượng Creatures continuously orbiting 360° around the pop-up */
 .td-popup-creature {
   position: absolute;
   left: 50%;
   top: 50%;
   height: auto;
   max-width: none;
+  transform-origin: center center;
   pointer-events: none;
-  z-index: 9;
-  opacity: 0;
   will-change: transform, opacity;
   filter: drop-shadow(0 5px 16px rgba(226, 184, 96, 0.75))
     drop-shadow(0 2px 8px rgba(0, 0, 0, 0.72));
 }
 
 .td-dragon-1 {
-  width: 310px;
-  --dx0: -330px; --dy0: -8px;
-  --dx1: -115px; --dy1: -98px;
-  --dx2: 14px;   --dy2: -195px;
-  --drot0: -8deg; --drot1: -14deg; --drot2: -20deg;
-  animation: tdDragonFlyRight 7.2s cubic-bezier(0.22, 0.72, 0.34, 1) 0.06s forwards;
+  width: 280px;
+  margin-left: -140px;
+  margin-top: -73px;
+  z-index: 10;
+  animation: tdPopupOrbitDragon 5.4s linear infinite;
 }
 
 .td-phoenix-1 {
-  width: 295px;
-  --dx0: -20px;  --dy0: 10px;
-  --dx1: -185px; --dy1: -88px;
-  --dx2: -375px; --dy2: -198px;
-  --prot0: 6deg; --prot1: 12deg; --prot2: 18deg;
+  width: 265px;
+  margin-left: -132px;
+  margin-top: -70px;
+  z-index: 10;
   filter: drop-shadow(0 5px 16px rgba(154, 220, 206, 0.72))
     drop-shadow(0 0 14px rgba(235, 198, 118, 0.52));
-  animation: tdPhoenixFlyLeft 7.4s cubic-bezier(0.22, 0.72, 0.34, 1) 0.28s forwards;
+  animation: tdPopupOrbitPhoenix 5.4s linear infinite;
 }
 
 .td-dragon-2 {
-  width: 220px;
-  --dx0: -20px;  --dy0: -30px;
-  --dx1: -175px; --dy1: -125px;
-  --dx2: -350px; --dy2: -225px;
-  --drot0: -6deg; --drot1: -14deg; --drot2: -20deg;
-  animation: tdDragonFlyLeft 6.4s cubic-bezier(0.22, 0.72, 0.34, 1) 1.85s forwards;
+  --orx: 315px;
+  --ory: 118px;
+  width: 205px;
+  margin-left: -102px;
+  margin-top: -54px;
+  z-index: 8;
+  opacity: 0.88;
+  animation: tdPopupOrbitDragon 7.4s linear -2.2s infinite;
 }
 
 /* 7 soaring Immortal Cranes (Tiên Hạc) with flapping wings */
@@ -3225,60 +3290,81 @@ button {
   }
 }
 
-@keyframes tdDragonFlyLeft {
+@keyframes tdPopupOrbitDragon {
   0% {
-    opacity: 0;
-    transform: translate3d(var(--dx0), var(--dy0), 0) scaleX(-1) rotate(var(--drot0)) scale(0.76);
-  }
-  14% {
     opacity: 0.98;
-    transform: translate3d(var(--dx0), var(--dy0), 0) scaleX(-1) rotate(var(--drot0)) scale(1);
+    transform: translate3d(0, calc(-1 * var(--ory)), 0) scaleX(1) rotate(0deg) scale(1.04);
   }
-  55% {
+  12.5% {
+    opacity: 0.98;
+    transform: translate3d(calc(0.71 * var(--orx)), calc(-0.71 * var(--ory)), 0) scaleX(0.86) rotate(14deg) scale(0.98);
+  }
+  25% {
+    opacity: 0.84;
+    transform: translate3d(var(--orx), 0, 0) scaleX(0.05) rotate(0deg) scale(0.88);
+  }
+  37.5% {
     opacity: 0.96;
-    transform: translate3d(var(--dx1), var(--dy1), 0) scaleX(-1) rotate(var(--drot1)) scale(1.06);
+    transform: translate3d(calc(0.71 * var(--orx)), calc(0.71 * var(--ory)), 0) scaleX(-0.86) rotate(-14deg) scale(0.98);
+  }
+  50% {
+    opacity: 0.98;
+    transform: translate3d(0, var(--ory), 0) scaleX(-1) rotate(0deg) scale(1.04);
+  }
+  62.5% {
+    opacity: 0.96;
+    transform: translate3d(calc(-0.71 * var(--orx)), calc(0.71 * var(--ory)), 0) scaleX(-0.86) rotate(14deg) scale(0.98);
+  }
+  75% {
+    opacity: 0.84;
+    transform: translate3d(calc(-1 * var(--orx)), 0, 0) scaleX(-0.05) rotate(0deg) scale(0.88);
+  }
+  87.5% {
+    opacity: 0.98;
+    transform: translate3d(calc(-0.71 * var(--orx)), calc(-0.71 * var(--ory)), 0) scaleX(0.86) rotate(-14deg) scale(0.98);
   }
   100% {
-    opacity: 0;
-    transform: translate3d(var(--dx2), var(--dy2), 0) scaleX(-1) rotate(var(--drot2)) scale(0.84);
+    opacity: 0.98;
+    transform: translate3d(0, calc(-1 * var(--ory)), 0) scaleX(1) rotate(0deg) scale(1.04);
   }
 }
 
-@keyframes tdDragonFlyRight {
+@keyframes tdPopupOrbitPhoenix {
   0% {
-    opacity: 0;
-    transform: translate3d(var(--dx0), var(--dy0), 0) rotate(var(--drot0)) scale(0.76);
-  }
-  14% {
     opacity: 0.98;
-    transform: translate3d(var(--dx0), var(--dy0), 0) rotate(var(--drot0)) scale(1);
+    transform: translate3d(0, var(--ory), 0) scaleX(1) rotate(0deg) scale(1.04);
   }
-  55% {
+  12.5% {
+    opacity: 0.98;
+    transform: translate3d(calc(-0.71 * var(--orx)), calc(0.71 * var(--ory)), 0) scaleX(0.86) rotate(14deg) scale(0.98);
+  }
+  25% {
+    opacity: 0.84;
+    transform: translate3d(calc(-1 * var(--orx)), 0, 0) scaleX(0.05) rotate(0deg) scale(0.88);
+  }
+  37.5% {
     opacity: 0.96;
-    transform: translate3d(var(--dx1), var(--dy1), 0) rotate(var(--drot1)) scale(1.06);
+    transform: translate3d(calc(-0.71 * var(--orx)), calc(-0.71 * var(--ory)), 0) scaleX(-0.86) rotate(-14deg) scale(0.98);
+  }
+  50% {
+    opacity: 0.98;
+    transform: translate3d(0, calc(-1 * var(--ory)), 0) scaleX(-1) rotate(0deg) scale(1.04);
+  }
+  62.5% {
+    opacity: 0.96;
+    transform: translate3d(calc(0.71 * var(--orx)), calc(-0.71 * var(--ory)), 0) scaleX(-0.86) rotate(14deg) scale(0.98);
+  }
+  75% {
+    opacity: 0.84;
+    transform: translate3d(var(--orx), 0, 0) scaleX(-0.05) rotate(0deg) scale(0.88);
+  }
+  87.5% {
+    opacity: 0.98;
+    transform: translate3d(calc(0.71 * var(--orx)), calc(0.71 * var(--ory)), 0) scaleX(0.86) rotate(-14deg) scale(0.98);
   }
   100% {
-    opacity: 0;
-    transform: translate3d(var(--dx2), var(--dy2), 0) rotate(var(--drot2)) scale(0.84);
-  }
-}
-
-@keyframes tdPhoenixFlyLeft {
-  0% {
-    opacity: 0;
-    transform: translate3d(var(--dx0), var(--dy0), 0) rotate(var(--prot0)) scale(0.76);
-  }
-  14% {
     opacity: 0.98;
-    transform: translate3d(var(--dx0), var(--dy0), 0) rotate(var(--prot0)) scale(1);
-  }
-  55% {
-    opacity: 0.96;
-    transform: translate3d(var(--dx1), var(--dy1), 0) rotate(var(--prot1)) scale(1.06);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(var(--dx2), var(--dy2), 0) rotate(var(--prot2)) scale(0.84);
+    transform: translate3d(0, var(--ory), 0) scaleX(1) rotate(0deg) scale(1.04);
   }
 }
 
@@ -3295,6 +3381,8 @@ button {
 
 @media (max-width: 640px) {
   .td-title-stage {
+    --torx: 108px;
+    --tory: 34px;
     padding: 12px 28px 10px 22px;
   }
 
@@ -3305,24 +3393,34 @@ button {
   }
 
   .td-title-dragon-img {
-    width: 150px;
-    top: -34px;
-    left: -24px;
+    width: 145px;
+    margin-left: -72px;
+    margin-top: -38px;
   }
 
   .td-title-phoenix-img {
-    width: 140px;
-    bottom: -16px;
-    right: -24px;
+    width: 138px;
+    margin-left: -69px;
+    margin-top: -36px;
+  }
+
+  .td-epic-stage {
+    padding-top: 86px;
   }
 
   .join-toast-popup.thien-dao-epic {
+    --orx: 155px;
+    --ory: 74px;
     min-width: 0;
-    width: calc(100vw - 24px);
-    max-width: calc(100vw - 24px);
-    right: 12px;
-    bottom: 14px;
+    width: calc(100vw - 36px);
+    max-width: calc(100vw - 36px);
     padding: 16px 18px 20px;
+  }
+
+  .td-popup-halo-img {
+    width: 280px;
+    margin-left: -140px;
+    margin-top: -140px;
   }
 
   .td-epic-headline {
@@ -3330,15 +3428,23 @@ button {
   }
 
   .td-dragon-1 {
-    width: 215px;
+    width: 195px;
+    margin-left: -97px;
+    margin-top: -51px;
   }
 
   .td-phoenix-1 {
-    width: 205px;
+    width: 185px;
+    margin-left: -92px;
+    margin-top: -49px;
   }
 
   .td-dragon-2 {
-    width: 160px;
+    --orx: 175px;
+    --ory: 86px;
+    width: 145px;
+    margin-left: -72px;
+    margin-top: -38px;
   }
 }
 
