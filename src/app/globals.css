@@ -405,25 +405,27 @@ button {
   animation: tdUnderlineBreath 3.2s ease-in-out infinite alternate;
 }
 
-.td-title-halo-img {
+.td-aura-canvas {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 310px;
-  max-width: none;
-  height: auto;
-  margin-left: -155px;
-  margin-top: -155px;
+  transform: translate(-50%, -50%);
   pointer-events: none;
-  z-index: 0;
-  opacity: 0.36;
-  animation: tdHaloSpin 22s linear infinite;
+  max-width: none;
 }
 
-[data-theme="night"] .td-title-halo-img,
-[data-theme="crimson"] .td-title-halo-img {
-  opacity: 0.72;
-  mix-blend-mode: screen;
+.td-aura-canvas-title {
+  width: 540px;
+  height: 196px;
+  max-width: 96vw;
+  z-index: 5;
+}
+
+.td-aura-canvas-popup {
+  width: 900px;
+  height: 410px;
+  max-width: 100vw;
+  z-index: 10;
 }
 
 .td-title-orbit-ring {
@@ -486,47 +488,6 @@ button {
     transparent 78%
   );
   animation: tdTitleCloudDriftB 8.2s ease-in-out infinite alternate;
-}
-
-.td-title-creature {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  height: auto;
-  max-width: none;
-  transform-origin: center center;
-  pointer-events: none;
-  z-index: 4;
-  will-change: transform, opacity;
-}
-
-.td-title-dragon-img {
-  width: 185px;
-  margin-left: -92px;
-  margin-top: -48px;
-  filter: drop-shadow(0 4px 14px rgba(196, 144, 42, 0.56));
-  animation: tdTitleOrbitDragon 7.2s linear infinite;
-}
-
-.td-title-phoenix-img {
-  width: 175px;
-  margin-left: -87px;
-  margin-top: -46px;
-  filter: drop-shadow(0 4px 14px rgba(130, 186, 172, 0.52))
-    drop-shadow(0 0 10px rgba(224, 184, 96, 0.38));
-  animation: tdTitleOrbitPhoenix 7.2s linear infinite;
-}
-
-[data-theme="night"] .td-title-dragon-img,
-[data-theme="crimson"] .td-title-dragon-img {
-  filter: drop-shadow(0 4px 18px rgba(242, 198, 92, 0.72))
-    drop-shadow(0 0 10px rgba(255, 240, 186, 0.45));
-}
-
-[data-theme="night"] .td-title-phoenix-img,
-[data-theme="crimson"] .td-title-phoenix-img {
-  filter: drop-shadow(0 4px 18px rgba(162, 224, 210, 0.65))
-    drop-shadow(0 0 14px rgba(235, 198, 118, 0.52));
 }
 
 .td-title-spark {
@@ -602,84 +563,6 @@ button {
   }
   to {
     transform: translate3d(-16px, 3px, 0) scale(1.05);
-  }
-}
-
-@keyframes tdTitleOrbitDragon {
-  0% {
-    opacity: 0.96;
-    transform: translate3d(0, calc(-1 * var(--tory)), 0) scaleX(1) rotate(0deg) scale(1.03);
-  }
-  12.5% {
-    opacity: 0.98;
-    transform: translate3d(calc(0.71 * var(--torx)), calc(-0.71 * var(--tory)), 0) scaleX(0.86) rotate(12deg) scale(0.96);
-  }
-  25% {
-    opacity: 0.82;
-    transform: translate3d(var(--torx), 0, 0) scaleX(0.06) rotate(0deg) scale(0.86);
-  }
-  37.5% {
-    opacity: 0.94;
-    transform: translate3d(calc(0.71 * var(--torx)), calc(0.71 * var(--tory)), 0) scaleX(-0.86) rotate(-12deg) scale(0.96);
-  }
-  50% {
-    opacity: 0.98;
-    transform: translate3d(0, var(--tory), 0) scaleX(-1) rotate(0deg) scale(1.03);
-  }
-  62.5% {
-    opacity: 0.94;
-    transform: translate3d(calc(-0.71 * var(--torx)), calc(0.71 * var(--tory)), 0) scaleX(-0.86) rotate(12deg) scale(0.96);
-  }
-  75% {
-    opacity: 0.82;
-    transform: translate3d(calc(-1 * var(--torx)), 0, 0) scaleX(-0.06) rotate(0deg) scale(0.86);
-  }
-  87.5% {
-    opacity: 0.98;
-    transform: translate3d(calc(-0.71 * var(--torx)), calc(-0.71 * var(--tory)), 0) scaleX(0.86) rotate(-12deg) scale(0.96);
-  }
-  100% {
-    opacity: 0.96;
-    transform: translate3d(0, calc(-1 * var(--tory)), 0) scaleX(1) rotate(0deg) scale(1.03);
-  }
-}
-
-@keyframes tdTitleOrbitPhoenix {
-  0% {
-    opacity: 0.96;
-    transform: translate3d(0, var(--tory), 0) scaleX(1) rotate(0deg) scale(1.03);
-  }
-  12.5% {
-    opacity: 0.98;
-    transform: translate3d(calc(-0.71 * var(--torx)), calc(0.71 * var(--tory)), 0) scaleX(0.86) rotate(12deg) scale(0.96);
-  }
-  25% {
-    opacity: 0.82;
-    transform: translate3d(calc(-1 * var(--torx)), 0, 0) scaleX(0.06) rotate(0deg) scale(0.86);
-  }
-  37.5% {
-    opacity: 0.94;
-    transform: translate3d(calc(-0.71 * var(--torx)), calc(-0.71 * var(--tory)), 0) scaleX(-0.86) rotate(-12deg) scale(0.96);
-  }
-  50% {
-    opacity: 0.98;
-    transform: translate3d(0, calc(-1 * var(--tory)), 0) scaleX(-1) rotate(0deg) scale(1.03);
-  }
-  62.5% {
-    opacity: 0.94;
-    transform: translate3d(calc(0.71 * var(--torx)), calc(-0.71 * var(--tory)), 0) scaleX(-0.86) rotate(12deg) scale(0.96);
-  }
-  75% {
-    opacity: 0.82;
-    transform: translate3d(var(--torx), 0, 0) scaleX(-0.06) rotate(0deg) scale(0.86);
-  }
-  87.5% {
-    opacity: 0.98;
-    transform: translate3d(calc(0.71 * var(--torx)), calc(0.71 * var(--tory)), 0) scaleX(0.86) rotate(-12deg) scale(0.96);
-  }
-  100% {
-    opacity: 0.96;
-    transform: translate3d(0, var(--tory), 0) scaleX(1) rotate(0deg) scale(1.03);
   }
 }
 
@@ -2341,7 +2224,7 @@ button {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 112px;
+  padding-top: 136px;
 }
 
 .join-toast-popup.thien-dao-epic {
@@ -2701,22 +2584,6 @@ button {
   animation: tdCloudWispA 8.5s ease-in-out 0.16s forwards;
 }
 
-.td-popup-halo-img {
-  position: absolute;
-  width: 410px;
-  max-width: none;
-  height: auto;
-  left: 50%;
-  top: 50%;
-  margin-left: -205px;
-  margin-top: -205px;
-  opacity: 0.78;
-  mix-blend-mode: screen;
-  z-index: 0;
-  pointer-events: none;
-  animation: tdHaloSpin 16s linear infinite;
-}
-
 .td-popup-orbit-ring {
   position: absolute;
   inset: -7px;
@@ -2738,49 +2605,6 @@ button {
   z-index: 1;
   pointer-events: none;
   animation: tdAuraFlicker 2.2s ease-in-out infinite alternate;
-}
-
-/* 3 Realistic 3D CGI Long Phượng Creatures continuously orbiting 360° around the pop-up */
-.td-popup-creature {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  height: auto;
-  max-width: none;
-  transform-origin: center center;
-  pointer-events: none;
-  will-change: transform, opacity;
-  filter: drop-shadow(0 5px 16px rgba(226, 184, 96, 0.75))
-    drop-shadow(0 2px 8px rgba(0, 0, 0, 0.72));
-}
-
-.td-dragon-1 {
-  width: 280px;
-  margin-left: -140px;
-  margin-top: -73px;
-  z-index: 10;
-  animation: tdPopupOrbitDragon 5.4s linear infinite;
-}
-
-.td-phoenix-1 {
-  width: 265px;
-  margin-left: -132px;
-  margin-top: -70px;
-  z-index: 10;
-  filter: drop-shadow(0 5px 16px rgba(154, 220, 206, 0.72))
-    drop-shadow(0 0 14px rgba(235, 198, 118, 0.52));
-  animation: tdPopupOrbitPhoenix 5.4s linear infinite;
-}
-
-.td-dragon-2 {
-  --orx: 315px;
-  --ory: 118px;
-  width: 205px;
-  margin-left: -102px;
-  margin-top: -54px;
-  z-index: 8;
-  opacity: 0.88;
-  animation: tdPopupOrbitDragon 7.4s linear -2.2s infinite;
 }
 
 /* 7 soaring Immortal Cranes (Tiên Hạc) with flapping wings */
@@ -3290,84 +3114,6 @@ button {
   }
 }
 
-@keyframes tdPopupOrbitDragon {
-  0% {
-    opacity: 0.98;
-    transform: translate3d(0, calc(-1 * var(--ory)), 0) scaleX(1) rotate(0deg) scale(1.04);
-  }
-  12.5% {
-    opacity: 0.98;
-    transform: translate3d(calc(0.71 * var(--orx)), calc(-0.71 * var(--ory)), 0) scaleX(0.86) rotate(14deg) scale(0.98);
-  }
-  25% {
-    opacity: 0.84;
-    transform: translate3d(var(--orx), 0, 0) scaleX(0.05) rotate(0deg) scale(0.88);
-  }
-  37.5% {
-    opacity: 0.96;
-    transform: translate3d(calc(0.71 * var(--orx)), calc(0.71 * var(--ory)), 0) scaleX(-0.86) rotate(-14deg) scale(0.98);
-  }
-  50% {
-    opacity: 0.98;
-    transform: translate3d(0, var(--ory), 0) scaleX(-1) rotate(0deg) scale(1.04);
-  }
-  62.5% {
-    opacity: 0.96;
-    transform: translate3d(calc(-0.71 * var(--orx)), calc(0.71 * var(--ory)), 0) scaleX(-0.86) rotate(14deg) scale(0.98);
-  }
-  75% {
-    opacity: 0.84;
-    transform: translate3d(calc(-1 * var(--orx)), 0, 0) scaleX(-0.05) rotate(0deg) scale(0.88);
-  }
-  87.5% {
-    opacity: 0.98;
-    transform: translate3d(calc(-0.71 * var(--orx)), calc(-0.71 * var(--ory)), 0) scaleX(0.86) rotate(-14deg) scale(0.98);
-  }
-  100% {
-    opacity: 0.98;
-    transform: translate3d(0, calc(-1 * var(--ory)), 0) scaleX(1) rotate(0deg) scale(1.04);
-  }
-}
-
-@keyframes tdPopupOrbitPhoenix {
-  0% {
-    opacity: 0.98;
-    transform: translate3d(0, var(--ory), 0) scaleX(1) rotate(0deg) scale(1.04);
-  }
-  12.5% {
-    opacity: 0.98;
-    transform: translate3d(calc(-0.71 * var(--orx)), calc(0.71 * var(--ory)), 0) scaleX(0.86) rotate(14deg) scale(0.98);
-  }
-  25% {
-    opacity: 0.84;
-    transform: translate3d(calc(-1 * var(--orx)), 0, 0) scaleX(0.05) rotate(0deg) scale(0.88);
-  }
-  37.5% {
-    opacity: 0.96;
-    transform: translate3d(calc(-0.71 * var(--orx)), calc(-0.71 * var(--ory)), 0) scaleX(-0.86) rotate(-14deg) scale(0.98);
-  }
-  50% {
-    opacity: 0.98;
-    transform: translate3d(0, calc(-1 * var(--ory)), 0) scaleX(-1) rotate(0deg) scale(1.04);
-  }
-  62.5% {
-    opacity: 0.96;
-    transform: translate3d(calc(0.71 * var(--orx)), calc(-0.71 * var(--ory)), 0) scaleX(-0.86) rotate(14deg) scale(0.98);
-  }
-  75% {
-    opacity: 0.84;
-    transform: translate3d(var(--orx), 0, 0) scaleX(-0.05) rotate(0deg) scale(0.88);
-  }
-  87.5% {
-    opacity: 0.98;
-    transform: translate3d(calc(0.71 * var(--orx)), calc(0.71 * var(--ory)), 0) scaleX(0.86) rotate(-14deg) scale(0.98);
-  }
-  100% {
-    opacity: 0.98;
-    transform: translate3d(0, var(--ory), 0) scaleX(1) rotate(0deg) scale(1.04);
-  }
-}
-
 @keyframes tdTextAscend {
   0% {
     opacity: 0;
@@ -3381,70 +3127,32 @@ button {
 
 @media (max-width: 640px) {
   .td-title-stage {
-    --torx: 108px;
-    --tory: 34px;
     padding: 12px 28px 10px 22px;
   }
 
-  .td-title-halo-img {
-    width: 220px;
-    margin-left: -110px;
-    margin-top: -110px;
-  }
-
-  .td-title-dragon-img {
-    width: 145px;
-    margin-left: -72px;
-    margin-top: -38px;
-  }
-
-  .td-title-phoenix-img {
-    width: 138px;
-    margin-left: -69px;
-    margin-top: -36px;
+  .td-aura-canvas-title {
+    width: 390px;
+    height: 162px;
   }
 
   .td-epic-stage {
-    padding-top: 86px;
+    padding-top: 96px;
   }
 
   .join-toast-popup.thien-dao-epic {
-    --orx: 155px;
-    --ory: 74px;
     min-width: 0;
     width: calc(100vw - 36px);
     max-width: calc(100vw - 36px);
     padding: 16px 18px 20px;
   }
 
-  .td-popup-halo-img {
-    width: 280px;
-    margin-left: -140px;
-    margin-top: -140px;
+  .td-aura-canvas-popup {
+    width: 100vw;
+    height: 310px;
   }
 
   .td-epic-headline {
     font-size: 1.08rem;
-  }
-
-  .td-dragon-1 {
-    width: 195px;
-    margin-left: -97px;
-    margin-top: -51px;
-  }
-
-  .td-phoenix-1 {
-    width: 185px;
-    margin-left: -92px;
-    margin-top: -49px;
-  }
-
-  .td-dragon-2 {
-    --orx: 175px;
-    --ory: 86px;
-    width: 145px;
-    margin-left: -72px;
-    margin-top: -38px;
   }
 }
 

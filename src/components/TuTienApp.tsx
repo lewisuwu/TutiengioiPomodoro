@@ -16,13 +16,9 @@ import { CultivationCodex } from "./CultivationCodex";
 import { DongPhuSettings } from "./DongPhuSettings";
 import { BreakthroughModal } from "./BreakthroughModal";
 import { ThienDaoPanel } from "./ThienDaoPanel";
+import { ThienDaoAuraCanvas } from "./ThienDaoAuraCanvas";
 import { audioEngine, DAOHUU_SUBTITLES, DEFAULT_TRACKS, extractYouTubeId } from "@/lib/audio";
 import { pipTimer } from "@/lib/pipTimer";
-import {
-  THIEN_DAO_DRAGON_IMG,
-  THIEN_DAO_PHOENIX_IMG,
-  THIEN_DAO_HALO_IMG,
-} from "@/lib/thienDaoArt";
 import {
   BookOpen,
   ChevronRight,
@@ -1055,31 +1051,11 @@ export function TuTienApp() {
               <div className="row-wrap" style={{ gap: 12 }}>
                 {user.isThienDao ? (
                   <div className="td-title-stage">
-                    <img
-                      className="td-title-halo-img"
-                      src={THIEN_DAO_HALO_IMG}
-                      alt=""
-                      aria-hidden="true"
-                      draggable={false}
-                    />
                     <span className="td-title-orbit-ring" aria-hidden="true" />
                     <span className="td-title-aura" aria-hidden="true" />
                     <span className="td-title-cloud td-title-cloud-1" aria-hidden="true" />
                     <span className="td-title-cloud td-title-cloud-2" aria-hidden="true" />
-                    <img
-                      className="td-title-creature td-title-dragon-img"
-                      src={THIEN_DAO_DRAGON_IMG}
-                      alt=""
-                      aria-hidden="true"
-                      draggable={false}
-                    />
-                    <img
-                      className="td-title-creature td-title-phoenix-img"
-                      src={THIEN_DAO_PHOENIX_IMG}
-                      alt=""
-                      aria-hidden="true"
-                      draggable={false}
-                    />
+                    <ThienDaoAuraCanvas mode="title" />
                     {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
                       <span
                         key={`ts${n}`}
@@ -1407,13 +1383,7 @@ export function TuTienApp() {
               aria-live="polite"
             >
               <div className="join-toast-popup thien-dao-epic">
-                <img
-                  className="td-popup-halo-img"
-                  src={THIEN_DAO_HALO_IMG}
-                  alt=""
-                  aria-hidden="true"
-                  draggable={false}
-                />
+                <ThienDaoAuraCanvas mode="popup" />
                 <span className="td-popup-orbit-ring" aria-hidden="true" />
                 <span className="td-popup-orbit-ring-2" aria-hidden="true" />
                 <span className="td-dao-halo" aria-hidden="true" />
@@ -1454,28 +1424,6 @@ export function TuTienApp() {
                     />
                   </svg>
                 ))}
-
-                <img
-                  className="td-popup-creature td-dragon-1"
-                  src={THIEN_DAO_DRAGON_IMG}
-                  alt=""
-                  aria-hidden="true"
-                  draggable={false}
-                />
-                <img
-                  className="td-popup-creature td-phoenix-1"
-                  src={THIEN_DAO_PHOENIX_IMG}
-                  alt=""
-                  aria-hidden="true"
-                  draggable={false}
-                />
-                <img
-                  className="td-popup-creature td-dragon-2"
-                  src={THIEN_DAO_DRAGON_IMG}
-                  alt=""
-                  aria-hidden="true"
-                  draggable={false}
-                />
 
                 {[1, 2, 3, 4, 5, 6, 7].map((n) => (
                   <svg
