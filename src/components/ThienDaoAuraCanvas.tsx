@@ -1,10 +1,29 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
+import {
+  DRAGON_BODY_H,
+  DRAGON_BODY_W,
+  DRAGON_CLAW_H,
+  DRAGON_CLAW_W,
+  DRAGON_HEAD_H,
+  DRAGON_HEAD_W,
+  SOVEREIGN_BODY_IMG,
+  SOVEREIGN_CLAW_IMG,
+  SOVEREIGN_HEAD_IMG,
+} from "@/lib/thienDaoDragonRig";
 
 interface ThienDaoAuraCanvasProps {
   mode: "title" | "popup";
   className?: string;
+}
+
+interface SpineNode {
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+  ang: number;
 }
 
 interface SparkParticle {
@@ -13,93 +32,351 @@ interface SparkParticle {
   vx: number;
   vy: number;
   size: number;
-  alpha: number;
   life: number;
   maxLife: number;
-  hue: "gold" | "ivory" | "jade";
+  kind: "cyan" | "gold" | "orb" | "filigree";
+  rot: number;
+  vrot: number;
 }
 
-interface SpineNode {
-  x: number;
-  y: number;
-  ang: number;
+// ============================================================================
+// Shared Cached Rig Images (instant data-URI decode, shared across mounts)
+// ============================================================================
+interface LoadedDragonRig {
+  body: HTMLImageElement;
+  head: HTMLImageElement;
+  claw: HTMLImageElement;
+  ready: boolean;
 }
 
-interface DragonPalette {
-  aura: string;
-  belly: string;
-  underside: string;
-  mid: string;
-  bright: string;
-  specular: string;
-  finDark: string;
-  finMid: string;
-  finTip: string;
-  outline: string;
-  eyeCore: string;
-  pearlInner: string;
-  pearlOuter: string;
-  sparkHue: "gold" | "jade";
+let cachedRig: LoadedDragonRig | null = null;
+
+function getDragonRig(): LoadedDragonRig {
+  if (cachedRig) return cachedRig;
+  const body = new Image();
+  const head = new Image();
+  const claw = new Image();
+  const rig: LoadedDragonRig = { body, head, claw, ready: false };
+  let loaded = 0;
+  const markLoaded = () => {
+    loaded += 1;
+    if (loaded >= 3) rig.ready = true;
+  };
+  body.onload = markLoaded;
+  head.onload = markLoaded;
+  claw.onload = markLoaded;
+  body.src = SOVEREIGN_BODY_IMG;
+  head.src = SOVEREIGN_HEAD_IMG;
+  claw.src = SOVEREIGN_CLAW_IMG;
+  if (body.complete && head.complete && claw.complete) {
+    rig.ready = true;
+  }
+  cachedRig = rig;
+  return rig;
 }
 
-const GOLD_PALETTE_DARK: DragonPalette = {
-  aura: "rgba(235, 186, 78, 0.34)",
-  belly: "#fff3c8",
-  underside: "#4d2f09",
-  mid: "#c9922b",
-  bright: "#f7d97e",
-  specular: "#fffbe6",
-  finDark: "#8f4d0e",
-  finMid: "#e3a83c",
-  finTip: "#fff5cc",
-  outline: "rgba(56, 32, 6, 0.72)",
-  eyeCore: "#fffef5",
-  pearlInner: "#ffffff",
-  pearlOuter: "rgba(246, 198, 84, 0)",
-  sparkHue: "gold",
-};
+// ============================================================================
+// Shared Singleton WebGL 1.0 Spine-Mesh Skinner (zero external deps, 60fps)
+// ============================================================================
+const VERT_SRC = `
+attribute vec2 a_pos;
+attribute vec2 a_uv;
+uniform vec2 u_res;
+varying vec2 v_uv;
+void main() {
+  vec2 clip = (a_pos / u_res) * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  v_uv = a_uv;
+}
+`;
 
-const GOLD_PALETTE_LIGHT: DragonPalette = {
-  aura: "rgba(212, 158, 46, 0.24)",
-  belly: "#fbe7b0",
-  underside: "#3b2205",
-  mid: "#a87216",
-  bright: "#e3b34b",
-  specular: "#fff5d2",
-  finDark: "#703907",
-  finMid: "#c98b24",
-  finTip: "#ffebb0",
-  outline: "rgba(44, 24, 4, 0.8)",
-  eyeCore: "#fffef2",
-  pearlInner: "#fffef4",
-  pearlOuter: "rgba(222, 166, 48, 0)",
-  sparkHue: "gold",
-};
+const FRAG_SRC = `
+precision mediump float;
+uniform sampler2D u_tex;
+uniform float u_time;
+uniform float u_variant;
+uniform float u_alpha;
+uniform float u_dark;
+varying vec2 v_uv;
 
-const JADE_PALETTE_DARK: DragonPalette = {
-  aura: "rgba(120, 214, 194, 0.28)",
-  belly: "#e8fff8",
-  underside: "#123831",
-  mid: "#3d9482",
-  bright: "#9ce6d4",
-  specular: "#f2fffa",
-  finDark: "#246658",
-  finMid: "#7ecab8",
-  finTip: "#fff2cc",
-  outline: "rgba(12, 42, 36, 0.72)",
-  eyeCore: "#fffbe8",
-  pearlInner: "#f5fffb",
-  pearlOuter: "rgba(130, 224, 202, 0)",
-  sparkHue: "jade",
-};
+void main() {
+  vec4 c = texture2D(u_tex, v_uv);
+  if (c.a < 0.015) discard;
+  vec3 rgb = c.rgb / max(c.a, 0.001);
 
+  // Traveling spiritual luster wave gliding down metallic scales & ice-cyan dorsal spines
+  float wave = 0.5 + 0.5 * sin(v_uv.x * 16.0 - u_time * 5.2);
+  float sheen = pow(wave, 5.0) * 0.24 * max(0.0, 1.0 - abs(v_uv.y - 0.42) * 1.55);
+  vec3 sheenColor = mix(vec3(1.0, 0.92, 0.68), vec3(0.62, 0.96, 1.0), step(v_uv.y, 0.40));
+  rgb += sheenColor * sheen * mix(0.75, 1.15, u_dark);
+
+  // Optional Celestial Azure-Platinum twin dragon shift for 2nd counter-orbiting dragon
+  if (u_variant > 0.5) {
+    float lum = dot(rgb, vec3(0.299, 0.587, 0.114));
+    vec3 coolGold = vec3(
+      rgb.r * 0.72 + lum * 0.16,
+      rgb.g * 0.92 + lum * 0.14,
+      min(1.0, rgb.b * 1.24 + lum * 0.24)
+    );
+    rgb = mix(rgb, coolGold, 0.72);
+  }
+
+  // Slight contrast snap so micro-scales remain razor-sharp on light parchment themes
+  if (u_dark < 0.5) {
+    rgb = clamp((rgb - 0.5) * 1.08 + 0.5, 0.0, 1.0);
+  }
+
+  float a = c.a * u_alpha;
+  gl_FragColor = vec4(clamp(rgb, 0.0, 1.0) * a, a);
+}
+`;
+
+interface WebGLMeshSkinner {
+  canvas: HTMLCanvasElement;
+  gl: WebGLRenderingContext;
+  program: WebGLProgram;
+  vbo: WebGLBuffer;
+  tex: WebGLTexture;
+  texUploaded: boolean;
+  aPos: number;
+  aUv: number;
+  uRes: WebGLUniformLocation | null;
+  uTime: WebGLUniformLocation | null;
+  uVariant: WebGLUniformLocation | null;
+  uAlpha: WebGLUniformLocation | null;
+  uDark: WebGLUniformLocation | null;
+  verts: Float32Array;
+}
+
+let sharedSkinner: WebGLMeshSkinner | null | undefined = undefined;
+
+function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
+  const sh = gl.createShader(type);
+  if (!sh) return null;
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    gl.deleteShader(sh);
+    return null;
+  }
+  return sh;
+}
+
+function getSharedSkinner(): WebGLMeshSkinner | null {
+  if (sharedSkinner !== undefined) return sharedSkinner;
+  if (typeof document === "undefined") {
+    sharedSkinner = null;
+    return null;
+  }
+  try {
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl", {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: true,
+      depth: false,
+      stencil: false,
+      powerPreference: "high-performance",
+    });
+    if (!gl) {
+      sharedSkinner = null;
+      return null;
+    }
+
+    const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
+    const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
+    if (!vs || !fs) {
+      sharedSkinner = null;
+      return null;
+    }
+
+    const program = gl.createProgram();
+    if (!program) {
+      sharedSkinner = null;
+      return null;
+    }
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      sharedSkinner = null;
+      return null;
+    }
+
+    const vbo = gl.createBuffer();
+    const tex = gl.createTexture();
+    if (!vbo || !tex) {
+      sharedSkinner = null;
+      return null;
+    }
+
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+    sharedSkinner = {
+      canvas,
+      gl,
+      program,
+      vbo,
+      tex,
+      texUploaded: false,
+      aPos: gl.getAttribLocation(program, "a_pos"),
+      aUv: gl.getAttribLocation(program, "a_uv"),
+      uRes: gl.getUniformLocation(program, "u_res"),
+      uTime: gl.getUniformLocation(program, "u_time"),
+      uVariant: gl.getUniformLocation(program, "u_variant"),
+      uAlpha: gl.getUniformLocation(program, "u_alpha"),
+      uDark: gl.getUniformLocation(program, "u_dark"),
+      verts: new Float32Array(256 * 4), // up to 128 spine nodes * 2 verts * 4 floats
+    };
+    return sharedSkinner;
+  } catch {
+    sharedSkinner = null;
+    return null;
+  }
+}
+
+function renderSkinnedBodyWebGL(
+  skinner: WebGLMeshSkinner,
+  bodyImg: HTMLImageElement,
+  nodes: SpineNode[],
+  count: number,
+  bodyHalfH: number,
+  width: number,
+  height: number,
+  dpr: number,
+  t: number,
+  variant: 0 | 1,
+  alpha: number,
+  darkSurface: boolean
+): boolean {
+  const { gl, canvas } = skinner;
+  if (gl.isContextLost()) return false;
+
+  const pw = Math.max(1, Math.round(width * dpr));
+  const ph = Math.max(1, Math.round(height * dpr));
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
+  }
+
+  if (!skinner.texUploaded) {
+    gl.bindTexture(gl.TEXTURE_2D, skinner.tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bodyImg);
+    skinner.texUploaded = true;
+  }
+
+  // Build smooth TRIANGLE_STRIP along the live undulating spine:
+  // nodes[0] = neck collar (u = 1.0), nodes[count-1] = flaming tail tip (u = 0.0)
+  // Dorsal edge (v = 0.0) -> outward normal (ty, -tx)
+  // Belly edge  (v = 1.0) -> inward normal  (-ty, tx)
+  const verts = skinner.verts;
+  let ptr = 0;
+
+  for (let i = 0; i < count; i++) {
+    const n = nodes[i];
+    const u = 1 - i / (count - 1);
+
+    // Measure local curvature so inner belly edge never self-intersects on tight turns
+    const prev = nodes[Math.max(0, i - 1)];
+    const next = nodes[Math.min(count - 1, i + 1)];
+    const dtx = prev.tx - next.tx;
+    const dty = prev.ty - next.ty;
+    // Signed inward bend along belly normal (-n.ty, n.tx)
+    const inwardBend = Math.max(0, dtx * -n.ty + dty * n.tx);
+    const outwardBend = Math.max(0, dtx * n.ty - dty * n.tx);
+
+    const dorsalH = bodyHalfH * Math.max(0.74, 1 - outwardBend * 0.42);
+    const bellyH = bodyHalfH * Math.max(0.68, 1 - inwardBend * 0.58);
+
+    // Dorsal vertex (v = 0)
+    verts[ptr++] = n.x + n.ty * dorsalH;
+    verts[ptr++] = n.y - n.tx * dorsalH;
+    verts[ptr++] = u;
+    verts[ptr++] = 0.0;
+
+    // Belly vertex (v = 1)
+    verts[ptr++] = n.x - n.ty * bellyH;
+    verts[ptr++] = n.y + n.tx * bellyH;
+    verts[ptr++] = u;
+    verts[ptr++] = 1.0;
+  }
+
+  gl.viewport(0, 0, pw, ph);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+  gl.useProgram(skinner.program);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, skinner.tex);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, skinner.vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, verts.subarray(0, count * 8), gl.DYNAMIC_DRAW);
+
+  const stride = 16;
+  gl.enableVertexAttribArray(skinner.aPos);
+  gl.vertexAttribPointer(skinner.aPos, 2, gl.FLOAT, false, stride, 0);
+  gl.enableVertexAttribArray(skinner.aUv);
+  gl.vertexAttribPointer(skinner.aUv, 2, gl.FLOAT, false, stride, 8);
+
+  if (skinner.uRes) gl.uniform2f(skinner.uRes, width, height);
+  if (skinner.uTime) gl.uniform1f(skinner.uTime, t);
+  if (skinner.uVariant) gl.uniform1f(skinner.uVariant, variant);
+  if (skinner.uAlpha) gl.uniform1f(skinner.uAlpha, alpha);
+  if (skinner.uDark) gl.uniform1f(skinner.uDark, darkSurface ? 1.0 : 0.0);
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, count * 2);
+  return true;
+}
+
+/** Fallback 2D slice skinner if WebGL is unavailable on a device */
+function drawSkinnedBodyFallback2D(
+  ctx: CanvasRenderingContext2D,
+  bodyImg: HTMLImageElement,
+  nodes: SpineNode[],
+  count: number,
+  bodyH: number,
+  alpha: number
+) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const imgW = DRAGON_BODY_W;
+  const imgH = DRAGON_BODY_H;
+  for (let i = count - 2; i >= 0; i--) {
+    const p0 = nodes[i + 1];
+    const p1 = nodes[i];
+    const u0 = 1 - (i + 1) / (count - 1);
+    const u1 = 1 - i / (count - 1);
+    const sx = Math.max(0, u0 * imgW - 2);
+    const sw = Math.min(imgW - sx, (u1 - u0) * imgW + 4);
+    const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y) * 1.48;
+    const mx = (p0.x + p1.x) * 0.5;
+    const my = (p0.y + p1.y) * 0.5;
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(p1.ang);
+    ctx.drawImage(bodyImg, sx, 0, sw, imgH, -segLen * 0.5, -bodyH * 0.5, segLen, bodyH);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ============================================================================
+// Spine Kinematics & Live Atmospheric Overlays (inspired by user's CGI dragon)
+// ============================================================================
 function isDarkTheme(): boolean {
   if (typeof document === "undefined") return true;
   const theme = document.documentElement.getAttribute("data-theme") || "ink";
   return theme === "night" || theme === "crimson";
 }
 
-function buildDragonSpine(
+function buildSerpentineSpine(
   nodes: SpineNode[],
   count: number,
   cx: number,
@@ -107,608 +384,52 @@ function buildDragonSpine(
   rx: number,
   ry: number,
   phase0: number,
-  dTheta: number,
-  dir: number,
+  arcSpan: number,
+  dir: 1 | -1,
   t: number,
   waveBase: number,
   waveFreq: number,
   wavePhase: number
 ) {
   for (let i = 0; i < count; i++) {
-    const u = i / (count - 1);
-    const theta = phase0 - dir * i * dTheta;
+    const u = i / (count - 1); // 0 = neck collar, 1 = tail tip
+    const theta = phase0 - dir * u * arcSpan;
     const cosT = Math.cos(theta);
     const sinT = Math.sin(theta);
 
     const bx = cx + rx * cosT;
     const by = cy + ry * sinT;
 
-    // Unit tangent and outward normal along the ellipse
-    const tx = -dir * rx * sinT;
-    const ty = dir * ry * cosT;
-    const tLen = Math.hypot(tx, ty) || 1;
-    const nx = -ty / tLen;
-    const ny = tx / tLen;
+    const tx0 = -dir * rx * sinT;
+    const ty0 = dir * ry * cosT;
+    const tLen = Math.hypot(tx0, ty0) || 1;
+    const nx = -ty0 / tLen;
+    const ny = tx0 / tLen;
 
-    // Propagating serpentine undulation: gentle at head, strong graceful S-curves down torso & tail
-    const ampEnvelope = 0.24 + 0.92 * Math.sin(Math.min(1, u * 1.12) * Math.PI);
-    const tailWhip = u > 0.72 ? (u - 0.72) * 1.2 : 0;
+    // Fluid sinusoidal S-curve propagating smoothly from neck down to tail tip
+    const env = 0.22 + 0.92 * Math.sin(Math.min(1, u * 1.15) * Math.PI);
+    const tailWhip = u > 0.68 ? (u - 0.68) * 1.45 : 0;
     const wave =
-      (Math.sin(i * 0.42 - t * waveFreq + wavePhase) +
-        0.34 * Math.sin(i * 0.21 - t * (waveFreq * 0.58) + wavePhase * 1.7)) *
+      (Math.sin(u * 13.5 - t * waveFreq + wavePhase) +
+        0.32 * Math.sin(u * 6.8 - t * (waveFreq * 0.6) + wavePhase * 1.7)) *
       waveBase *
-      (ampEnvelope + tailWhip);
+      (env + tailWhip);
 
     nodes[i].x = bx + nx * wave;
     nodes[i].y = by + ny * wave;
   }
 
-  // Exact tangent angle at every vertebra so scales, fins, claws, and head follow every curve
+  // Smooth unit tangents across neighboring vertebrae
   for (let i = 0; i < count; i++) {
-    const prev = nodes[Math.max(0, i - 1)];
-    const next = nodes[Math.min(count - 1, i + 1)];
-    nodes[i].ang = Math.atan2(prev.y - next.y, prev.x - next.x);
+    const prev = nodes[Math.max(0, i - 2)];
+    const next = nodes[Math.min(count - 1, i + 2)];
+    const dx = prev.x - next.x;
+    const dy = prev.y - next.y;
+    const len = Math.hypot(dx, dy) || 1;
+    nodes[i].tx = dx / len;
+    nodes[i].ty = dy / len;
+    nodes[i].ang = Math.atan2(dy, dx);
   }
-}
-
-function dragonBodyRadius(u: number, maxRadius: number): number {
-  if (u < 0.08) {
-    // Taper smoothly behind head into arched neck
-    return maxRadius * (0.72 + (u / 0.08) * 0.22);
-  }
-  if (u < 0.25) {
-    // Muscular chest / shoulders
-    return maxRadius * (0.94 + Math.sin(((u - 0.08) / 0.17) * Math.PI) * 0.14);
-  }
-  if (u < 0.74) {
-    // Sinuous tapering torso
-    const p = (u - 0.25) / 0.49;
-    return maxRadius * (0.94 - p * 0.48);
-  }
-  // Slender whip tail
-  const p = (u - 0.74) / 0.26;
-  return maxRadius * Math.max(0.11, 0.46 * (1 - p * 0.78));
-}
-
-function drawDragonClaw(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  ang: number,
-  side: 1 | -1,
-  scale: number,
-  swing: number,
-  pal: DragonPalette
-) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(ang + side * (1.05 + swing * 0.24));
-
-  // Upper limb & forearm
-  ctx.strokeStyle = pal.outline;
-  ctx.lineWidth = 3.2 * scale;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.quadraticCurveTo(6 * scale, side * 5 * scale, 14 * scale, side * 2 * scale);
-  ctx.stroke();
-
-  ctx.strokeStyle = pal.bright;
-  ctx.lineWidth = 1.9 * scale;
-  ctx.stroke();
-
-  // Elbow flame tuft
-  ctx.fillStyle = pal.finMid;
-  ctx.beginPath();
-  ctx.moveTo(5 * scale, side * 4 * scale);
-  ctx.quadraticCurveTo(2 * scale, side * 11 * scale, -4 * scale, side * 10 * scale);
-  ctx.quadraticCurveTo(2 * scale, side * 7 * scale, 8 * scale, side * 3 * scale);
-  ctx.closePath();
-  ctx.fill();
-
-  // 3 sharp curved golden talons
-  ctx.strokeStyle = pal.specular;
-  ctx.lineWidth = 1.2 * scale;
-  for (const spread of [-0.48, 0, 0.48]) {
-    ctx.beginPath();
-    ctx.moveTo(13.5 * scale, side * 2 * scale);
-    ctx.quadraticCurveTo(
-      17 * scale,
-      side * (2 + spread * 4) * scale,
-      19.5 * scale,
-      side * (2.5 + spread * 6.8) * scale
-    );
-    ctx.stroke();
-  }
-
-  ctx.restore();
-}
-
-function drawSlitheringDragon(
-  ctx: CanvasRenderingContext2D,
-  nodes: SpineNode[],
-  count: number,
-  maxRadius: number,
-  t: number,
-  pal: DragonPalette,
-  darkSurface: boolean,
-  alphaScale = 1
-) {
-  ctx.save();
-  ctx.globalAlpha = alphaScale;
-
-  // 1. Soft volumetric spiritual qi aura ribbon following the sinuous spine
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(nodes[0].x, nodes[0].y);
-  for (let i = 1; i < count; i++) {
-    ctx.lineTo(nodes[i].x, nodes[i].y);
-  }
-  ctx.strokeStyle = pal.aura;
-  ctx.lineWidth = maxRadius * 3.1;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  if (darkSurface) {
-    ctx.globalCompositeOperation = "lighter";
-  }
-  ctx.stroke();
-  ctx.restore();
-
-  // 2. Multi-plume flaming tail fan whipping behind the tail tip
-  const tail = nodes[count - 1];
-  const tailScale = maxRadius / 9.5;
-  ctx.save();
-  ctx.translate(tail.x, tail.y);
-  ctx.rotate(tail.ang + Math.PI);
-  for (let p = -2; p <= 2; p++) {
-    const sway = Math.sin(t * 9.2 + p * 1.1) * 4.5 * tailScale;
-    const len = (24 - Math.abs(p) * 4.2) * tailScale;
-    const spread = p * 5.2 * tailScale;
-    const grad = ctx.createLinearGradient(0, 0, len, spread);
-    grad.addColorStop(0, pal.finDark);
-    grad.addColorStop(0.55, pal.finMid);
-    grad.addColorStop(1, pal.finTip);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(len * 0.52, spread * 0.55 + sway, len, spread + sway * 1.25);
-    ctx.quadraticCurveTo(len * 0.48, spread * 0.15 + sway * 0.4, 0, 1.5 * tailScale);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // 3. Draw 4 articulated legs/claws slightly behind the body
-  const foreIdx = Math.min(count - 4, Math.round(count * 0.22));
-  const hindIdx = Math.min(count - 4, Math.round(count * 0.62));
-  const clawScale = maxRadius / 9.5;
-  const foreSwing = Math.sin(t * 6.8 - foreIdx * 0.42);
-  const hindSwing = Math.sin(t * 6.8 - hindIdx * 0.42 + 1.4);
-  drawDragonClaw(ctx, nodes[foreIdx].x, nodes[foreIdx].y, nodes[foreIdx].ang, 1, clawScale, foreSwing, pal);
-  drawDragonClaw(ctx, nodes[foreIdx].x, nodes[foreIdx].y, nodes[foreIdx].ang, -1, clawScale, -foreSwing, pal);
-  drawDragonClaw(ctx, nodes[hindIdx].x, nodes[hindIdx].y, nodes[hindIdx].ang, 1, clawScale * 0.9, hindSwing, pal);
-  drawDragonClaw(ctx, nodes[hindIdx].x, nodes[hindIdx].y, nodes[hindIdx].ang, -1, clawScale * 0.9, -hindSwing, pal);
-
-  // 4. Articulated 3D overlapping metallic scale segments (Tail -> Neck)
-  for (let i = count - 1; i >= 1; i--) {
-    const n = nodes[i];
-    const u = i / (count - 1);
-    const r = dragonBodyRadius(u, maxRadius);
-    const finWave = Math.sin(t * 8.4 - i * 0.48);
-
-    ctx.save();
-    ctx.translate(n.x, n.y);
-    ctx.rotate(n.ang);
-
-    // Flowing dorsal ridge flame-spines every 2nd vertebra
-    if (i % 2 === 0 && i < count - 2) {
-      const finLen = r * (1.28 + (1 - u) * 0.42);
-      const finGrad = ctx.createLinearGradient(0, -r * 0.5, -finLen, -r * 1.8);
-      finGrad.addColorStop(0, pal.finDark);
-      finGrad.addColorStop(0.55, pal.finMid);
-      finGrad.addColorStop(1, pal.finTip);
-      ctx.fillStyle = finGrad;
-      ctx.beginPath();
-      ctx.moveTo(r * 0.35, -r * 0.68);
-      ctx.quadraticCurveTo(
-        -finLen * 0.45,
-        -r * 1.45 + finWave * 1.6,
-        -finLen * 1.12,
-        -r * 1.68 + finWave * 2.4
-      );
-      ctx.quadraticCurveTo(-finLen * 0.25, -r * 0.85, -r * 0.5, -r * 0.45);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // 3D cylindrical shaded torso ring
-    const segGrad = ctx.createLinearGradient(0, -r, 0, r);
-    segGrad.addColorStop(0, pal.specular);
-    segGrad.addColorStop(0.24, pal.bright);
-    segGrad.addColorStop(0.62, pal.mid);
-    segGrad.addColorStop(1, pal.underside);
-
-    ctx.fillStyle = segGrad;
-    ctx.strokeStyle = pal.outline;
-    ctx.lineWidth = Math.max(0.65, r * 0.11);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, r * 1.24, r, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Overlapping curved metallic scales across each ring
-    if (r > 2.2) {
-      ctx.strokeStyle = pal.specular;
-      ctx.globalAlpha = alphaScale * 0.58;
-      ctx.lineWidth = Math.max(0.55, r * 0.1);
-      for (const rowOffset of [-0.46, 0, 0.46]) {
-        ctx.beginPath();
-        ctx.arc(-r * 0.12, rowOffset * r, r * 0.42, -0.85, 0.85);
-        ctx.stroke();
-      }
-
-      // Luminous ventral belly plate ridge
-      ctx.fillStyle = pal.belly;
-      ctx.globalAlpha = alphaScale * 0.52;
-      ctx.beginPath();
-      ctx.ellipse(r * 0.1, r * 0.66, r * 0.55, r * 0.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = alphaScale;
-    }
-
-    ctx.restore();
-  }
-
-  // 5. Sculpted 3D Imperial Eastern Dragon Head at nodes[0]
-  const head = nodes[0];
-  const hs = maxRadius / 9.0;
-  ctx.save();
-  ctx.translate(head.x, head.y);
-  ctx.rotate(head.ang);
-
-  // Flowing golden mane tendrils streaming behind the cheeks & crown
-  for (let m = -3; m <= 3; m++) {
-    const mWave = Math.sin(t * 7.8 + m * 0.9) * 3.2 * hs;
-    const mLen = (23 - Math.abs(m) * 2.1) * hs;
-    const mSpread = m * 3.5 * hs;
-    const mGrad = ctx.createLinearGradient(0, 0, -mLen, mSpread);
-    mGrad.addColorStop(0, pal.finMid);
-    mGrad.addColorStop(0.6, pal.bright);
-    mGrad.addColorStop(1, pal.finTip);
-    ctx.fillStyle = mGrad;
-    ctx.beginPath();
-    ctx.moveTo(2 * hs, mSpread * 0.45);
-    ctx.quadraticCurveTo(-mLen * 0.5, mSpread * 0.95 + mWave, -mLen, mSpread * 1.15 + mWave * 1.3);
-    ctx.quadraticCurveTo(-mLen * 0.42, mSpread * 0.5 + mWave * 0.4, 2 * hs, mSpread * 0.2);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Swept branched stag antlers
-  ctx.strokeStyle = pal.finTip;
-  ctx.lineWidth = 1.9 * hs;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  for (const s of [-1, 1] as const) {
-    ctx.beginPath();
-    ctx.moveTo(-2 * hs, s * 4.5 * hs);
-    ctx.quadraticCurveTo(-11 * hs, s * 10.5 * hs, -22 * hs, s * 13 * hs);
-    ctx.moveTo(-10 * hs, s * 8.6 * hs);
-    ctx.lineTo(-14.5 * hs, s * 14.5 * hs);
-    ctx.moveTo(-15 * hs, s * 11 * hs);
-    ctx.lineTo(-19.5 * hs, s * 16.5 * hs);
-    ctx.stroke();
-  }
-
-  // Lower jaw (slightly roaring open)
-  const jawGrad = ctx.createLinearGradient(-4 * hs, 0, 18 * hs, 6 * hs);
-  jawGrad.addColorStop(0, pal.underside);
-  jawGrad.addColorStop(0.6, pal.mid);
-  jawGrad.addColorStop(1, pal.bright);
-  ctx.fillStyle = jawGrad;
-  ctx.strokeStyle = pal.outline;
-  ctx.lineWidth = 0.9 * hs;
-  ctx.beginPath();
-  ctx.moveTo(-3 * hs, 2 * hs);
-  ctx.lineTo(15 * hs, 6.2 * hs);
-  ctx.quadraticCurveTo(10 * hs, 9.2 * hs, -1 * hs, 7 * hs);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Upper sculpted dragon head & flared snout
-  const headGrad = ctx.createLinearGradient(0, -8 * hs, 0, 7 * hs);
-  headGrad.addColorStop(0, pal.specular);
-  headGrad.addColorStop(0.32, pal.bright);
-  headGrad.addColorStop(0.75, pal.mid);
-  headGrad.addColorStop(1, pal.underside);
-  ctx.fillStyle = headGrad;
-  ctx.beginPath();
-  ctx.moveTo(-7 * hs, -5.5 * hs);
-  ctx.quadraticCurveTo(3 * hs, -9.8 * hs, 11 * hs, -5.5 * hs);
-  ctx.lineTo(20.5 * hs, -3.2 * hs);
-  ctx.quadraticCurveTo(23.2 * hs, -0.5 * hs, 20 * hs, 2.2 * hs);
-  ctx.lineTo(8 * hs, 2.5 * hs);
-  ctx.quadraticCurveTo(0, 5.4 * hs, -7 * hs, 3.8 * hs);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Sharp ivory fangs
-  ctx.fillStyle = "#fffef4";
-  ctx.beginPath();
-  ctx.moveTo(15.2 * hs, 1.8 * hs);
-  ctx.lineTo(16.6 * hs, 4.9 * hs);
-  ctx.lineTo(17.8 * hs, 1.6 * hs);
-  ctx.closePath();
-  ctx.fill();
-
-  // Fierce glowing dragon eye
-  ctx.save();
-  ctx.shadowColor = pal.bright;
-  ctx.shadowBlur = 7 * hs;
-  ctx.fillStyle = pal.eyeCore;
-  ctx.beginPath();
-  ctx.ellipse(6.8 * hs, -3.6 * hs, 2.7 * hs, 1.45 * hs, -0.18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  ctx.fillStyle = "#261202";
-  ctx.beginPath();
-  ctx.arc(7.3 * hs, -3.6 * hs, 0.85 * hs, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Two long dynamically undulating whiskers streaming from the snout
-  ctx.strokeStyle = pal.specular;
-  ctx.lineWidth = 1.15 * hs;
-  ctx.lineCap = "round";
-  for (const s of [-1, 1] as const) {
-    const w1 = Math.sin(t * 7.2 + s) * 4.5 * hs;
-    const w2 = Math.cos(t * 6.4 - s) * 6.2 * hs;
-    ctx.beginPath();
-    ctx.moveTo(19.5 * hs, s * 0.6 * hs);
-    ctx.bezierCurveTo(
-      26 * hs,
-      s * 7 * hs + w1,
-      8 * hs,
-      s * 14 * hs + w2,
-      -10 * hs,
-      s * 16.5 * hs - w1
-    );
-    ctx.stroke();
-  }
-
-  // Glowing Flaming Dragon Pearl (Long Châu) floating ahead of the snout
-  const pearlDist = (31 + Math.sin(t * 4.5) * 3) * hs;
-  const pearlY = Math.sin(t * 5.2) * 3.5 * hs;
-  const pearlR = (8.5 + Math.sin(t * 6) * 1.4) * hs;
-  const pGrad = ctx.createRadialGradient(pearlDist, pearlY, 0.5, pearlDist, pearlY, pearlR);
-  pGrad.addColorStop(0, pal.pearlInner);
-  pGrad.addColorStop(0.32, pal.bright);
-  pGrad.addColorStop(0.7, pal.aura);
-  pGrad.addColorStop(1, pal.pearlOuter);
-  ctx.fillStyle = pGrad;
-  ctx.beginPath();
-  ctx.arc(pearlDist, pearlY, pearlR, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = "#ffffff";
-  ctx.beginPath();
-  ctx.arc(pearlDist, pearlY, 2.7 * hs, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.restore();
-  ctx.restore();
-}
-
-function drawFlappingPhoenix(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  rx: number,
-  ry: number,
-  phase0: number,
-  dir: number,
-  t: number,
-  scale: number,
-  darkSurface: boolean
-) {
-  // Compute phoenix head/body position & trailing history for 5 sinuous ribbon tail plumes
-  const tailSteps = 22;
-  const dTheta = 0.048;
-  const trailX = new Float32Array(tailSteps);
-  const trailY = new Float32Array(tailSteps);
-
-  for (let i = 0; i < tailSteps; i++) {
-    const th = phase0 - dir * i * dTheta;
-    const bx = cx + rx * Math.cos(th);
-    const by = cy + ry * Math.sin(th);
-    const tx = -dir * rx * Math.sin(th);
-    const ty = dir * ry * Math.cos(th);
-    const tLen = Math.hypot(tx, ty) || 1;
-    const nx = -ty / tLen;
-    const ny = tx / tLen;
-    const glide = Math.sin(i * 0.34 - t * 6.4) * (2.6 + i * 0.42) * scale;
-    trailX[i] = bx + nx * glide;
-    trailY[i] = by + ny * glide;
-  }
-
-  const px = trailX[0];
-  const py = trailY[0];
-  const ang = Math.atan2(trailY[0] - trailY[2], trailX[0] - trailX[2]);
-  const flap = Math.sin(t * 7.6);
-
-  ctx.save();
-
-  // 1. 5 Flowing Sinuous Tail Plumes trailing & curving along her flight arc
-  for (let p = -2; p <= 2; p++) {
-    const isJade = p === -1 || p === 1;
-    const plumeGrad = ctx.createLinearGradient(
-      trailX[0],
-      trailY[0],
-      trailX[tailSteps - 1],
-      trailY[tailSteps - 1]
-    );
-    if (isJade) {
-      plumeGrad.addColorStop(0, "rgba(255, 246, 214, 0.92)");
-      plumeGrad.addColorStop(0.45, "rgba(154, 224, 208, 0.86)");
-      plumeGrad.addColorStop(1, "rgba(232, 188, 92, 0.12)");
-    } else {
-      plumeGrad.addColorStop(0, "rgba(255, 250, 232, 0.96)");
-      plumeGrad.addColorStop(0.5, "rgba(236, 194, 98, 0.85)");
-      plumeGrad.addColorStop(1, "rgba(218, 162, 54, 0.08)");
-    }
-
-    ctx.strokeStyle = plumeGrad;
-    ctx.lineWidth = (2.8 - Math.abs(p) * 0.42) * scale;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    let tipX = trailX[tailSteps - 1];
-    let tipY = trailY[tailSteps - 1];
-    for (let i = 1; i < tailSteps; i++) {
-      const f = i / (tailSteps - 1);
-      const tx = trailX[i - 1] - trailX[i];
-      const ty = trailY[i - 1] - trailY[i];
-      const len = Math.hypot(tx, ty) || 1;
-      const nx = -ty / len;
-      const ny = tx / len;
-      const spread = (p * 5.8 * f + Math.sin(t * 7.2 - i * 0.45 + p * 1.1) * 3.8 * f) * scale;
-      const qx = trailX[i] + nx * spread;
-      const qy = trailY[i] + ny * spread;
-      if (i === 1) ctx.moveTo(trailX[0], trailY[0]);
-      ctx.lineTo(qx, qy);
-      if (i === tailSteps - 1) {
-        tipX = qx;
-        tipY = qy;
-      }
-    }
-    ctx.stroke();
-
-    // Shimmering peacock-gold eye-feather at each plume tip
-    ctx.fillStyle = isJade ? "#b9f2e4" : "#ffe7a3";
-    ctx.beginPath();
-    ctx.arc(tipX, tipY, (2.3 - Math.abs(p) * 0.25) * scale, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 2. Phoenix Torso, Actively Flapping Multi-Feather Wings & Crowned Head
-  ctx.translate(px, py);
-  ctx.rotate(ang);
-
-  if (darkSurface) {
-    ctx.shadowColor = "rgba(242, 206, 120, 0.65)";
-    ctx.shadowBlur = 12 * scale;
-  } else {
-    ctx.shadowColor = "rgba(154, 114, 34, 0.35)";
-    ctx.shadowBlur = 6 * scale;
-  }
-
-  // Draw left & right articulated feathered wings flapping dynamically
-  for (const side of [-1, 1] as const) {
-    ctx.save();
-    // Dynamic 3D wing foreshortening & sweep angle from flap phase
-    const wingLift = 0.66 + flap * 0.34;
-    const sweepBack = -0.18 - flap * 0.22;
-    ctx.scale(1, side);
-    ctx.rotate(sweepBack);
-    ctx.scale(1, wingLift);
-
-    // 7 layered primary flight feathers fanning outward
-    for (let f = 0; f < 7; f++) {
-      const frac = f / 6;
-      const fLen = (36 - frac * 14) * scale;
-      const fBaseX = (4 - frac * 11) * scale;
-      const fTipX = (-5 - frac * 16) * scale;
-      const fTipY = (fLen * (0.96 - frac * 0.12));
-
-      const fGrad = ctx.createLinearGradient(fBaseX, 2 * scale, fTipX, fTipY);
-      fGrad.addColorStop(0, "#fffbf0");
-      fGrad.addColorStop(0.55, f % 2 === 0 ? "#edd08a" : "#ccece4");
-      fGrad.addColorStop(1, "#c98524");
-
-      ctx.fillStyle = fGrad;
-      ctx.strokeStyle = "rgba(74, 48, 12, 0.45)";
-      ctx.lineWidth = 0.65 * scale;
-      ctx.beginPath();
-      ctx.moveTo(fBaseX + 2.2 * scale, 1.5 * scale);
-      ctx.quadraticCurveTo(
-        (fBaseX + fTipX) * 0.5 + 4.8 * scale,
-        fTipY * 0.56,
-        fTipX,
-        fTipY
-      );
-      ctx.quadraticCurveTo(
-        (fBaseX + fTipX) * 0.5 - 2.4 * scale,
-        fTipY * 0.52,
-        fBaseX - 2 * scale,
-        2.5 * scale
-      );
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Inner bright pearl covert feathers
-    ctx.fillStyle = "#fff6dc";
-    ctx.beginPath();
-    ctx.moveTo(6 * scale, 1 * scale);
-    ctx.quadraticCurveTo(0, 15 * scale, -12 * scale, 12 * scale);
-    ctx.quadraticCurveTo(-5 * scale, 5 * scale, -10 * scale, 1 * scale);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // Slender luminous phoenix body, arched neck & head
-  const bodyGrad = ctx.createLinearGradient(-14 * scale, 0, 20 * scale, 0);
-  bodyGrad.addColorStop(0, "#c8963c");
-  bodyGrad.addColorStop(0.45, "#f7e3b0");
-  bodyGrad.addColorStop(1, "#fffcf2");
-  ctx.fillStyle = bodyGrad;
-  ctx.strokeStyle = "rgba(72, 46, 12, 0.5)";
-  ctx.lineWidth = 0.8 * scale;
-  ctx.beginPath();
-  ctx.moveTo(-14 * scale, 0);
-  ctx.quadraticCurveTo(-2 * scale, -5.8 * scale, 10 * scale, -2.5 * scale);
-  ctx.quadraticCurveTo(16 * scale, -3.5 * scale, 21.5 * scale, 0);
-  ctx.quadraticCurveTo(15 * scale, 3.2 * scale, 9 * scale, 2.8 * scale);
-  ctx.quadraticCurveTo(-2 * scale, 5.8 * scale, -14 * scale, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Golden beak & 3-plume imperial crest
-  ctx.fillStyle = "#e8b444";
-  ctx.beginPath();
-  ctx.moveTo(20.5 * scale, -1.2 * scale);
-  ctx.lineTo(26 * scale, 0.3 * scale);
-  ctx.lineTo(20.5 * scale, 1.5 * scale);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.strokeStyle = "#ffe9a8";
-  ctx.lineWidth = 1.2 * scale;
-  ctx.lineCap = "round";
-  for (const cOff of [-1, 0, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(15.5 * scale, -1.5 * scale);
-    ctx.quadraticCurveTo(
-      11 * scale,
-      (-6.5 + cOff * 2.4) * scale,
-      5 * scale,
-      (-7.2 + cOff * 3.2 + Math.sin(t * 8 + cOff) * 1.4) * scale
-    );
-    ctx.stroke();
-  }
-
-  // Glowing eye
-  ctx.fillStyle = "#2b1604";
-  ctx.beginPath();
-  ctx.arc(17.5 * scale, -0.7 * scale, 1 * scale, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.restore();
-
-  return { x: px, y: py };
 }
 
 function drawSwirlingHaloRibbons(
@@ -727,28 +448,28 @@ function drawSwirlingHaloRibbons(
 
   const ribbons = [
     {
-      rx: rx * 1.03,
-      ry: ry * 1.06,
-      start: t * 0.72,
-      span: Math.PI * 0.88,
-      width: 3.2,
-      color: darkSurface ? "rgba(244, 206, 114, 0.42)" : "rgba(196, 146, 44, 0.34)",
+      rx: rx * 1.02,
+      ry: ry * 1.05,
+      start: t * 0.78,
+      span: Math.PI * 0.9,
+      width: 3.0,
+      color: darkSurface ? "rgba(116, 228, 245, 0.36)" : "rgba(52, 140, 152, 0.24)",
     },
     {
       rx: rx * 0.96,
-      ry: ry * 0.94,
-      start: t * 0.72 + Math.PI,
-      span: Math.PI * 0.82,
-      width: 2.6,
-      color: darkSurface ? "rgba(136, 218, 200, 0.34)" : "rgba(62, 134, 118, 0.26)",
+      ry: ry * 0.95,
+      start: t * 0.78 + Math.PI,
+      span: Math.PI * 0.84,
+      width: 2.8,
+      color: darkSurface ? "rgba(244, 198, 92, 0.38)" : "rgba(186, 134, 34, 0.28)",
     },
     {
-      rx: rx * 1.1,
-      ry: ry * 1.14,
-      start: -t * 0.48,
+      rx: rx * 1.09,
+      ry: ry * 1.12,
+      start: -t * 0.52,
       span: Math.PI * 0.65,
       width: 1.8,
-      color: darkSurface ? "rgba(255, 240, 192, 0.3)" : "rgba(210, 162, 58, 0.24)",
+      color: darkSurface ? "rgba(235, 248, 255, 0.28)" : "rgba(176, 138, 62, 0.22)",
     },
   ];
 
@@ -761,7 +482,7 @@ function drawSwirlingHaloRibbons(
       const a1 = rb.start + f1 * rb.span;
       const fade = Math.sin(f0 * Math.PI);
       ctx.strokeStyle = rb.color;
-      ctx.globalAlpha = fade * 0.95;
+      ctx.globalAlpha = fade * 0.92;
       ctx.lineWidth = rb.width * (0.35 + fade * 0.85);
       ctx.lineCap = "round";
       ctx.beginPath();
@@ -772,6 +493,184 @@ function drawSwirlingHaloRibbons(
   }
 
   ctx.restore();
+}
+
+function drawDragonRig(
+  ctx: CanvasRenderingContext2D,
+  skinner: WebGLMeshSkinner | null,
+  rig: LoadedDragonRig,
+  nodes: SpineNode[],
+  count: number,
+  bodyH: number,
+  width: number,
+  height: number,
+  dpr: number,
+  t: number,
+  variant: 0 | 1,
+  alpha: number,
+  darkSurface: boolean,
+  phaseOffset: number
+): { snoutX: number; snoutY: number; tailX: number; tailY: number } {
+  // 1. Soft atmospheric spiritual qi glow trail right beneath the dragon's spine
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(nodes[0].x, nodes[0].y);
+  for (let i = 1; i < count; i++) {
+    ctx.lineTo(nodes[i].x, nodes[i].y);
+  }
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = bodyH * 0.68;
+  if (darkSurface) {
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle =
+      variant === 0
+        ? `rgba(110, 214, 232, ${(0.16 * alpha).toFixed(3)})`
+        : `rgba(228, 182, 86, ${(0.14 * alpha).toFixed(3)})`;
+  } else {
+    ctx.strokeStyle = `rgba(30, 22, 12, ${(0.11 * alpha).toFixed(3)})`;
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. Articulated 3D CGI Dragon Claws (forelimb & hindlimb paddling naturally along the body wave)
+  const clawW = bodyH * 0.52;
+  const clawH = clawW * (DRAGON_CLAW_H / DRAGON_CLAW_W);
+  const limbs = [
+    { idx: Math.round(count * 0.25), scale: 1.0, phase: 0 },
+    { idx: Math.round(count * 0.62), scale: 0.9, phase: 1.9 },
+  ];
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  for (const limb of limbs) {
+    const ln = nodes[Math.min(count - 3, limb.idx)];
+    const swing = Math.sin(t * 6.4 + limb.phase + phaseOffset) * 0.24;
+    const lw = clawW * limb.scale;
+    const lh = clawH * limb.scale;
+    ctx.save();
+    // Anchor slightly toward belly edge (-ty, tx)
+    ctx.translate(ln.x - ln.ty * (bodyH * 0.14), ln.y + ln.tx * (bodyH * 0.14));
+    ctx.rotate(ln.ang + 0.18 + swing);
+    ctx.drawImage(rig.claw, -lw * 0.16, -lh * 0.26, lw, lh);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // 3. Real-Time Deformed 3D CGI Body + Tail Mesh (WebGL triangle-strip skinning -> 2D fallback)
+  let drewWebGL = false;
+  if (skinner) {
+    drewWebGL = renderSkinnedBodyWebGL(
+      skinner,
+      rig.body,
+      nodes,
+      count,
+      bodyH * 0.5,
+      width,
+      height,
+      dpr,
+      t + phaseOffset,
+      variant,
+      alpha,
+      darkSurface
+    );
+    if (drewWebGL) {
+      ctx.drawImage(skinner.canvas, 0, 0, width, height);
+    }
+  }
+  if (!drewWebGL) {
+    drawSkinnedBodyFallback2D(ctx, rig.body, nodes, count, bodyH, alpha);
+  }
+
+  // 4. Rigid Razor-Sharp 3D CGI Roaring Sovereign Head seamlessly joined at neck collar nodes[0]
+  const neck = nodes[0];
+  const headW = bodyH * 1.24;
+  const headH = headW * (DRAGON_HEAD_H / DRAGON_HEAD_W);
+  const headBob = Math.sin(t * 5.6 + phaseOffset) * 0.055;
+  const headAng = neck.ang + headBob;
+  const pivotX = headW * 0.36;
+  const pivotY = headH * 0.66;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(neck.x, neck.y);
+  ctx.rotate(headAng);
+
+  // Subtle drop aura behind head so pale silver skull pops cleanly on every theme
+  ctx.shadowColor = darkSurface
+    ? variant === 0
+      ? "rgba(120, 224, 244, 0.55)"
+      : "rgba(240, 198, 100, 0.55)"
+    : "rgba(38, 24, 8, 0.35)";
+  ctx.shadowBlur = darkSurface ? 14 : 6;
+  ctx.drawImage(rig.head, -pivotX, -pivotY, headW, headH);
+  ctx.shadowBlur = 0;
+
+  // Live glowing crimson-ruby eye glint right over the dragon's eye
+  const eyeX = headW * 0.735 - pivotX;
+  const eyeY = headH * 0.462 - pivotY;
+  const eyePulse = 0.75 + 0.25 * Math.sin(t * 7.2 + phaseOffset);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  const eyeGrad = ctx.createRadialGradient(eyeX, eyeY, 0.4, eyeX, eyeY, headW * 0.075);
+  eyeGrad.addColorStop(0, `rgba(255, 225, 225, ${(0.95 * eyePulse).toFixed(3)})`);
+  eyeGrad.addColorStop(0.32, `rgba(255, 38, 52, ${(0.88 * eyePulse).toFixed(3)})`);
+  eyeGrad.addColorStop(1, "rgba(255, 20, 40, 0)");
+  ctx.fillStyle = eyeGrad;
+  ctx.beginPath();
+  ctx.arc(eyeX, eyeY, headW * 0.075, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Two live dynamically waving crystalline silver-gold dragon whiskers streaming from the snout
+  const snoutLocalX = headW * 0.945 - pivotX;
+  const snoutLocalY = headH * 0.595 - pivotY;
+  ctx.strokeStyle = variant === 0 ? "rgba(232, 248, 255, 0.86)" : "rgba(255, 236, 178, 0.88)";
+  ctx.lineWidth = Math.max(1.0, bodyH * 0.015);
+  ctx.lineCap = "round";
+  for (const s of [-1, 1] as const) {
+    const w1 = Math.sin(t * 7.6 + s + phaseOffset) * headH * 0.085;
+    const w2 = Math.cos(t * 6.4 - s + phaseOffset) * headH * 0.12;
+    ctx.beginPath();
+    ctx.moveTo(snoutLocalX, snoutLocalY + s * headH * 0.02);
+    ctx.bezierCurveTo(
+      snoutLocalX + headW * 0.14,
+      snoutLocalY + s * headH * 0.16 + w1,
+      snoutLocalX - headW * 0.22,
+      snoutLocalY + s * headH * 0.34 + w2,
+      snoutLocalX - headW * 0.54,
+      snoutLocalY + s * headH * 0.38 - w1
+    );
+    ctx.stroke();
+  }
+
+  // Luminous Crystal-Gold Spirit Pearl (Long Châu) hovering in front of the roaring jaws
+  const pearlX = snoutLocalX + headW * (0.21 + 0.03 * Math.sin(t * 4.6 + phaseOffset));
+  const pearlY = snoutLocalY + headH * (0.04 * Math.sin(t * 5.4 + phaseOffset));
+  const pearlR = bodyH * (0.145 + 0.02 * Math.sin(t * 6.2 + phaseOffset));
+  const pGrad = ctx.createRadialGradient(pearlX, pearlY, 0.5, pearlX, pearlY, pearlR);
+  pGrad.addColorStop(0, "#ffffff");
+  pGrad.addColorStop(0.28, variant === 0 ? "#c8f8ff" : "#ffeaa0");
+  pGrad.addColorStop(0.62, variant === 0 ? "rgba(116, 224, 242, 0.45)" : "rgba(238, 192, 82, 0.45)");
+  pGrad.addColorStop(1, "rgba(116, 224, 242, 0)");
+  ctx.fillStyle = pGrad;
+  ctx.beginPath();
+  ctx.arc(pearlX, pearlY, pearlR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(pearlX, pearlY, pearlR * 0.28, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+
+  // Compute world-space snout & tail coordinates for particle emitters
+  const cosA = Math.cos(headAng);
+  const sinA = Math.sin(headAng);
+  const snoutWorldX = neck.x + snoutLocalX * cosA - snoutLocalY * sinA;
+  const snoutWorldY = neck.y + snoutLocalX * sinA + snoutLocalY * cosA;
+  const tail = nodes[count - 1];
+  return { snoutX: snoutWorldX, snoutY: snoutWorldY, tailX: tail.x, tailY: tail.y };
 }
 
 export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
@@ -785,6 +684,9 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+
+    const rig = getDragonRig();
+    const skinner = getSharedSkinner();
 
     let rafId = 0;
     let width = 0;
@@ -810,39 +712,57 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
     }
     window.addEventListener("resize", resize);
 
-    const mainCount = mode === "popup" ? 64 : 54;
-    const jadeCount = 52;
-    const mainNodes: SpineNode[] = Array.from({ length: mainCount }, () => ({ x: 0, y: 0, ang: 0 }));
-    const jadeNodes: SpineNode[] = Array.from({ length: jadeCount }, () => ({ x: 0, y: 0, ang: 0 }));
+    const nodeCount = mode === "popup" ? 68 : 56;
+    const nodesA: SpineNode[] = Array.from({ length: nodeCount }, () => ({
+      x: 0,
+      y: 0,
+      tx: 1,
+      ty: 0,
+      ang: 0,
+    }));
+    const nodesB: SpineNode[] = Array.from({ length: nodeCount }, () => ({
+      x: 0,
+      y: 0,
+      tx: 1,
+      ty: 0,
+      ang: 0,
+    }));
 
-    const maxParticles = mode === "popup" ? 90 : 52;
+    const maxParticles = mode === "popup" ? 86 : 48;
     const particles: SparkParticle[] = Array.from({ length: maxParticles }, () => ({
       x: 0,
       y: 0,
       vx: 0,
       vy: 0,
-      size: 1.5,
-      alpha: 0,
-      life: 0,
+      size: 2,
+      life: 1,
       maxLife: 1,
-      hue: "gold",
+      kind: "cyan",
+      rot: 0,
+      vrot: 0,
     }));
-    let nextParticle = 0;
+    let nextP = 0;
 
-    const spawnSpark = (x: number, y: number, hue: "gold" | "ivory" | "jade") => {
-      const p = particles[nextParticle];
-      nextParticle = (nextParticle + 1) % maxParticles;
+    const spawn = (x: number, y: number, kind: SparkParticle["kind"]) => {
+      const p = particles[nextP];
+      nextP = (nextP + 1) % maxParticles;
       const a = Math.random() * Math.PI * 2;
-      const spd = 8 + Math.random() * 26;
-      p.x = x + (Math.random() - 0.5) * 10;
-      p.y = y + (Math.random() - 0.5) * 10;
+      const spd = kind === "orb" || kind === "filigree" ? 6 + Math.random() * 14 : 10 + Math.random() * 26;
+      p.x = x + (Math.random() - 0.5) * 18;
+      p.y = y + (Math.random() - 0.5) * 18;
       p.vx = Math.cos(a) * spd;
-      p.vy = Math.sin(a) * spd - 12;
-      p.size = 1.1 + Math.random() * (mode === "popup" ? 2.5 : 1.9);
+      p.vy = Math.sin(a) * spd - 10;
+      p.size =
+        kind === "filigree"
+          ? 6 + Math.random() * 6
+          : kind === "orb"
+            ? 2.2 + Math.random() * 2.8
+            : 1.2 + Math.random() * 2.4;
       p.life = 0;
-      p.maxLife = 0.55 + Math.random() * 0.75;
-      p.alpha = 0.95;
-      p.hue = hue;
+      p.maxLife = kind === "orb" || kind === "filigree" ? 0.9 + Math.random() * 0.9 : 0.55 + Math.random() * 0.7;
+      p.kind = kind;
+      p.rot = Math.random() * Math.PI * 2;
+      p.vrot = (Math.random() - 0.5) * 2.4;
     };
 
     const startTime = performance.now();
@@ -854,7 +774,8 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
         document.hidden ||
         document.documentElement.classList.contains("perf-lite") ||
         width < 10 ||
-        height < 10
+        height < 10 ||
+        !rig.ready
       ) {
         prevTime = now;
         return;
@@ -867,105 +788,109 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
       ctx.clearRect(0, 0, width, height);
 
       const darkSurface = mode === "popup" ? true : isDarkTheme();
-      const goldPal = darkSurface ? GOLD_PALETTE_DARK : GOLD_PALETTE_LIGHT;
-
       const cx = width * 0.5;
       const cy = height * 0.5;
-      const rx = mode === "popup" ? Math.min(width * 0.39, 320) : Math.min(width * 0.39, 205);
-      const ry = mode === "popup" ? Math.min(height * 0.33, 118) : Math.min(height * 0.34, 62);
+      const rx = mode === "popup" ? Math.min(width * 0.35, 326) : Math.min(width * 0.36, 206);
+      const ry = mode === "popup" ? Math.min(height * 0.26, 122) : Math.min(height * 0.24, 58);
 
-      // 1. Swirling golden-jade energy halo ribbons framing the text
+      // 1. Swirling ice-cyan & antique-gold halo ribbons framing the lettering
       drawSwirlingHaloRibbons(ctx, cx, cy, rx, ry, t, darkSurface);
 
-      // 2. Main Imperial Golden Dragon slithering 360° clockwise around the text
-      const mainSpeed = mode === "popup" ? 1.12 : 0.88;
-      const mainPhase = t * mainSpeed - Math.PI * 0.55;
-      const mainDTheta = mode === "popup" ? 0.044 : 0.046;
-      const mainRadius = mode === "popup" ? Math.max(7.2, Math.min(10.8, width * 0.0125)) : Math.max(5.8, Math.min(8.2, width * 0.0145));
-      const mainWave = mode === "popup" ? 14 : 9.5;
+      // 2. Primary Razor-Sharp 3D CGI Sovereign Dragon slithering 360° clockwise
+      const speedA = mode === "popup" ? 1.04 : 0.84;
+      const phaseA = t * speedA - Math.PI * 0.55;
+      const arcSpanA = mode === "popup" ? Math.PI * 1.15 : Math.PI * 1.22;
+      const bodyH =
+        mode === "popup"
+          ? Math.max(72, Math.min(108, width * 0.115))
+          : Math.max(58, Math.min(82, width * 0.145));
 
-      buildDragonSpine(
-        mainNodes,
-        mainCount,
+      buildSerpentineSpine(
+        nodesA,
+        nodeCount,
         cx,
         cy,
         rx,
         ry,
-        mainPhase,
-        mainDTheta,
+        phaseA,
+        arcSpanA,
         1,
         t,
-        mainWave,
-        7.2,
+        mode === "popup" ? 13 : 8,
+        6.8,
         0
       );
 
-      // 3. Secondary Jade-Gold Celestial Dragon on pop-up weaving counter-clockwise in outer arc
+      // 3. On pop-up, render Twin Celestial Sovereign Dragon 180° opposite (Song Long Hộ Đạo!)
       if (mode === "popup") {
-        const jadePhase = -t * 0.86 + Math.PI * 0.65;
-        buildDragonSpine(
-          jadeNodes,
-          jadeCount,
+        buildSerpentineSpine(
+          nodesB,
+          nodeCount,
           cx,
           cy,
-          rx * 1.11,
-          ry * 1.14,
-          jadePhase,
-          0.045,
-          -1,
+          rx * 1.05,
+          ry * 1.07,
+          phaseA + Math.PI,
+          Math.PI * 1.1,
+          1,
           t,
-          12,
-          6.4,
-          2.1
+          13,
+          6.2,
+          2.4
         );
-        drawSlitheringDragon(
+        const posB = drawDragonRig(
           ctx,
-          jadeNodes,
-          jadeCount,
-          mainRadius * 0.82,
+          skinner,
+          rig,
+          nodesB,
+          nodeCount,
+          bodyH * 0.9,
+          width,
+          height,
+          dpr,
           t,
-          JADE_PALETTE_DARK,
+          1,
+          0.95,
           true,
-          0.9
+          2.4
         );
-        if (Math.random() < 0.45) {
-          spawnSpark(jadeNodes[0].x, jadeNodes[0].y, "jade");
-          spawnSpark(jadeNodes[jadeCount - 1].x, jadeNodes[jadeCount - 1].y, "jade");
+        if (Math.random() < 0.6) {
+          spawn(posB.snoutX, posB.snoutY, "cyan");
+          spawn(posB.tailX, posB.tailY, Math.random() < 0.28 ? "orb" : "gold");
         }
       }
 
-      // 4. Flapping Celestial Phoenix (Tiên Phượng) gliding 180° opposite the main Golden Dragon
-      const phoenixScale = mode === "popup" ? Math.max(0.82, Math.min(1.15, width / 760)) : Math.max(0.68, Math.min(0.92, width / 560));
-      const phoenixPos = drawFlappingPhoenix(
+      // 4. Render Primary Sovereign Dragon on top
+      const posA = drawDragonRig(
         ctx,
-        cx,
-        cy,
-        rx * 0.98,
-        ry * 1.02,
-        mainPhase + Math.PI,
-        1,
+        skinner,
+        rig,
+        nodesA,
+        nodeCount,
+        bodyH,
+        width,
+        height,
+        dpr,
         t,
-        phoenixScale,
-        darkSurface
+        0,
+        1.0,
+        darkSurface,
+        0
       );
 
-      // 5. Render Main Imperial Golden Dragon on top for maximum regal presence
-      drawSlitheringDragon(ctx, mainNodes, mainCount, mainRadius, t, goldPal, darkSurface, 1);
+      // 5. Emit crystalline orbs, silver filigree rings & cyan-gold sparks (matching image.png atmosphere!)
+      if (Math.random() < (mode === "popup" ? 0.85 : 0.62)) {
+        const midNode = nodesA[Math.floor(Math.random() * nodeCount)];
+        spawn(midNode.x, midNode.y, Math.random() < 0.55 ? "cyan" : "gold");
+        if (Math.random() < 0.34) {
+          spawn(posA.tailX, posA.tailY, Math.random() < 0.32 ? "filigree" : "orb");
+        }
+        if (Math.random() < 0.28) {
+          spawn(posA.snoutX, posA.snoutY, "orb");
+        }
+      }
 
-      // 6. Emit golden/ivory/jade stardust off head, tail flames, and phoenix wings
-      if (Math.random() < (mode === "popup" ? 0.85 : 0.6)) {
-        spawnSpark(mainNodes[0].x, mainNodes[0].y, "ivory");
-        spawnSpark(mainNodes[mainCount - 1].x, mainNodes[mainCount - 1].y, "gold");
-      }
-      if (Math.random() < (mode === "popup" ? 0.65 : 0.42)) {
-        spawnSpark(phoenixPos.x, phoenixPos.y, Math.random() < 0.45 ? "jade" : "gold");
-      }
-
-      // 7. Update & render twinkling stardust particles
-      ctx.save();
-      if (darkSurface) {
-        ctx.globalCompositeOperation = "lighter";
-      }
+      // 6. Update & draw particles (sparks + crystalline water orbs + filigree spirit rings)
       for (let i = 0; i < maxParticles; i++) {
         const p = particles[i];
         if (p.life >= p.maxLife) continue;
@@ -975,23 +900,53 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
 
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        p.vx *= 0.97;
-        p.vy *= 0.97;
+        p.vx *= 0.975;
+        p.vy *= 0.975;
+        p.rot += p.vrot * dt;
 
         const fade = Math.sin(progress * Math.PI);
-        const color =
-          p.hue === "jade"
-            ? `rgba(154, 232, 214, ${(fade * 0.88).toFixed(3)})`
-            : p.hue === "ivory"
-              ? `rgba(255, 250, 230, ${(fade * 0.92).toFixed(3)})`
-              : `rgba(244, 198, 92, ${(fade * 0.9).toFixed(3)})`;
 
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (0.45 + fade * 0.65), 0, Math.PI * 2);
-        ctx.fill();
+        if (p.kind === "orb") {
+          // Translucent crystal droplet orb with specular white highlight (signature detail of reference image)
+          ctx.save();
+          ctx.globalAlpha = fade * (darkSurface ? 0.9 : 0.72);
+          ctx.strokeStyle = darkSurface ? "rgba(210, 246, 255, 0.85)" : "rgba(72, 134, 148, 0.75)";
+          ctx.fillStyle = darkSurface ? "rgba(154, 232, 248, 0.24)" : "rgba(160, 218, 230, 0.26)";
+          ctx.lineWidth = 1.0;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(p.x - p.size * 0.32, p.y - p.size * 0.32, Math.max(0.7, p.size * 0.28), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (p.kind === "filigree") {
+          // Delicate glowing silver-gold spirit ring swirl
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.globalAlpha = fade * (darkSurface ? 0.78 : 0.58);
+          ctx.strokeStyle = darkSurface ? "rgba(225, 240, 250, 0.85)" : "rgba(128, 102, 56, 0.68)";
+          ctx.lineWidth = 1.15;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.size * (0.7 + progress * 0.5), 0, Math.PI * 1.65);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.save();
+          if (darkSurface) ctx.globalCompositeOperation = "lighter";
+          ctx.fillStyle =
+            p.kind === "cyan"
+              ? `rgba(124, 234, 250, ${(fade * 0.92).toFixed(3)})`
+              : `rgba(246, 194, 86, ${(fade * 0.92).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * (0.45 + fade * 0.65), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
       }
-      ctx.restore();
     };
 
     rafId = requestAnimationFrame(frame);
