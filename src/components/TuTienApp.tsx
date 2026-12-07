@@ -74,181 +74,6 @@ function computeTimerSnapshot(
   };
 }
 
-function CelestialDragonSvg({
-  className,
-  idPrefix,
-  variant = "gold",
-}: {
-  className: string;
-  idPrefix: string;
-  variant?: "gold" | "jade";
-}) {
-  const isGold = variant === "gold";
-  const bodyStops = isGold
-    ? ["#fff8dc", "#ecc86e", "#c49234", "#7c5416"]
-    : ["#f2fcf9", "#a8e2d5", "#549e8f", "#285950"];
-  const finStops = isGold
-    ? ["#fff9e2", "#e4b24c", "#9b5d16"]
-    : ["#fff4d4", "#c8e9df", "#4c8c7e"];
-  const outlineColor = isGold ? "rgba(64, 40, 10, 0.58)" : "rgba(16, 48, 42, 0.58)";
-  const scaleHighlight = isGold
-    ? "rgba(255, 249, 224, 0.58)"
-    : "rgba(242, 255, 250, 0.56)";
-  const pearlStops = isGold
-    ? ["#ffffff", "#ffe99f", "rgba(236, 184, 72, 0.45)", "rgba(236, 184, 72, 0)"]
-    : ["#ffffff", "#d5f7ee", "rgba(120, 206, 188, 0.45)", "rgba(120, 206, 188, 0)"];
-
-  return (
-    <svg className={className} viewBox="0 0 260 110" aria-hidden="true">
-      <defs>
-        <linearGradient id={`${idPrefix}-body`} x1="0%" y1="30%" x2="100%" y2="60%">
-          <stop offset="0%" stopColor={bodyStops[3]} />
-          <stop offset="32%" stopColor={bodyStops[2]} />
-          <stop offset="72%" stopColor={bodyStops[1]} />
-          <stop offset="100%" stopColor={bodyStops[0]} />
-        </linearGradient>
-        <linearGradient id={`${idPrefix}-fin`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor={finStops[0]} />
-          <stop offset="55%" stopColor={finStops[1]} />
-          <stop offset="100%" stopColor={finStops[2]} />
-        </linearGradient>
-        <radialGradient id={`${idPrefix}-pearl`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor={pearlStops[0]} />
-          <stop offset="38%" stopColor={pearlStops[1]} />
-          <stop offset="70%" stopColor={pearlStops[2]} />
-          <stop offset="100%" stopColor={pearlStops[3]} />
-        </radialGradient>
-      </defs>
-
-      <g className="td-dragon-body">
-        {/* Multi-tongued flame tail tuft */}
-        <g className="td-dragon-tail">
-          <path
-            fill={`url(#${idPrefix}-fin)`}
-            stroke={outlineColor}
-            strokeWidth="0.7"
-            d="M27 52 C17 44, 11 35, 5 34 C11 41, 14 48, 22 52 C14 52, 8 54, 4 59 C11 58, 18 57, 25 54 C19 60, 16 66, 13 71 C20 66, 25 60, 28 54 Z"
-          />
-        </g>
-
-        {/* Dorsal ridge spines & mane */}
-        <path
-          fill={`url(#${idPrefix}-fin)`}
-          stroke={outlineColor}
-          strokeWidth="0.65"
-          d="M36 40 C34 31, 38 25, 42 23 C41 29, 41 34, 43 37 Z
-             M50 30 C49 20, 54 14, 59 12 C57 19, 57 24, 58 29 Z
-             M65 30 C67 20, 73 15, 78 14 C75 21, 73 26, 73 32 Z
-             M82 44 C87 35, 94 31, 99 31 C94 37, 91 43, 90 48 Z
-             M118 46 C116 34, 122 25, 128 21 C125 29, 125 36, 126 42 Z
-             M136 28 C136 17, 142 10, 148 8 C145 16, 144 22, 145 27 Z
-             M155 29 C159 18, 166 13, 173 12 C168 19, 164 25, 163 32 Z
-             M174 44 C180 35, 187 31, 193 30 C188 37, 184 42, 182 47 Z
-             M192 28 C186 19, 184 12, 187 7 C190 14, 193 20, 197 25 Z"
-        />
-
-        {/* Hindlimb with 3-talon claw and hock flame tuft */}
-        <path
-          fill={`url(#${idPrefix}-body)`}
-          stroke={outlineColor}
-          strokeWidth="0.9"
-          strokeLinejoin="round"
-          d="M92 67 C89 77, 92 84, 102 88 L113 94 L106 90 L114 90 L105 86 L110 83 C101 82, 99 77, 102 68 Z"
-        />
-        <path
-          fill={`url(#${idPrefix}-fin)`}
-          d="M91 74 C85 77, 81 82, 79 87 C84 84, 88 81, 92 78 Z"
-        />
-
-        {/* Sinuous S-curve Eastern dragon body */}
-        <path
-          fill={`url(#${idPrefix}-body)`}
-          stroke={outlineColor}
-          strokeWidth="1.05"
-          strokeLinejoin="round"
-          d="M24 52 C38 35, 52 26, 68 32 C84 38, 88 58, 102 60 C118 62, 126 26, 146 27 C164 28, 166 50, 176 50 C186 50, 192 34, 200 26 L212 31 C204 42, 196 68, 174 68 C156 68, 152 44, 140 43 C126 42, 120 77, 98 76 C78 75, 72 44, 58 40 C44 37, 34 48, 24 52 Z"
-        />
-
-        {/* Dashed luminous inner belly-scale highlight */}
-        <path
-          fill="none"
-          stroke={scaleHighlight}
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeDasharray="6 4"
-          d="M31 51 C46 39, 58 34, 70 39 C84 46, 88 67, 102 68 C118 69, 126 35, 144 35 C160 35, 162 59, 176 59 C186 59, 194 44, 204 32"
-        />
-
-        {/* Forelimb with 3-talon claw and elbow flame tuft */}
-        <path
-          fill={`url(#${idPrefix}-body)`}
-          stroke={outlineColor}
-          strokeWidth="0.9"
-          strokeLinejoin="round"
-          d="M174 61 C172 72, 176 80, 187 84 L200 90 L191 85 L201 84 L190 80 L196 76 C185 76, 181 70, 184 61 Z"
-        />
-        <path
-          fill={`url(#${idPrefix}-fin)`}
-          d="M173 68 C166 71, 161 76, 159 82 C164 78, 169 75, 174 72 Z"
-        />
-
-        {/* Branched stag antlers */}
-        <path
-          fill="none"
-          stroke={`url(#${idPrefix}-fin)`}
-          strokeWidth="2.1"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M204 22 C197 14, 188 10, 178 8 M194 14 C191 9, 188 6, 184 4 M209 21 C204 13, 197 9, 190 7"
-        />
-
-        {/* Flowing cheek mane */}
-        <path
-          fill={`url(#${idPrefix}-fin)`}
-          stroke={outlineColor}
-          strokeWidth="0.65"
-          d="M202 25 C195 21, 190 19, 185 20 C190 23, 194 26, 198 28 Z
-             M203 33 C196 34, 190 36, 186 40 C192 39, 198 38, 203 36 Z"
-        />
-
-        {/* Fierce Eastern dragon head & roaring jaw */}
-        <path
-          fill={`url(#${idPrefix}-body)`}
-          stroke={outlineColor}
-          strokeWidth="1.05"
-          strokeLinejoin="round"
-          d="M198 26 C203 19, 212 18, 219 21 L230 22 C233 20, 236 22, 235 26 C233 28, 228 29, 221 29 L217 31 L229 35 C227 38, 222 39, 216 37 L207 34 Z"
-        />
-
-        {/* Beard flame tuft under chin */}
-        <path
-          fill={`url(#${idPrefix}-fin)`}
-          d="M214 36 C212 41, 208 44, 204 46 C208 42, 210 38, 211 35 Z"
-        />
-
-        {/* Glowing dragon eye */}
-        <ellipse cx="215" cy="24.5" rx="2.4" ry="1.5" fill="#fffdf5" />
-        <circle cx="215.6" cy="24.5" r="0.85" fill="#281604" />
-
-        {/* Two undulating dragon whiskers reaching toward the pearl */}
-        <path
-          fill="none"
-          stroke={bodyStops[0]}
-          strokeWidth="1.15"
-          strokeLinecap="round"
-          d="M231 24 C237 19, 241 26, 245 25 M229 28 C236 33, 240 28, 245 31"
-        />
-      </g>
-
-      {/* Flaming Dragon Pearl (Long Châu) */}
-      <g className="td-dragon-pearl">
-        <circle cx="250" cy="33" r="9" fill={`url(#${idPrefix}-pearl)`} />
-        <circle cx="250" cy="33" r="3.4" fill="#fffef4" />
-      </g>
-    </svg>
-  );
-}
-
 /** Isolated 1s ticker: only this tiny component re-renders each second, not the whole app. */
 const MiniCountdown = React.memo(function MiniCountdown({
   session,
@@ -1225,20 +1050,32 @@ export function TuTienApp() {
               <div className="row-wrap" style={{ gap: 12 }}>
                 {user.isThienDao ? (
                   <div className="td-title-stage">
+                    <img
+                      className="td-title-halo-img"
+                      src="/images/thien-dao-halo.png"
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                    />
+                    <span className="td-title-orbit-ring" aria-hidden="true" />
                     <span className="td-title-aura" aria-hidden="true" />
                     <span className="td-title-cloud td-title-cloud-1" aria-hidden="true" />
                     <span className="td-title-cloud td-title-cloud-2" aria-hidden="true" />
-                    <CelestialDragonSvg
-                      className="td-title-dragon td-title-dragon-main"
-                      idPrefix="td-title-gold"
-                      variant="gold"
+                    <img
+                      className="td-title-creature td-title-dragon-img"
+                      src="/images/thien-dao-dragon.png"
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
                     />
-                    <CelestialDragonSvg
-                      className="td-title-dragon td-title-dragon-echo"
-                      idPrefix="td-title-jade"
-                      variant="jade"
+                    <img
+                      className="td-title-creature td-title-phoenix-img"
+                      src="/images/thien-dao-phoenix.png"
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
                     />
-                    {[1, 2, 3, 4, 5, 6].map((n) => (
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
                       <span
                         key={`ts${n}`}
                         className={`td-title-spark td-title-spark-${n}`}
@@ -1565,6 +1402,14 @@ export function TuTienApp() {
           >
             {joinPopup.isThienDao ? (
               <>
+                <img
+                  className="td-popup-halo-img"
+                  src="/images/thien-dao-halo.png"
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                />
+                <span className="td-popup-orbit-ring" aria-hidden="true" />
                 <span className="td-dao-halo" aria-hidden="true" />
                 <span className="td-blast-core" aria-hidden="true" />
                 <span className="td-shockwave" aria-hidden="true" />
@@ -1604,20 +1449,26 @@ export function TuTienApp() {
                   </svg>
                 ))}
 
-                <CelestialDragonSvg
-                  className="td-popup-dragon td-dragon-1"
-                  idPrefix="td-pop-gold-1"
-                  variant="gold"
+                <img
+                  className="td-popup-creature td-dragon-1"
+                  src="/images/thien-dao-dragon.png"
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
                 />
-                <CelestialDragonSvg
-                  className="td-popup-dragon td-dragon-2"
-                  idPrefix="td-pop-jade-2"
-                  variant="jade"
+                <img
+                  className="td-popup-creature td-phoenix-1"
+                  src="/images/thien-dao-phoenix.png"
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
                 />
-                <CelestialDragonSvg
-                  className="td-popup-dragon td-dragon-3"
-                  idPrefix="td-pop-gold-3"
-                  variant="gold"
+                <img
+                  className="td-popup-creature td-dragon-2"
+                  src="/images/thien-dao-dragon.png"
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
                 />
 
                 {[1, 2, 3, 4, 5, 6, 7].map((n) => (
