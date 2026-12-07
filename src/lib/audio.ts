@@ -76,6 +76,7 @@ class XianxiaAudioEngine {
   private ambientNode: AudioNode | null = null;
   private ambientGain: GainNode | null = null;
   private customAudio: HTMLAudioElement | null = null;
+  private customAudioScale = 1;
   private currentAmbientKey = "";
   private volume = 0.6;
 
@@ -102,7 +103,7 @@ class XianxiaAudioEngine {
       this.ambientGain.gain.value = this.volume * 0.28;
     }
     if (this.customAudio) {
-      this.customAudio.volume = this.volume;
+      this.customAudio.volume = Math.max(0, Math.min(1, this.volume * this.customAudioScale));
     }
   }
 
@@ -359,9 +360,12 @@ class XianxiaAudioEngine {
       if (!resolvedUrl || typeof window === "undefined") return;
       // YouTube links are played by the embedded YouTube iframe player
       if (extractYouTubeId(resolvedUrl)) return;
+      const isDaoHuu =
+        mode === "daohuu" || resolvedUrl.toLowerCase().includes("daohuu.mp3");
+      this.customAudioScale = isDaoHuu ? 0.56 : 1;
       const audio = new Audio(resolvedUrl);
       audio.loop = true;
-      audio.volume = this.volume;
+      audio.volume = Math.max(0, Math.min(1, this.volume * this.customAudioScale));
       audio.play().catch(() => {});
       this.customAudio = audio;
       this.currentAmbientKey = key;
@@ -413,6 +417,7 @@ class XianxiaAudioEngine {
 
   stopAmbient() {
     this.currentAmbientKey = "";
+    this.customAudioScale = 1;
     if (this.ambientNode) {
       try {
         (this.ambientNode as AudioBufferSourceNode).stop();

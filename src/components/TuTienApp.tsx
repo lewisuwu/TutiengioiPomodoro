@@ -377,7 +377,7 @@ export function TuTienApp() {
 
       audio.pause();
       audio.currentTime = 0;
-      audio.volume = 0.72;
+      audio.volume = 0.35;
 
       const tryPlay = () => {
         const p = audio.play();
