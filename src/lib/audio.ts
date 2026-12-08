@@ -146,24 +146,24 @@ class XianxiaAudioEngine {
     });
   }
 
-  /** Synthesize an epic deep explosion + thunder shock + celestial chime for Thiên Đạo Lewis broadcasts */
+  /** Synthesize a gentle, refined celestial boom + chime for Thiên Đạo Lewis pop-ups */
   playThienDaoBoom() {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    const volScale = Math.max(0.45, this.volume);
+    const volScale = Math.max(0.14, Math.min(0.32, this.volume * 0.38));
 
-    // 1. Deeper sub-bass detonation impact (175 Hz -> 26 Hz over 0.68s)
+    // 1. Soft warm low thump (150 Hz -> 32 Hz over 0.55s)
     const impactOsc = ctx.createOscillator();
     const impactGain = ctx.createGain();
     impactOsc.type = "triangle";
-    impactOsc.frequency.setValueAtTime(175, now);
-    impactOsc.frequency.exponentialRampToValueAtTime(26, now + 0.68);
+    impactOsc.frequency.setValueAtTime(150, now);
+    impactOsc.frequency.exponentialRampToValueAtTime(32, now + 0.55);
 
     impactGain.gain.setValueAtTime(0.0001, now);
-    impactGain.gain.exponentialRampToValueAtTime(0.42 * volScale, now + 0.012);
-    impactGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+    impactGain.gain.exponentialRampToValueAtTime(0.18 * volScale, now + 0.015);
+    impactGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.58);
 
     impactOsc.connect(impactGain);
     impactGain.connect(ctx.destination);
@@ -176,14 +176,14 @@ class XianxiaAudioEngine {
       }
     };
     impactOsc.start(now);
-    impactOsc.stop(now + 0.74);
+    impactOsc.stop(now + 0.6);
 
-    // 2. Dual-stage explosion noise burst (0.85s): lowpass 520 Hz rumble + bandpass 1100 Hz shock crack
-    const bufLen = Math.floor(ctx.sampleRate * 0.85);
+    // 2. Subtle misty air sweep (0.65s) instead of harsh loud crack
+    const bufLen = Math.floor(ctx.sampleRate * 0.65);
     const buffer = ctx.createBuffer(1, bufLen, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufLen; i++) {
-      const env = Math.pow(1 - i / bufLen, 2.0);
+      const env = Math.pow(1 - i / bufLen, 2.2);
       data[i] = (Math.random() * 2 - 1) * env;
     }
 
@@ -191,9 +191,9 @@ class XianxiaAudioEngine {
     rumbleSrc.buffer = buffer;
     const rumbleFilter = ctx.createBiquadFilter();
     rumbleFilter.type = "lowpass";
-    rumbleFilter.frequency.value = 520;
+    rumbleFilter.frequency.value = 420;
     const rumbleGain = ctx.createGain();
-    rumbleGain.gain.value = 0.38 * volScale;
+    rumbleGain.gain.value = 0.14 * volScale;
     rumbleSrc.connect(rumbleFilter);
     rumbleFilter.connect(rumbleGain);
     rumbleGain.connect(ctx.destination);
@@ -212,11 +212,11 @@ class XianxiaAudioEngine {
     crackSrc.buffer = buffer;
     const crackFilter = ctx.createBiquadFilter();
     crackFilter.type = "bandpass";
-    crackFilter.frequency.value = 1100;
-    crackFilter.Q.value = 0.75;
+    crackFilter.frequency.value = 960;
+    crackFilter.Q.value = 0.85;
     const crackGain = ctx.createGain();
-    crackGain.gain.setValueAtTime(0.32 * volScale, now);
-    crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    crackGain.gain.setValueAtTime(0.095 * volScale, now);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
     crackSrc.connect(crackFilter);
     crackFilter.connect(crackGain);
     crackGain.connect(ctx.destination);
@@ -231,7 +231,7 @@ class XianxiaAudioEngine {
     };
     crackSrc.start(now);
 
-    // 3. Resonant golden celestial bell chord
+    // 3. Soft resonant golden celestial bell chord
     const chord = [392.0, 587.33, 783.99, 1174.66];
     chord.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
@@ -240,10 +240,10 @@ class XianxiaAudioEngine {
       osc.type = "sine";
       osc.frequency.setValueAtTime(freq, start);
 
-      const peak = (0.16 * volScale) / (1 + idx * 0.25);
+      const peak = (0.095 * volScale) / (1 + idx * 0.25);
       gain.gain.setValueAtTime(0.0001, start);
       gain.gain.exponentialRampToValueAtTime(peak, start + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.9);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.65);
 
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -256,7 +256,7 @@ class XianxiaAudioEngine {
         }
       };
       osc.start(start);
-      osc.stop(start + 1.95);
+      osc.stop(start + 1.7);
     });
   }
 

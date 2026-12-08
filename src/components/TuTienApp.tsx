@@ -1139,6 +1139,11 @@ export function TuTienApp() {
               setTasks={setTasks}
               activeBots={world?.activeBots || EMPTY_BOTS}
               cultivatorLeaderboard={world?.cultivatorLeaderboard || EMPTY_LEADERS}
+              dailyQuote={world?.dailyQuote ?? null}
+              onDailyQuoteUpdated={(nextQuote) => {
+                setWorld((prev) => (prev ? { ...prev, dailyQuote: nextQuote } : prev));
+                void fetchWorld();
+              }}
               onRefreshAll={fetchAll}
               onNotify={notify}
               onUpdatePreferences={handleUpdatePreferences}
@@ -1185,6 +1190,12 @@ export function TuTienApp() {
           {tab === "thiendao" && user.isThienDao && (
             <ThienDaoPanel
               user={user}
+              dailyQuote={world?.dailyQuote ?? null}
+              onDailyQuoteUpdated={(nextQuote) => {
+                setWorld((prev) => (prev ? { ...prev, dailyQuote: nextQuote } : prev));
+                void fetchWorld();
+              }}
+              onRefreshWorld={fetchWorld}
               onRefreshAll={fetchAll}
               onNotify={notify}
               onReplayGate={replayImmortalGate}

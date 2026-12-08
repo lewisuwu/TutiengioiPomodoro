@@ -307,3 +307,13 @@ export function parsePreferences(raw?: string | null): UserPreferences {
     return { ...DEFAULT_PREFERENCES };
   }
 }
+
+/**
+ * Returns YYYY-MM-DD in Vietnam time (Asia/Ho_Chi_Minh, UTC+7)
+ * so daily Thiên Đạo quotes reset cleanly at 00:00 Vietnam midnight.
+ */
+export function getVietnamDateKey(date: Date = new Date()): string {
+  const vnMs = date.getTime() + 7 * 60 * 60 * 1000;
+  return new Date(vnMs).toISOString().slice(0, 10);
+}
+

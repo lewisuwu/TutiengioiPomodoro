@@ -1,20 +1,25 @@
 "use client";
 
-import React, { useState } from "react";
-import { MORTAL_REALM, REALMS } from "@/lib/realms";
-import type { UserProfile } from "@/lib/types";
+import React, { useEffect, useState } from "react";
+import { getVietnamDateKey, MORTAL_REALM, REALMS } from "@/lib/realms";
+import type { DailyQuoteItem, UserProfile } from "@/lib/types";
 import {
   Crown,
   DoorOpen,
   Flame,
   Music,
+  Quote,
   Send,
   Sparkles,
+  Trash2,
   Zap,
 } from "lucide-react";
 
 interface ThienDaoPanelProps {
   user: UserProfile;
+  dailyQuote?: DailyQuoteItem | null;
+  onDailyQuoteUpdated?: (quote: DailyQuoteItem | null) => void;
+  onRefreshWorld?: () => Promise<void>;
   onRefreshAll: () => Promise<void>;
   onNotify: (msg: string) => void;
   onReplayGate: () => void;
@@ -26,8 +31,17 @@ interface ThienDaoPanelProps {
 
 const ALL_LEVEL_OPTIONS = [MORTAL_REALM, ...REALMS];
 
+const QUOTE_SUGGESTIONS = [
+  "Tâm tĩnh như thủy, đạo tự thành; một niệm chuyên nhất, vạn kiếp thông minh.",
+  "Đừng sợ tiến chậm, chỉ sợ dừng chân; mỗi khắc bế quan đều đưa đạo hữu tiến gần Tiên Đạo.",
+  "Gió lớn chẳng lay người vững tâm, tạp niệm chẳng loạn kẻ chuyên cần.",
+];
+
 export function ThienDaoPanel({
   user,
+  dailyQuote,
+  onDailyQuoteUpdated,
+  onRefreshWorld,
   onRefreshAll,
   onNotify,
   onReplayGate,
@@ -45,7 +59,16 @@ export function ThienDaoPanel({
   );
   const [streakInput, setStreakInput] = useState<number>(user.streakDays);
   const [broadcastMsg, setBroadcastMsg] = useState("");
+  const [quoteInput, setQuoteInput] = useState(dailyQuote?.message || "");
   const [busy, setBusy] = useState(false);
+
+  const todayKey = getVietnamDateKey();
+  const activeQuote =
+    dailyQuote && dailyQuote.dateKey === todayKey ? dailyQuote : null;
+
+  useEffect(() => {
+    setQuoteInput(activeQuote?.message || "");
+  }, [activeQuote?.message]);
 
   async function callThienDao(payload: Record<string, unknown>) {
     setBusy(true);
@@ -58,10 +81,14 @@ export function ThienDaoPanel({
       const data = await res.json();
       if (!res.ok) {
         onNotify(data.error || "Thao tác Thiên Đạo thất bại.");
-        return;
+        return null;
+      }
+      if ("dailyQuote" in data) {
+        onDailyQuoteUpdated?.(data.dailyQuote ?? null);
       }
       if (data.message) onNotify(data.message);
-      await onRefreshAll();
+      await Promise.all([onRefreshAll(), onRefreshWorld ? onRefreshWorld() : Promise.resolve()]);
+      return data;
     } finally {
       setBusy(false);
     }
@@ -78,7 +105,7 @@ export function ThienDaoPanel({
                 Thiên Đạo Điện — Quyền Năng Tối Cao (Chỉ dành cho Lewis)
               </h2>
               <p className="surface-subtitle">
-                Tự do điều chỉnh cảnh giới, Linh Khí, số lần hủy và kích hoạt mọi hiệu ứng để kiểm thử tức thì.
+                Tự do điều chỉnh cảnh giới, Linh Khí, ban Thánh Ngôn hằng ngày và kích hoạt mọi hiệu ứng tức thì.
               </p>
             </div>
           </div>
@@ -86,6 +113,102 @@ export function ThienDaoPanel({
             Role: Thiên Đạo
           </span>
         </div>
+      </section>
+
+      {/* Daily Thiên Đạo Quote Decree (Persists until 00:00 Vietnam midnight) */}
+      <section className="surface stack-md">
+        <div className="surface-header" style={{ marginBottom: 4 }}>
+          <div>
+            <h2>Ban Thánh Ngôn Thiên Đạo Hôm Nay (Quote)</h2>
+            <p className="surface-subtitle">
+              Hiển thị nổi bật tại khung giữa Bế Quan cho toàn bộ đạo hữu và tự động giữ nguyên tới khi sang ngày mới (00:00 giờ VN).
+            </p>
+          </div>
+          <Quote size={18} color="var(--accent-gold)" />
+        </div>
+
+        {activeQuote && (
+          <div className="td-panel-quote-preview">
+            <div className="row-wrap" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+              <span className="tag" style={{ color: "var(--accent-gold)" }}>
+                ✦ Đang lưu giữ hôm nay ({activeQuote.dateKey})
+              </span>
+              <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                Tự động hết hạn lúc 00:00 ngày mới
+              </span>
+            </div>
+            <p className="font-serif" style={{ fontSize: "1rem", fontStyle: "italic", color: "var(--text-primary)" }}>
+              “{activeQuote.message}”
+            </p>
+          </div>
+        )}
+
+        <form
+          className="stack-sm"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!quoteInput.trim()) return;
+            await callThienDao({
+              action: "set_daily_quote",
+              message: quoteInput.trim(),
+            });
+          }}
+        >
+          <textarea
+            id="td-daily-quote-input"
+            className="input"
+            rows={2}
+            maxLength={260}
+            style={{ width: "100%", resize: "vertical", minHeight: 68, lineHeight: 1.5 }}
+            placeholder="Nhập câu nói (Thánh Ngôn / Quote) do Thiên Đạo ban xuống cho ngày hôm nay..."
+            value={quoteInput}
+            onChange={(e) => setQuoteInput(e.target.value)}
+          />
+
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <span style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}>Gợi ý nhanh:</span>
+            {QUOTE_SUGGESTIONS.map((s, idx) => (
+              <button
+                key={idx}
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ fontSize: "0.75rem", padding: "4px 10px" }}
+                onClick={() => setQuoteInput(s)}
+              >
+                Mẫu {idx + 1}
+              </button>
+            ))}
+          </div>
+
+          <div className="row-wrap" style={{ justifyContent: "space-between", gap: 10 }}>
+            <span style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}>
+              {quoteInput.trim().length}/260 ký tự
+            </span>
+            <div className="row-wrap" style={{ gap: 8 }}>
+              {activeQuote && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy}
+                  onClick={() => callThienDao({ action: "clear_daily_quote" })}
+                  id="td-btn-clear-quote"
+                >
+                  <Trash2 size={14} />
+                  Thu Hồi
+                </button>
+              )}
+              <button
+                type="submit"
+                className="btn btn-gold btn-sm"
+                disabled={busy || !quoteInput.trim()}
+                id="td-btn-set-quote"
+              >
+                <Sparkles size={14} />
+                {activeQuote ? "Cập Nhật Thánh Ngôn Hôm Nay" : "Ban Thánh Ngôn Hôm Nay"}
+              </button>
+            </div>
+          </div>
+        </form>
       </section>
 
       {/* 1-Click Visual & Audio Effect Testers */}

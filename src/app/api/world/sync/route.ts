@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getActiveMeditatingBots, simulateWorldBots } from "@/lib/botSimulator";
-import { getRealmByLevel } from "@/lib/realms";
+import { getRealmByLevel, getVietnamDateKey } from "@/lib/realms";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -10,6 +10,8 @@ export async function GET() {
   try {
     await simulateWorldBots();
 
+    const todayKey = getVietnamDateKey();
+
     const [
       activeBots,
       activeRealSessions,
@@ -17,6 +19,7 @@ export async function GET() {
       topCultivators,
       realUsers,
       logs,
+      todayQuote,
     ] = await Promise.all([
       getActiveMeditatingBots(),
       prisma.focusSession.findMany({
@@ -49,8 +52,19 @@ export async function GET() {
         include: { sect: { select: { id: true, name: true, accentColor: true } } },
       }),
       prisma.worldLog.findMany({
+        where: { eventType: { not: "THIEN_DAO_QUOTE" } },
         orderBy: { createdAt: "desc" },
         take: 25,
+      }),
+      prisma.worldLog.findFirst({
+        where: {
+          eventType: "THIEN_DAO_QUOTE",
+          sectName: todayKey,
+        },
+        orderBy: { createdAt: "desc" },
+        include: {
+          user: { select: { daoHieu: true } },
+        },
       }),
     ]);
 
@@ -130,6 +144,15 @@ export async function GET() {
           };
         }),
         worldLogs: logs,
+        dailyQuote: todayQuote
+          ? {
+              id: todayQuote.id,
+              dateKey: todayQuote.sectName || todayKey,
+              message: todayQuote.message,
+              author: todayQuote.user?.daoHieu || "Thiên Đạo Lewis",
+              createdAt: todayQuote.createdAt.toISOString(),
+            }
+          : null,
       },
       {
         headers: {

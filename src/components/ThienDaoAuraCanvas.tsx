@@ -532,7 +532,7 @@ function drawInwardDiveVortex(
 ) {
   if (diveOverall <= 0.01 || diveOverall >= 0.99) return;
   const bell = Math.sin(diveOverall * Math.PI);
-  const maxR = 92 * (0.45 + 0.55 * (1 - diveOverall));
+  const maxR = 64 * (0.45 + 0.55 * (1 - diveOverall));
 
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
@@ -557,7 +557,7 @@ function drawInwardDiveVortex(
       arm % 2 === 0
         ? `rgba(148, 240, 252, ${(0.62 * bell).toFixed(3)})`
         : `rgba(246, 212, 124, ${(0.58 * bell).toFixed(3)})`;
-    ctx.lineWidth = 2.2 * bell;
+    ctx.lineWidth = 1.9 * bell;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.arc(0, 0, maxR * 0.58, 0, Math.PI * 0.95);
@@ -863,8 +863,8 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
       const darkSurface = mode === "popup" ? true : isDarkTheme();
       const cx = width * 0.5;
       const cy = height * 0.5;
-      const rx = mode === "popup" ? Math.min(width * 0.35, 322) : Math.min(width * 0.36, 202);
-      const ry = mode === "popup" ? Math.min(height * 0.25, 118) : Math.min(height * 0.22, 50);
+      const rx = mode === "popup" ? Math.min(width * 0.37, 242) : Math.min(width * 0.36, 202);
+      const ry = mode === "popup" ? Math.min(height * 0.28, 80) : Math.min(height * 0.22, 50);
 
       // Pop-up exit choreography: at t = 6.5s -> 8.3s, the dragon spirals & dives into the pop-up center!
       const exitStartSec = mode === "popup" ? 6.5 : null;
@@ -884,10 +884,10 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
       // 3. Single Razor-Sharp 3D CGI Sovereign Dragon slithering 360° clockwise (diving inward at pop-up end)
       const speedA = mode === "popup" ? 1.06 : 0.84;
       const phaseA = t * speedA - Math.PI * 0.55;
-      const arcSpanA = mode === "popup" ? Math.PI * 1.15 : Math.PI * 1.22;
+      const arcSpanA = mode === "popup" ? Math.PI * 1.1 : Math.PI * 1.22;
       const bodyH =
         mode === "popup"
-          ? Math.max(72, Math.min(106, width * 0.114))
+          ? Math.max(40, Math.min(52, width * 0.078))
           : Math.max(52, Math.min(72, width * 0.128));
 
       buildSerpentineSpine(
@@ -903,7 +903,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
         arcSpanA,
         1,
         t,
-        mode === "popup" ? 13 : 7.5,
+        mode === "popup" ? 7.5 : 7.5,
         6.8,
         0,
         exitStartSec

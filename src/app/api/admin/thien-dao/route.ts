@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import {
   getNextRealm,
   getRealmByLevel,
+  getVietnamDateKey,
   parsePreferences,
   REALMS,
 } from "@/lib/realms";
@@ -140,6 +141,58 @@ export async function POST(request: Request) {
       return NextResponse.json({
         ok: true,
         message: `Đã phát truyền âm Thiên Đạo: "${message}"`,
+      });
+    }
+
+    if (action === "set_daily_quote") {
+      const message = String(body.message || "").trim().slice(0, 260);
+      if (!message) {
+        return NextResponse.json(
+          { error: "Hãy nhập nội dung câu nói (Thánh Ngôn) muốn ban xuống." },
+          { status: 400 }
+        );
+      }
+      const todayKey = getVietnamDateKey();
+      await prisma.worldLog.deleteMany({
+        where: {
+          eventType: "THIEN_DAO_QUOTE",
+          sectName: todayKey,
+        },
+      });
+      const created = await prisma.worldLog.create({
+        data: {
+          userId: user.id,
+          sectName: todayKey,
+          eventType: "THIEN_DAO_QUOTE",
+          message,
+          createdAt: new Date(),
+        },
+      });
+      return NextResponse.json({
+        ok: true,
+        dailyQuote: {
+          id: created.id,
+          dateKey: todayKey,
+          message: created.message,
+          author: user.daoHieu || "Thiên Đạo Lewis",
+          createdAt: created.createdAt.toISOString(),
+        },
+        message: "Đã ban Thánh Ngôn Thiên Đạo cho hôm nay (lưu giữ tới 00:00 ngày mới)!",
+      });
+    }
+
+    if (action === "clear_daily_quote") {
+      const todayKey = getVietnamDateKey();
+      await prisma.worldLog.deleteMany({
+        where: {
+          eventType: "THIEN_DAO_QUOTE",
+          sectName: todayKey,
+        },
+      });
+      return NextResponse.json({
+        ok: true,
+        dailyQuote: null,
+        message: "Đã thu hồi Thánh Ngôn Thiên Đạo hôm nay.",
       });
     }
 

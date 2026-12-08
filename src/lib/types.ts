@@ -119,6 +119,14 @@ export interface RecentLoginItem {
   timestamp: number;
 }
 
+export interface DailyQuoteItem {
+  id: string;
+  dateKey: string;
+  message: string;
+  author: string;
+  createdAt: string;
+}
+
 export interface WorldSyncData {
   syncedAt: string;
   activeBots: ActiveBotItem[];
@@ -127,6 +135,7 @@ export interface WorldSyncData {
   realMembers: RealMemberItem[];
   worldLogs: WorldLogItem[];
   recentLogins?: RecentLoginItem[];
+  dailyQuote?: DailyQuoteItem | null;
 }
 
 export interface BroadcastItem {

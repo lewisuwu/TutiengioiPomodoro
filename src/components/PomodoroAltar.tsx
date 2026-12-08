@@ -3,10 +3,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { audioEngine, extractYouTubeId } from "@/lib/audio";
 import { pipTimer } from "@/lib/pipTimer";
-import { calculateFocusExp } from "@/lib/realms";
+import { calculateFocusExp, getVietnamDateKey } from "@/lib/realms";
 import type {
   ActiveBotItem,
   CultivatorRankItem,
+  DailyQuoteItem,
   FocusSessionItem,
   TaskItem,
   UserProfile,
@@ -15,9 +16,11 @@ import {
   CheckCircle2,
   Flame,
   Music,
+  Pencil,
   PictureInPicture2,
   Play,
   Plus,
+  Quote,
   Sparkles,
   Square,
   Trash2,
@@ -27,6 +30,7 @@ import {
   VolumeX,
   Wind,
   CloudRain,
+  X,
 } from "lucide-react";
 
 interface PomodoroAltarProps {
@@ -37,6 +41,8 @@ interface PomodoroAltarProps {
   setTasks: React.Dispatch<React.SetStateAction<TaskItem[]>>;
   activeBots: ActiveBotItem[];
   cultivatorLeaderboard: CultivatorRankItem[];
+  dailyQuote?: DailyQuoteItem | null;
+  onDailyQuoteUpdated?: (quote: DailyQuoteItem | null) => void;
   onRefreshAll: () => Promise<void>;
   onNotify: (msg: string) => void;
   onUpdatePreferences: (partial: Record<string, unknown>, immediate?: boolean) => Promise<void>;
@@ -56,6 +62,8 @@ export function PomodoroAltar({
   setTasks,
   activeBots,
   cultivatorLeaderboard,
+  dailyQuote,
+  onDailyQuoteUpdated,
   onRefreshAll,
   onNotify,
   onUpdatePreferences,
@@ -77,6 +85,74 @@ export function PomodoroAltar({
     plannedMinutes * 60
   );
   const [busy, setBusy] = useState(false);
+
+  // Track Vietnam date key so daily Thiên Đạo quote auto-clears right at 00:00 new day
+  const [todayVnKey, setTodayVnKey] = useState<string>(() => getVietnamDateKey());
+  const [quoteEditorOpen, setQuoteEditorOpen] = useState(false);
+  const [quoteDraft, setQuoteDraft] = useState("");
+  const [quoteSaving, setQuoteSaving] = useState(false);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      const nextKey = getVietnamDateKey();
+      setTodayVnKey((prev) => (prev === nextKey ? prev : nextKey));
+    }, 60_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const activeDailyQuote =
+    dailyQuote && dailyQuote.dateKey === todayVnKey ? dailyQuote : null;
+
+  async function handleSaveDailyQuote(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = quoteDraft.trim();
+    if (!cleaned || quoteSaving) return;
+    setQuoteSaving(true);
+    try {
+      const res = await fetch("/api/admin/thien-dao", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set_daily_quote", message: cleaned }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onNotify(data.error || "Không thể ban Thánh Ngôn Thiên Đạo.");
+        return;
+      }
+      onDailyQuoteUpdated?.(data.dailyQuote ?? null);
+      setQuoteEditorOpen(false);
+      if (data.message) onNotify(data.message);
+    } catch {
+      onNotify("Lỗi kết nối khi ban Thánh Ngôn Thiên Đạo.");
+    } finally {
+      setQuoteSaving(false);
+    }
+  }
+
+  async function handleClearDailyQuote() {
+    if (quoteSaving) return;
+    setQuoteSaving(true);
+    try {
+      const res = await fetch("/api/admin/thien-dao", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "clear_daily_quote" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onNotify(data.error || "Không thể thu hồi Thánh Ngôn.");
+        return;
+      }
+      onDailyQuoteUpdated?.(null);
+      setQuoteDraft("");
+      setQuoteEditorOpen(false);
+      if (data.message) onNotify(data.message);
+    } catch {
+      onNotify("Lỗi kết nối khi thu hồi Thánh Ngôn.");
+    } finally {
+      setQuoteSaving(false);
+    }
+  }
 
   // Live 1-second ticker so meditating Bots visibly count down in real time
   const [botTickSec, setBotTickSec] = useState(0);
@@ -601,6 +677,107 @@ export function PomodoroAltar({
               )}
             </div>
           </div>
+
+          {/* Center Frame: Thiên Đạo Ban Thánh Ngôn Hôm Nay (stays until 00:00 new day) */}
+          {(activeDailyQuote || user.isThienDao) && (
+            <div className="td-daily-quote-slot" id="thien-dao-daily-quote">
+              {quoteEditorOpen && user.isThienDao ? (
+                <form className="td-daily-quote-editor" onSubmit={handleSaveDailyQuote}>
+                  <div className="td-daily-quote-editor-head">
+                    <span className="td-daily-quote-kicker">
+                      <Quote size={13} />
+                      Ban Thánh Ngôn Thiên Đạo Hôm Nay
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      onClick={() => setQuoteEditorOpen(false)}
+                      aria-label="Đóng"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                  <textarea
+                    className="input td-daily-quote-textarea"
+                    rows={2}
+                    maxLength={260}
+                    placeholder="Viết câu nói (quote) Thiên Đạo ban xuống — lưu giữ cố định tới 00:00 ngày mới..."
+                    value={quoteDraft}
+                    onChange={(e) => setQuoteDraft(e.target.value)}
+                    autoFocus
+                  />
+                  <div className="td-daily-quote-editor-actions">
+                    <span className="td-daily-quote-charcount">
+                      {quoteDraft.trim().length}/260 • Giữ đến 00:00 ngày mới
+                    </span>
+                    <div className="row-wrap" style={{ gap: 6 }}>
+                      {activeDailyQuote && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={quoteSaving}
+                          onClick={handleClearDailyQuote}
+                        >
+                          <Trash2 size={13} />
+                          Thu Hồi
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        className="btn btn-gold btn-sm"
+                        disabled={quoteSaving || !quoteDraft.trim()}
+                      >
+                        <Sparkles size={13} />
+                        Ban Xuống
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              ) : activeDailyQuote ? (
+                <div className="td-daily-quote-card">
+                  <div className="td-daily-quote-kicker">
+                    <span aria-hidden="true">✦</span>
+                    <span>Thánh Ngôn Thiên Đạo</span>
+                    <span aria-hidden="true">✦</span>
+                  </div>
+                  <blockquote className="td-daily-quote-text font-serif">
+                    “{activeDailyQuote.message}”
+                  </blockquote>
+                  <div className="td-daily-quote-meta">
+                    — {activeDailyQuote.author} • Lưu giữ tới 00:00 ngày mới
+                  </div>
+                  {user.isThienDao && (
+                    <button
+                      type="button"
+                      className="td-daily-quote-edit-btn"
+                      title="Sửa hoặc thu hồi Thánh Ngôn hôm nay"
+                      onClick={() => {
+                        setQuoteDraft(activeDailyQuote.message);
+                        setQuoteEditorOpen(true);
+                      }}
+                    >
+                      <Pencil size={12} />
+                      <span>Sửa</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                user.isThienDao && (
+                  <button
+                    type="button"
+                    className="td-daily-quote-trigger"
+                    onClick={() => {
+                      setQuoteDraft("");
+                      setQuoteEditorOpen(true);
+                    }}
+                  >
+                    <Quote size={14} />
+                    <span>✦ Ban Thánh Ngôn Thiên Đạo Hôm Nay (giữ đến qua ngày mới)</span>
+                  </button>
+                )
+              )}
+            </div>
+          )}
 
           {!isRunning && mode === "FOCUS" && (
             <div className="preset-row">
