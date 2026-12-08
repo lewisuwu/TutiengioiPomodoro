@@ -29,27 +29,27 @@ const THEMES: Array<{
 }> = [
   {
     id: "ink",
-    name: "Thủy Mặc Cổ Phong",
-    desc: "Giấy tuyên ấm, mực tàu cổ điển, ấn chu sa — đọc dễ chịu cả ngày.",
-    swatches: ["#f3ede2", "#1f1a15", "#9e3226", "#2e6757"],
+    name: "Thủy Mặc Tiên Sơn",
+    desc: "Toàn màn hình sơn thủy mây mù cổ phong, thẻ giấy tuyên mờ & viền kim cổ.",
+    swatches: ["#efe4ce", "#241911", "#9b2c22", "#a87c32"],
   },
   {
     id: "night",
-    name: "Huyền Huyễn Đêm Sâu",
-    desc: "Nền thạch anh tối, chữ ngà voi, ngọc bích & vàng cổ — êm mắt khi học khuya.",
-    swatches: ["#111518", "#eee6d8", "#c79f56", "#3f9175"],
+    name: "Cửu Thiên Tinh Hải",
+    desc: "Toàn cảnh tiên sơn đêm trăng khuyết, kính ngọc huyền mặc, kim quang & thanh ngọc.",
+    swatches: ["#0a111a", "#f2e8d5", "#d4aa58", "#3ea88b"],
   },
   {
     id: "jade",
-    name: "Tiên Sơn Bích Ngọc",
-    desc: "Sương núi thanh nhã, ngọc bích dịu nhẹ giúp tĩnh tâm sâu.",
-    swatches: ["#ebf1ee", "#172420", "#1f6452", "#8f6b2e"],
+    name: "Bích Ngọc Linh Sơn",
+    desc: "Sương núi bích ngọc trải khắp màn hình, linh khí thanh tao giúp tĩnh tâm sâu.",
+    swatches: ["#dcebe4", "#122621", "#1a6853", "#9c7530"],
   },
   {
     id: "crimson",
     name: "Huyết Nguyệt Ma Tông",
-    desc: "Gỗ sơn mài tối sẫm, ấn son quyền uy & vàng đồng trầm lắng.",
-    swatches: ["#151011", "#f1e7dc", "#b83d39", "#caa05a"],
+    desc: "Núi đêm ánh huyết nguyệt, sơn mài hắc ám, ấn chu sa rực lửa & vàng đồng.",
+    swatches: ["#140a0d", "#f5e7dc", "#c23730", "#d8a352"],
   },
 ];
 

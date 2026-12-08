@@ -630,8 +630,73 @@ export function PomodoroAltar({
             </button>
           </div>
 
-          <div className="timer-ring-wrap">
+          <div className={`timer-ring-wrap ${isRunning ? "is-meditating" : ""}`}>
+            <span className="timer-qi-halo" aria-hidden="true" />
+            <svg
+              className="timer-formation-ring"
+              viewBox="0 0 300 300"
+              aria-hidden="true"
+            >
+              <circle
+                cx="150"
+                cy="150"
+                r="144"
+                fill="none"
+                stroke="var(--accent-gold)"
+                strokeWidth="0.9"
+                strokeDasharray="3 7"
+                opacity="0.52"
+              />
+              <circle
+                cx="150"
+                cy="150"
+                r="136"
+                fill="none"
+                stroke="var(--accent-gold)"
+                strokeWidth="0.7"
+                opacity="0.32"
+              />
+              <polygon
+                points="150,12 248,52 288,150 248,248 150,288 52,248 12,150 52,52"
+                fill="none"
+                stroke="var(--accent-gold)"
+                strokeWidth="0.85"
+                opacity="0.28"
+              />
+              {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 150 150)`}>
+                  <line
+                    x1="150"
+                    y1="4"
+                    x2="150"
+                    y2="13"
+                    stroke="var(--accent-gold)"
+                    strokeWidth="1.4"
+                    opacity="0.65"
+                  />
+                  <circle
+                    cx="150"
+                    cy="18"
+                    r="2"
+                    fill="var(--accent-gold)"
+                    opacity="0.58"
+                  />
+                </g>
+              ))}
+            </svg>
             <svg className="timer-svg" viewBox="0 0 264 264">
+              <defs>
+                <linearGradient id="xianxiaRingFocus" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="var(--accent-gold)" />
+                  <stop offset="55%" stopColor="var(--accent-primary)" />
+                  <stop offset="100%" stopColor="var(--accent-gold)" />
+                </linearGradient>
+                <linearGradient id="xianxiaRingBreak" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="var(--accent-gold)" />
+                  <stop offset="55%" stopColor="var(--accent-secondary)" />
+                  <stop offset="100%" stopColor="var(--accent-gold)" />
+                </linearGradient>
+              </defs>
               <circle
                 cx="132"
                 cy="132"
@@ -647,10 +712,10 @@ export function PomodoroAltar({
                 fill="none"
                 stroke={
                   mode === "FOCUS"
-                    ? "var(--accent-primary)"
-                    : "var(--accent-secondary)"
+                    ? "url(#xianxiaRingFocus)"
+                    : "url(#xianxiaRingBreak)"
                 }
-                strokeWidth="8"
+                strokeWidth="8.5"
                 strokeLinecap="round"
                 strokeDasharray={circumference}
                 strokeDashoffset={strokeDashoffset}

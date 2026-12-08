@@ -48,10 +48,10 @@ const THEME_CYCLE: Array<"ink" | "night" | "jade" | "crimson"> = [
 ];
 
 const THEME_LABELS: Record<string, string> = {
-  ink: "Thủy Mặc",
-  night: "Đêm Sâu",
-  jade: "Bích Ngọc",
-  crimson: "Huyết Nguyệt",
+  ink: "Thủy Mặc Tiên Sơn",
+  night: "Cửu Thiên Tinh Hải",
+  jade: "Bích Ngọc Linh Sơn",
+  crimson: "Huyết Nguyệt Ma Tông",
 };
 
 function computeTimerSnapshot(
@@ -944,8 +944,19 @@ export function TuTienApp() {
 
     return (
       <div className="app-shell">
+        <div className="xianxia-backdrop" aria-hidden="true">
+          <div className="xianxia-bg-scene" />
+          <div className="xianxia-bg-veil" />
+          <div className="xianxia-bg-mist xianxia-bg-mist-1" />
+          <div className="xianxia-bg-mist xianxia-bg-mist-2" />
+          <div className="xianxia-bg-qi">
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+              <span key={`qi-${n}`} className={`xianxia-qi-mote xianxia-qi-mote-${n}`} />
+            ))}
+          </div>
+        </div>
+
         <header className="hero-backdrop">
-          <div className="hero-bg-art" />
           <div className="hero-bg-overlay" />
 
           <div className="top-bar">
