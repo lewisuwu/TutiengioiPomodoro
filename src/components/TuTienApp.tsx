@@ -352,6 +352,8 @@ export function TuTienApp() {
   const [breakthroughPreviewOutcome, setBreakthroughPreviewOutcome] = useState<
     "success" | "fail" | null
   >(null);
+  const [breakthroughPreviewRealmMajor, setBreakthroughPreviewRealmMajor] =
+    useState<number | null>(null);
 
   const replayImmortalGate = useCallback(() => {
     setBootProgress(20);
@@ -1273,12 +1275,14 @@ export function TuTienApp() {
               onNotify={notify}
               onReplayGate={replayImmortalGate}
               onReplayWelcomeAudio={startWelcomeAudioAndSubtitles}
-              onPreviewBreakthrough={(outcome) => {
+              onPreviewBreakthrough={(outcome, realmMajor) => {
                 setBreakthroughPreviewOutcome(outcome);
+                setBreakthroughPreviewRealmMajor(realmMajor ?? null);
                 setBreakthroughModalOpen(true);
               }}
               onOpenRealBreakthrough={() => {
                 setBreakthroughPreviewOutcome(null);
+                setBreakthroughPreviewRealmMajor(null);
                 setBreakthroughModalOpen(true);
               }}
               onTestBroadcastPopup={(message, isThienDao = true) => {
@@ -1450,9 +1454,11 @@ export function TuTienApp() {
           <BreakthroughModal
             user={user}
             previewOutcome={breakthroughPreviewOutcome}
+            previewRealmMajor={breakthroughPreviewRealmMajor}
             onClose={() => {
               setBreakthroughModalOpen(false);
               setBreakthroughPreviewOutcome(null);
+              setBreakthroughPreviewRealmMajor(null);
             }}
             onCompleted={fetchAll}
             onNotify={notify}

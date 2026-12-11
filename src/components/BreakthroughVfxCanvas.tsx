@@ -1,12 +1,19 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
+import {
+  createRealmSceneState,
+  renderRealmSuccessStage,
+  type RealmSceneState,
+} from "./realmSuccessRenderers";
 
 export type BreakthroughVfxPhase = "confirm" | "lightning" | "success" | "fail";
 
 interface BreakthroughVfxCanvasProps {
   phase: BreakthroughVfxPhase;
   runKey: number;
+  targetMajorIndex?: number;
+  targetRealmLevel?: number;
 }
 
 interface Vec2 {
@@ -797,6 +804,8 @@ function drawFourPointStar(
 export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
   phase,
   runKey,
+  targetMajorIndex = 10,
+  targetRealmLevel = 46,
 }: BreakthroughVfxCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -813,9 +822,9 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
     let dpr = 1;
 
     let shatter: { veins: CrackVein[]; rings: Vec2[][]; shards: GlassShard[] } | null = null;
+    let realmScene: RealmSceneState | null = null;
     const bolts: ActiveBolt[] = [];
     const motes: SparkMote[] = [];
-    const petals: PetalParticle[] = [];
 
     const resize = () => {
       width = window.innerWidth || canvas.clientWidth || 1024;
@@ -832,29 +841,12 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
     const cx = () => width * 0.5;
     const cy = () => height * 0.5;
 
-    // Pre-seed shatter geometry for success / fail
+    // Pre-seed shatter geometry and per-realm scene state
     if (phase === "fail") {
       shatter = buildShatterSystem(width, height, cx(), cy(), "crimson");
     } else if (phase === "success") {
-      shatter = buildShatterSystem(width, height, cx(), cy(), "celestial");
-      // Pre-seed 36 graceful 3D peach-blossom petals
-      for (let i = 0; i < 36; i++) {
-        petals.push({
-          x: Math.random() * width,
-          y: -Math.random() * height * 0.85,
-          vx: 14 + Math.random() * 26,
-          vy: 42 + Math.random() * 58,
-          size: 7 + Math.random() * 8,
-          rot: Math.random() * Math.PI * 2,
-          vrot: (Math.random() - 0.5) * 2.4,
-          swayPhase: Math.random() * Math.PI * 2,
-          swayFreq: 1.5 + Math.random() * 1.8,
-          tilt: Math.random() * Math.PI * 2,
-          vtilt: 2.2 + Math.random() * 2.5,
-          colorA: i % 3 === 0 ? "#ffe2e8" : "#ffcbd8",
-          colorB: i % 3 === 0 ? "#f7c978" : "#f28da8",
-        });
-      }
+      shatter = buildShatterSystem(width, height, cx(), cy() * 0.88, "celestial");
+      realmScene = createRealmSceneState(targetMajorIndex, targetRealmLevel, width, height);
     }
 
     const spawnMote = (
@@ -998,250 +990,19 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       }
 
       // =====================================================================
-      // PHASE 2A: SUCCESS — CELESTIAL SWORD CLEAVES SKY & SHATTERS BOTTLENECK!
+      // PHASE 2A: SUCCESS — 10-REALM UNIQUE XIANXIA ASCENSION STAGE!
       // =====================================================================
-      if (phase === "success") {
-        const impactT = 0.26;
-
-        // Warm golden-jade celestial backdrop
-        const bgAlpha = 0.72 + 0.16 * easeOutCubic(t / 0.8);
-        const skyGrad = ctx.createRadialGradient(midX, midY, 10, midX, midY, Math.max(width, height) * 0.75);
-        skyGrad.addColorStop(0, `rgba(68, 52, 24, ${bgAlpha.toFixed(3)})`);
-        skyGrad.addColorStop(0.55, `rgba(22, 24, 30, ${(bgAlpha * 0.94).toFixed(3)})`);
-        skyGrad.addColorStop(1, "rgba(8, 10, 16, 0.92)");
-        ctx.fillStyle = skyGrad;
-        ctx.fillRect(-30, -30, width + 60, height + 60);
-
-        // 1. Golden Heaven Light Pillar descending behind the Lotus after the sword cleaves!
-        if (t >= impactT) {
-          const pillarEase = easeOutCubic((t - impactT) / 0.65);
-          const pillarW = Math.min(width * 0.44, 460) * (0.75 + 0.25 * pillarEase);
-          ctx.save();
-          ctx.globalCompositeOperation = "lighter";
-          const pGrad = ctx.createLinearGradient(midX - pillarW * 0.5, 0, midX + pillarW * 0.5, 0);
-          pGrad.addColorStop(0, "rgba(248, 206, 106, 0)");
-          pGrad.addColorStop(0.28, `rgba(248, 206, 106, ${(0.12 * pillarEase).toFixed(3)})`);
-          pGrad.addColorStop(0.5, `rgba(255, 250, 224, ${(0.22 * pillarEase).toFixed(3)})`);
-          pGrad.addColorStop(0.72, `rgba(130, 234, 226, ${(0.11 * pillarEase).toFixed(3)})`);
-          pGrad.addColorStop(1, "rgba(130, 234, 226, 0)");
-          ctx.fillStyle = pGrad;
-          ctx.fillRect(midX - pillarW * 0.5, 0, pillarW, height);
-          ctx.restore();
-        }
-
-        // 2. Blooming Sacred Golden Lotus Mandala
-        if (t >= impactT + 0.1) {
-          const bloom = easeOutQuint((t - (impactT + 0.1)) / 0.95);
-          drawSacredLotusMandala(ctx, midX, midY, Math.min(width, height) * 0.36, bloom, t);
-        }
-
-        // 3. Diagonal Celestial Sword Cleave (0 -> 0.95s)
-        if (t < 1.15) {
-          const slashP = clamp01(t / 0.34);
-          const easeSlash = easeOutQuint(slashP);
-          const swordFade = t < 0.62 ? 1 : 1 - clamp01((t - 0.62) / 0.53);
-          const diagLen = Math.hypot(width, height) * 0.62;
-          const slashAng = Math.PI * 0.72; // sweeping top-right -> bottom-left
-          const startX = midX - Math.cos(slashAng) * diagLen * 0.56;
-          const startY = midY - Math.sin(slashAng) * diagLen * 0.56;
-          const endX = midX + Math.cos(slashAng) * diagLen * 0.42;
-          const endY = midY + Math.sin(slashAng) * diagLen * 0.42;
-          const curX = startX + (endX - startX) * easeSlash;
-          const curY = startY + (endY - startY) * easeSlash;
-
-          // Blazing Heaven-Splitting Sword Rift Line behind the blade
-          if (t >= 0.08) {
-            const riftAlpha = (1 - clamp01((t - 0.35) / 0.8)) * clamp01((t - 0.08) / 0.16);
-            ctx.save();
-            ctx.globalCompositeOperation = "lighter";
-            ctx.lineCap = "round";
-            const rx1 = midX - Math.cos(slashAng) * diagLen * 0.85;
-            const ry1 = midY - Math.sin(slashAng) * diagLen * 0.85;
-            const rx2 = midX + Math.cos(slashAng) * diagLen * 0.85;
-            const ry2 = midY + Math.sin(slashAng) * diagLen * 0.85;
-
-            ctx.strokeStyle = `rgba(126, 238, 252, ${(0.52 * riftAlpha).toFixed(3)})`;
-            ctx.lineWidth = 34 * riftAlpha;
-            ctx.beginPath();
-            ctx.moveTo(rx1, ry1);
-            ctx.lineTo(rx2, ry2);
-            ctx.stroke();
-
-            ctx.strokeStyle = `rgba(255, 224, 130, ${(0.78 * riftAlpha).toFixed(3)})`;
-            ctx.lineWidth = 14 * riftAlpha;
-            ctx.beginPath();
-            ctx.moveTo(rx1, ry1);
-            ctx.lineTo(rx2, ry2);
-            ctx.stroke();
-
-            ctx.strokeStyle = `rgba(255, 255, 255, ${(0.96 * riftAlpha).toFixed(3)})`;
-            ctx.lineWidth = 4.5 * riftAlpha;
-            ctx.beginPath();
-            ctx.moveTo(rx1, ry1);
-            ctx.lineTo(rx2, ry2);
-            ctx.stroke();
-            ctx.restore();
-          }
-
-          // The sculpted Celestial Immortal Sword itself!
-          ctx.save();
-          ctx.translate(curX, curY);
-          // Tip points along slashAng: sword tip is at (0,0) pointing +Y, so rotate by slashAng - PI/2
-          ctx.rotate(slashAng - Math.PI * 0.5);
-          drawImmortalSword(ctx, Math.min(width, height) * 0.56, "celestial", swordFade, t);
-          ctx.restore();
-        }
-
-        // 4. Golden-Crystal Bottleneck Cracks + Expanding Shockwave Rings + Exploding Shards
-        if (t >= impactT && shatter) {
-          const dtImpact = t - impactT;
-
-          if (!burstFired) {
-            burstFired = true;
-            for (let k = 0; k < 44; k++) {
-              const a = Math.random() * Math.PI * 2;
-              const spd = 120 + Math.random() * 440;
-              spawnMote(
-                midX,
-                midY,
-                Math.cos(a) * spd,
-                Math.sin(a) * spd,
-                k % 2 === 0 ? "#ffe594" : "#98f4ff",
-                3 + Math.random() * 4.5,
-                0.7 + Math.random() * 0.75,
-                true
-              );
-            }
-          }
-
-          // Glowing golden barrier fractures fading as shards fly away
-          const crackAlpha = Math.max(0, 1 - dtImpact / 1.05);
-          if (crackAlpha > 0.01) {
-            ctx.save();
-            ctx.globalCompositeOperation = "lighter";
-            ctx.lineCap = "round";
-            const reveal = easeOutCubic(dtImpact / 0.16);
-            for (const vein of shatter.veins) {
-              ctx.strokeStyle = `rgba(255, 232, 148, ${(0.65 * crackAlpha).toFixed(3)})`;
-              ctx.lineWidth = vein.width * 1.6;
-              ctx.beginPath();
-              const maxPts = Math.max(2, Math.floor(vein.points.length * reveal));
-              ctx.moveTo(vein.points[0].x, vein.points[0].y);
-              for (let i = 1; i < maxPts; i++) ctx.lineTo(vein.points[i].x, vein.points[i].y);
-              ctx.stroke();
-            }
-            ctx.restore();
-          }
-
-          // Double expanding celestial shockwave rings
-          if (dtImpact < 1.1) {
-            ctx.save();
-            ctx.globalCompositeOperation = "lighter";
-            for (let rIdx = 0; rIdx < 2; rIdx++) {
-              const rp = clamp01((dtImpact - rIdx * 0.09) / 0.85);
-              if (rp <= 0 || rp >= 1) continue;
-              const ringR = Math.hypot(width, height) * 0.56 * easeOutCubic(rp);
-              const ra = (1 - rp) * 0.85;
-              ctx.strokeStyle = rIdx === 0 ? `rgba(255, 236, 168, ${ra.toFixed(3)})` : `rgba(142, 244, 255, ${(ra * 0.75).toFixed(3)})`;
-              ctx.lineWidth = (1 - rp) * (rIdx === 0 ? 10 : 6);
-              ctx.beginPath();
-              ctx.arc(midX, midY, ringR, 0, Math.PI * 2);
-              ctx.stroke();
-            }
-            ctx.restore();
-          }
-
-          // Update & draw 3D tumbling crystal-gold shards
-          for (const sh of shatter.shards) {
-            if (sh.life >= sh.maxLife) continue;
-            sh.life += dt;
-            const sp = sh.life / sh.maxLife;
-            if (sp >= 1) continue;
-            sh.x += sh.vx * dt;
-            sh.y += sh.vy * dt;
-            sh.vy += sh.gravity * dt;
-            sh.vx *= Math.exp(-1.1 * dt);
-            sh.rot += sh.vrot * dt;
-            sh.tiltX += sh.vtiltX * dt;
-            sh.tiltY += sh.vtiltY * dt;
-
-            const sAlpha = Math.max(0, 1 - Math.pow(sp, 1.8));
-            const sxScale = Math.max(0.18, Math.abs(Math.cos(sh.tiltX)));
-            const syScale = Math.max(0.22, Math.abs(Math.cos(sh.tiltY)));
-            const glint = Math.pow(Math.abs(Math.sin(sh.tiltX + sh.tiltY)), 6) * sh.specular;
-
-            ctx.save();
-            ctx.translate(sh.x, sh.y);
-            ctx.rotate(sh.rot);
-            ctx.scale(sxScale, syScale);
-            ctx.globalAlpha = sAlpha;
-            ctx.fillStyle = glint > 0.45 ? "rgba(255, 252, 236, 0.92)" : sh.tint;
-            ctx.strokeStyle = sh.edgeColor;
-            ctx.lineWidth = 1.4;
-            ctx.beginPath();
-            ctx.moveTo(sh.pts[0].x, sh.pts[0].y);
-            for (let k = 1; k < sh.pts.length; k++) ctx.lineTo(sh.pts[k].x, sh.pts[k].y);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            ctx.restore();
-          }
-
-          // Blinding heavenly flash at exact moment of cleave
-          if (dtImpact < 0.42) {
-            const fa = Math.pow(1 - dtImpact / 0.42, 2.2) * 0.82;
-            ctx.fillStyle = `rgba(255, 250, 232, ${fa.toFixed(3)})`;
-            ctx.fillRect(-30, -30, width + 60, height + 60);
-          }
-        }
-
-        // 5. Continuous 3D Peach Blossom Petals & Rising Gold Stardust
-        if (t > impactT + 0.15) {
-          const petalAlpha = clamp01((t - (impactT + 0.15)) / 0.7);
-          for (const p of petals) {
-            p.y += p.vy * dt;
-            p.x += (p.vx + Math.sin(t * p.swayFreq + p.swayPhase) * 28) * dt;
-            p.rot += p.vrot * dt;
-            p.tilt += p.vtilt * dt;
-            if (p.y > height + 30) {
-              p.y = -24;
-              p.x = Math.random() * width;
-            }
-            if (p.x > width + 30) p.x = -20;
-
-            ctx.save();
-            ctx.translate(p.x, p.y);
-            ctx.rotate(p.rot);
-            ctx.scale(1, Math.max(0.28, Math.abs(Math.cos(p.tilt))));
-            ctx.globalAlpha = 0.88 * petalAlpha;
-            const g = ctx.createLinearGradient(0, -p.size, 0, p.size);
-            g.addColorStop(0, p.colorA);
-            g.addColorStop(1, p.colorB);
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.moveTo(0, -p.size);
-            ctx.bezierCurveTo(p.size * 0.85, -p.size * 0.4, p.size * 0.65, p.size * 0.75, 0, p.size);
-            ctx.bezierCurveTo(-p.size * 0.65, p.size * 0.75, -p.size * 0.85, -p.size * 0.4, 0, -p.size);
-            ctx.closePath();
-            ctx.fill();
-            ctx.restore();
-          }
-
-          moteAccum += dt * 22;
-          while (moteAccum >= 1) {
-            moteAccum -= 1;
-            spawnMote(
-              Math.random() * width,
-              height + 10,
-              (Math.random() - 0.5) * 24,
-              -(45 + Math.random() * 65),
-              Math.random() < 0.65 ? "#ffe699" : "#a8f6ff",
-              2.5 + Math.random() * 3.8,
-              2.2 + Math.random() * 1.4,
-              true
-            );
-          }
-        }
+      if (phase === "success" && realmScene) {
+        renderRealmSuccessStage(ctx, width, height, midX, midY, t, dt, realmScene, shatter, {
+          drawImmortalSword,
+          drawSacredLotusMandala,
+          drawFourPointStar,
+          spawnMote,
+          spawnBolt: (x1, y1, x2, y2, color, boltW) => {
+            if (bolts.length > 18) bolts.shift();
+            bolts.push(buildLightningBolt(x1, y1, x2, y2, color, boltW, 0.36));
+          },
+        });
       }
 
       // =====================================================================
@@ -1528,7 +1289,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       cancelAnimationFrame(rafId);
       window.removeEventListener("resize", resize);
     };
-  }, [phase, runKey]);
+  }, [phase, runKey, targetMajorIndex, targetRealmLevel]);
 
   if (phase === "confirm") return null;
 

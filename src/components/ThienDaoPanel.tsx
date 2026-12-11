@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { getVietnamDateKey, MORTAL_REALM, REALMS } from "@/lib/realms";
+import { REALM_BREAKTHROUGH_THEME_LIST } from "@/lib/realmBreakthroughThemes";
 import type {
   DailyQuoteItem,
   TruyenAmConfig,
@@ -31,7 +32,7 @@ interface ThienDaoPanelProps {
   onNotify: (msg: string) => void;
   onReplayGate: () => void;
   onReplayWelcomeAudio: () => void;
-  onPreviewBreakthrough: (outcome: "success" | "fail") => void;
+  onPreviewBreakthrough: (outcome: "success" | "fail", realmMajor?: number) => void;
   onOpenRealBreakthrough: () => void;
   onTestBroadcastPopup?: (message: string, isThienDao?: boolean) => void;
   onPreviewTruyenAm?: (message: string, config: TruyenAmConfig) => void;
@@ -126,6 +127,7 @@ export function ThienDaoPanel({
   const [taDuration, setTaDuration] = useState(0);
   const [taAlign, setTaAlign] = useState<"left" | "center">("left");
   const [quoteInput, setQuoteInput] = useState(dailyQuote?.message || "");
+  const [previewRealmMajor, setPreviewRealmMajor] = useState<number>(4);
   const [busy, setBusy] = useState(false);
 
   const todayKey = getVietnamDateKey();
@@ -512,15 +514,30 @@ export function ThienDaoPanel({
             Test /daohuu.mp3 & Pop-up Dịch
           </button>
 
-          <button
-            type="button"
-            className="btn btn-gold"
-            onClick={() => onPreviewBreakthrough("success")}
-            id="td-test-bt-success"
-          >
-            <Sparkles size={16} />
-            Test Đột Phá Thành Công (Tiên Kiếm Phá Cảnh → Kim Liên)
-          </button>
+          <div className="row-wrap" style={{ gap: 8, alignItems: "center" }}>
+            <select
+              className="select"
+              value={previewRealmMajor}
+              onChange={(e) => setPreviewRealmMajor(Number(e.target.value))}
+              aria-label="Chọn cảnh giới xem thử hiệu ứng đột phá"
+              style={{ maxWidth: 260 }}
+            >
+              {REALM_BREAKTHROUGH_THEME_LIST.map((item) => (
+                <option key={item.majorIndex} value={item.majorIndex}>
+                  {item.majorIndex}. {item.majorName} — {item.effectTitle}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-gold"
+              onClick={() => onPreviewBreakthrough("success", previewRealmMajor)}
+              id="td-test-bt-success"
+            >
+              <Sparkles size={16} />
+              Test Đột Phá Thành Công (10 Cảnh Giới)
+            </button>
+          </div>
 
           <button
             type="button"

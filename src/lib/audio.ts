@@ -380,15 +380,16 @@ class XianxiaAudioEngine {
     src.start();
   }
 
-  /** Synthesize Celestial Sword Cleave + Crystal Bottleneck Shatter + Ascension Bell Chord */
-  playSwordAscension() {
+  /** Synthesize Per-Realm Breakthrough Ascension Audio (Sword/Qi Sweep + Crystal Shatter + Realm Chord) */
+  playSwordAscension(majorIndex = 10) {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
     const vol = Math.max(0.22, Math.min(0.65, this.volume * 0.65));
+    const realmIdx = Math.max(1, Math.min(10, Math.round(majorIndex || 10)));
 
-    // 1. Razor metallic sword unsheath & sweeping qi slash (0 -> 0.35s)
+    // 1. Razor metallic sword / spirit-qi sweep (0 -> 0.42s)
     const slashLen = Math.floor(ctx.sampleRate * 0.42);
     const slashBuf = ctx.createBuffer(1, slashLen, ctx.sampleRate);
     const sData = slashBuf.getChannelData(0);
@@ -401,42 +402,46 @@ class XianxiaAudioEngine {
     slashSrc.buffer = slashBuf;
     const slashFilter = ctx.createBiquadFilter();
     slashFilter.type = "bandpass";
-    slashFilter.Q.value = 3.2;
-    slashFilter.frequency.setValueAtTime(650, now);
-    slashFilter.frequency.exponentialRampToValueAtTime(4200, now + 0.24);
-    slashFilter.frequency.exponentialRampToValueAtTime(1400, now + 0.4);
+    slashFilter.Q.value = realmIdx === 4 || realmIdx === 9 ? 4.4 : 2.8;
+    const sweepStart = realmIdx <= 2 ? 520 : realmIdx === 3 ? 420 : 680;
+    const sweepPeak = realmIdx === 4 || realmIdx === 9 ? 4800 : 3800;
+    slashFilter.frequency.setValueAtTime(sweepStart, now);
+    slashFilter.frequency.exponentialRampToValueAtTime(sweepPeak, now + 0.24);
+    slashFilter.frequency.exponentialRampToValueAtTime(1350, now + 0.4);
     const slashGain = ctx.createGain();
-    slashGain.gain.value = 0.34 * vol;
+    slashGain.gain.value = 0.32 * vol;
     slashSrc.connect(slashFilter);
     slashFilter.connect(slashGain);
     slashGain.connect(ctx.destination);
     slashSrc.start(now);
 
-    // Metallic blade harmonic ring
+    // Metallic blade / spirit chime harmonic ring
     const bladeOsc = ctx.createOscillator();
     const bladeGain = ctx.createGain();
-    bladeOsc.type = "triangle";
-    bladeOsc.frequency.setValueAtTime(2180, now + 0.04);
-    bladeOsc.frequency.exponentialRampToValueAtTime(1640, now + 0.52);
+    bladeOsc.type = realmIdx === 4 || realmIdx === 9 ? "sawtooth" : "triangle";
+    const bladeStartHz = 1760 + realmIdx * 75;
+    bladeOsc.frequency.setValueAtTime(bladeStartHz, now + 0.04);
+    bladeOsc.frequency.exponentialRampToValueAtTime(bladeStartHz * 0.72, now + 0.54);
     bladeGain.gain.setValueAtTime(0.0001, now + 0.04);
-    bladeGain.gain.exponentialRampToValueAtTime(0.14 * vol, now + 0.09);
-    bladeGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+    bladeGain.gain.exponentialRampToValueAtTime((realmIdx === 4 || realmIdx === 9 ? 0.09 : 0.13) * vol, now + 0.09);
+    bladeGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.58);
     bladeOsc.connect(bladeGain);
     bladeGain.connect(ctx.destination);
     bladeOsc.start(now + 0.04);
-    bladeOsc.stop(now + 0.58);
+    bladeOsc.stop(now + 0.6);
 
-    // 2. Shimmering crystalline bottleneck shatter pings (at impact t = 0.26s)
+    // 2. Shimmering crystalline pings tuned to realm scale (at impact t = 0.26s)
     const impact = now + 0.26;
+    const pitchMult = 0.88 + (realmIdx - 1) * 0.032;
     const crystalFreqs = [1760, 2349, 2793, 3520, 4186, 3135, 2637, 3951];
     crystalFreqs.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       const st = impact + idx * 0.022;
       osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, st);
+      osc.frequency.setValueAtTime(freq * pitchMult, st);
       g.gain.setValueAtTime(0.0001, st);
-      g.gain.exponentialRampToValueAtTime((0.085 * vol) / (1 + idx * 0.14), st + 0.008);
+      g.gain.exponentialRampToValueAtTime((0.08 * vol) / (1 + idx * 0.14), st + 0.008);
       g.gain.exponentialRampToValueAtTime(0.0001, st + 0.36 + (idx % 3) * 0.12);
       osc.connect(g);
       g.connect(ctx.destination);
@@ -444,22 +449,34 @@ class XianxiaAudioEngine {
       osc.stop(st + 0.65);
     });
 
-    // 3. Majestic ascending pentatonic celestial temple bell chord (at t = 0.34s)
-    const chord = [261.63, 392.0, 523.25, 659.25, 783.99, 1046.5];
+    // 3. Realm-specific pentatonic celestial chord (at t = 0.34s)
+    const realmChords: Record<number, number[]> = {
+      1: [293.66, 329.63, 440.0, 587.33, 659.25, 880.0], // D pentatonic (Jade Wind)
+      2: [329.63, 392.0, 493.88, 659.25, 783.99, 987.77], // E pentatonic (Jade Altar)
+      3: [220.0, 329.63, 440.0, 554.37, 659.25, 880.0], // Warm A major alchemy gong
+      4: [246.94, 369.99, 493.88, 587.33, 739.99, 1174.66], // Sharp B sword choir
+      5: [196.0, 293.66, 392.0, 493.88, 587.33, 783.99], // Deep G Taiji resonance
+      6: [277.18, 369.99, 493.88, 622.25, 739.99, 1108.73], // Prismatic void fifths
+      7: [233.08, 349.23, 466.16, 587.33, 698.46, 932.33], // Sun-Moon Bb harmonic
+      8: [261.63, 392.0, 493.88, 587.33, 783.99, 1174.66], // Cosmic Cmaj9 starlight
+      9: [220.0, 329.63, 493.88, 659.25, 880.0, 1318.51], // Thunder sovereign A5+9
+      10: [261.63, 392.0, 523.25, 659.25, 783.99, 1046.5, 1318.51], // Grand Immortal Golden Bell
+    };
+    const chord = realmChords[realmIdx] || realmChords[10];
     chord.forEach((f, idx) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
-      const st = now + 0.34 + idx * 0.075;
+      const st = now + 0.34 + idx * 0.072;
       osc.type = "sine";
       osc.frequency.setValueAtTime(f, st);
       const peak = (0.16 * vol) / (1 + idx * 0.24);
       g.gain.setValueAtTime(0.0001, st);
       g.gain.exponentialRampToValueAtTime(peak, st + 0.03);
-      g.gain.exponentialRampToValueAtTime(0.0001, st + 2.8);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 2.85);
       osc.connect(g);
       g.connect(ctx.destination);
       osc.start(st);
-      osc.stop(st + 2.9);
+      osc.stop(st + 2.95);
     });
   }
 

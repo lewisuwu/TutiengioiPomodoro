@@ -2413,16 +2413,150 @@ button {
 }
 
 .tribulation-card.phase-success {
-  background: linear-gradient(
-    165deg,
-    rgba(28, 21, 13, 0.88) 0%,
-    rgba(18, 14, 10, 0.92) 100%
+  background: var(
+    --realm-card-bg,
+    linear-gradient(165deg, rgba(28, 21, 13, 0.88) 0%, rgba(18, 14, 10, 0.92) 100%)
   );
-  border: 1px solid rgba(246, 206, 118, 0.62);
+  border: 1px solid var(--realm-card-border, rgba(246, 206, 118, 0.62));
   box-shadow:
     0 24px 70px rgba(0, 0, 0, 0.62),
-    0 0 48px rgba(245, 198, 96, 0.28),
-    inset 0 1px 0 rgba(255, 244, 208, 0.35);
+    0 0 48px var(--realm-card-glow, rgba(245, 198, 96, 0.28)),
+    inset 0 1px 0 rgba(255, 252, 240, 0.28);
+}
+
+/* Full-screen Realm Ascension Stage layout (banner top, centerpiece VFX middle, sleek card lower) */
+.tribulation-backdrop.realm-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 26px 20px 22px;
+  gap: 16px;
+}
+
+.realm-stage-banner {
+  position: relative;
+  z-index: 4;
+  text-align: center;
+  pointer-events: none;
+  max-width: 760px;
+  padding: 6px 16px;
+  animation: realmBannerDrop 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.realm-stage-kicker {
+  display: inline-block;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  color: var(--realm-accent, #fde047);
+  text-shadow: 0 0 16px var(--realm-card-glow, rgba(250, 204, 21, 0.5));
+  margin-bottom: 6px;
+}
+
+.realm-stage-effect-title {
+  margin: 0;
+  font-size: clamp(1.75rem, 3.8vw, 2.75rem);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #ffffff;
+  text-shadow:
+    0 2px 12px rgba(0, 0, 0, 0.65),
+    0 0 28px var(--realm-accent, #fde047),
+    0 0 56px var(--realm-card-glow, rgba(250, 204, 21, 0.45));
+}
+
+.realm-stage-effect-sub {
+  margin: 6px 0 0;
+  font-size: 0.92rem;
+  letter-spacing: 0.06em;
+  color: var(--realm-title-color, #ffeb9e);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.72);
+}
+
+.tribulation-card.is-realm-stage-card {
+  max-width: 560px;
+  margin-top: auto;
+  padding: 20px 24px;
+}
+
+.realm-restore-card-btn {
+  position: fixed;
+  bottom: 76px;
+  right: 22px;
+  z-index: 6;
+  background: rgba(14, 16, 26, 0.84);
+  border: 1px solid var(--realm-card-border, rgba(246, 206, 118, 0.62));
+  color: var(--realm-title-color, #ffeb9e);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 20px var(--realm-card-glow, rgba(250, 204, 21, 0.25));
+}
+
+.realm-preview-switcher {
+  position: relative;
+  z-index: 5;
+  width: 100%;
+  max-width: 980px;
+  display: flex;
+  justify-content: center;
+}
+
+.realm-preview-switcher-track {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(10, 12, 20, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+
+.realm-preview-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(240, 244, 255, 0.82);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.realm-preview-pill:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.realm-preview-pill.is-active {
+  background: color-mix(in srgb, var(--pill-accent, #fde047) 24%, rgba(12, 14, 22, 0.85));
+  border-color: var(--pill-accent, #fde047);
+  color: #ffffff;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--pill-accent, #fde047) 45%, transparent);
+}
+
+.realm-preview-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pill-accent, #fde047);
+  box-shadow: 0 0 8px var(--pill-accent, #fde047);
+}
+
+@keyframes realmBannerDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-22px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .tribulation-card.phase-fail {
@@ -2456,23 +2590,21 @@ button {
 }
 
 .lotus-bloom-icon {
-  width: 82px;
-  height: 82px;
+  width: 72px;
+  height: 72px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 2.9rem;
-  color: #ffd89b;
-  background: radial-gradient(
-    circle,
-    rgba(255, 238, 184, 0.42) 0%,
-    rgba(244, 162, 178, 0.2) 60%,
-    rgba(214, 162, 74, 0.08) 100%
+  font-size: 2.5rem;
+  color: var(--realm-title-color, #ffd89b);
+  background: var(
+    --realm-badge-bg,
+    radial-gradient(circle, rgba(255, 238, 184, 0.42) 0%, rgba(244, 162, 178, 0.2) 60%, rgba(214, 162, 74, 0.08) 100%)
   );
-  border: 1px solid rgba(246, 206, 118, 0.72);
+  border: 1px solid var(--realm-card-border, rgba(246, 206, 118, 0.72));
   box-shadow:
-    0 0 40px rgba(248, 200, 104, 0.5),
-    inset 0 0 18px rgba(255, 245, 214, 0.35);
+    0 0 38px var(--realm-card-glow, rgba(248, 200, 104, 0.5)),
+    inset 0 0 18px rgba(255, 250, 236, 0.28);
   animation: lotusBloom 0.72s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
