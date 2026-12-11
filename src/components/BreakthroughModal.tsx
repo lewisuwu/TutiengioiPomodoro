@@ -29,6 +29,7 @@ import {
   BreakthroughVfxCanvas,
   type BreakthroughVfxPhase,
 } from "./BreakthroughVfxCanvas";
+import { preloadRealmCinemaAssets } from "./mythicCreaturesRenderer";
 
 interface BreakthroughModalProps {
   user: UserProfile;
@@ -74,7 +75,12 @@ export function BreakthroughModal({
 
   const realmTheme = getRealmBreakthroughTheme(activeMajorIndex);
 
-  // Unobstructed cinematic window when transitioning into the new Realm Ascension Stage or Sword Shatter
+  // Preload high-res realm paintings & mythic bird/dragon sprites immediately during confirm/lightning!
+  useEffect(() => {
+    preloadRealmCinemaAssets(activeMajorIndex, previewOutcome === "success");
+  }, [activeMajorIndex, previewOutcome]);
+
+  // Full 3.6-4.0s unobstructed cinema showcase when entering a new Realm Ascension Stage
   useEffect(() => {
     if (phase === "confirm" || phase === "lightning") {
       setCardRevealed(true);
@@ -83,18 +89,19 @@ export function BreakthroughModal({
     }
     setCardRevealed(false);
     setCardMinimized(false);
-    const delayMs = phase === "fail" ? 960 : 1080;
+    const delayMs = phase === "fail" ? 1100 : realmTheme.cinemaDurationMs;
     const t = setTimeout(() => setCardRevealed(true), delayMs);
     return () => clearTimeout(t);
-  }, [phase, vfxRunKey]);
+  }, [phase, vfxRunKey, realmTheme.cinemaDurationMs]);
 
   useEffect(() => {
     if (!previewOutcome) return;
     const targetMajor = Math.max(
       1,
-      Math.min(10, previewRealmMajor ?? user.nextRealm?.majorIndex ?? 4)
+      Math.min(10, previewRealmMajor ?? user.nextRealm?.majorIndex ?? 3)
     );
     const theme = getRealmBreakthroughTheme(targetMajor);
+    preloadRealmCinemaAssets(targetMajor, true);
     setActiveMajorIndex(targetMajor);
     setActiveRealmLevel(theme.sampleLevel);
     setAchievedRealmName(theme.sampleFullName);
@@ -293,16 +300,33 @@ export function BreakthroughModal({
         </header>
       )}
 
-      {/* Floating button to restore card if minimized to watch VFX unobstructed */}
-      {phase === "success" && cardMinimized && (
+      {/* Subtle bottom-right action during the 3.6-4.0s unobstructed cinema cutscene or when minimized */}
+      {phase === "success" && (!cardRevealed || cardMinimized) && (
         <button
           type="button"
           className="btn realm-restore-card-btn"
-          onClick={() => setCardMinimized(false)}
+          onClick={() => {
+            setCardRevealed(true);
+            setCardMinimized(false);
+          }}
         >
           <Eye size={15} />
-          Hiện Bảng Kết Quả
+          {!cardRevealed ? "Hiện Kết Quả Ngay" : "Hiện Bảng Kết Quả"}
         </button>
+      )}
+
+      {/* Subtle golden/elemental cinema progress hairline while watching the 3.6-4s cutscene */}
+      {phase === "success" && !cardRevealed && (
+        <div
+          key={`cinebar-${activeMajorIndex}-${vfxRunKey}`}
+          className="realm-cinema-progress"
+          style={
+            {
+              "--cinema-dur": `${realmTheme.cinemaDurationMs}ms`,
+            } as React.CSSProperties
+          }
+          aria-hidden="true"
+        />
       )}
 
       <div

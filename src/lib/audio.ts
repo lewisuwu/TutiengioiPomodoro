@@ -380,103 +380,121 @@ class XianxiaAudioEngine {
     src.start();
   }
 
-  /** Synthesize Per-Realm Breakthrough Ascension Audio (Sword/Qi Sweep + Crystal Shatter + Realm Chord) */
+  /** Synthesize Per-Realm 3.6s Mythic Ascension Audio (Qi/Wing Sweep + Temple Gong + Cascading Pentatonic Chimes) */
   playSwordAscension(majorIndex = 10) {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    const vol = Math.max(0.22, Math.min(0.65, this.volume * 0.65));
+    const vol = Math.max(0.24, Math.min(0.68, this.volume * 0.68));
     const realmIdx = Math.max(1, Math.min(10, Math.round(majorIndex || 10)));
 
-    // 1. Razor metallic sword / spirit-qi sweep (0 -> 0.42s)
-    const slashLen = Math.floor(ctx.sampleRate * 0.42);
-    const slashBuf = ctx.createBuffer(1, slashLen, ctx.sampleRate);
-    const sData = slashBuf.getChannelData(0);
-    for (let i = 0; i < slashLen; i++) {
-      const p = i / slashLen;
-      const env = Math.sin(p * Math.PI) * Math.pow(1 - p, 0.7);
+    // 1. Deep Sovereign Bronze Temple Gong foundation (resonates across the 3.6s cutscene)
+    const gongRoot = [146.83, 164.81, 130.81, 146.83, 130.81, 138.59, 146.83, 130.81, 110.0, 130.81][realmIdx - 1];
+    [1, 1.5, 2.02].forEach((mult, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i === 0 ? "sine" : "triangle";
+      osc.frequency.setValueAtTime(gongRoot * mult, now + 0.04);
+      osc.frequency.exponentialRampToValueAtTime(gongRoot * mult * 0.985, now + 3.6);
+      const peak = (i === 0 ? 0.2 : 0.065) * vol;
+      g.gain.setValueAtTime(0.0001, now + 0.04);
+      g.gain.exponentialRampToValueAtTime(peak, now + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 3.8);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + 0.04);
+      osc.stop(now + 3.9);
+    });
+
+    // 2. Majestic Dragon-Soar / Phoenix-Wingspread Wind & Sword-Qi Sweep (0 -> 0.85s)
+    const sweepLen = Math.floor(ctx.sampleRate * 0.9);
+    const sweepBuf = ctx.createBuffer(1, sweepLen, ctx.sampleRate);
+    const sData = sweepBuf.getChannelData(0);
+    for (let i = 0; i < sweepLen; i++) {
+      const p = i / sweepLen;
+      const env = Math.sin(p * Math.PI) * Math.pow(1 - p, 0.55);
       sData[i] = (Math.random() * 2 - 1) * env;
     }
-    const slashSrc = ctx.createBufferSource();
-    slashSrc.buffer = slashBuf;
-    const slashFilter = ctx.createBiquadFilter();
-    slashFilter.type = "bandpass";
-    slashFilter.Q.value = realmIdx === 4 || realmIdx === 9 ? 4.4 : 2.8;
-    const sweepStart = realmIdx <= 2 ? 520 : realmIdx === 3 ? 420 : 680;
-    const sweepPeak = realmIdx === 4 || realmIdx === 9 ? 4800 : 3800;
-    slashFilter.frequency.setValueAtTime(sweepStart, now);
-    slashFilter.frequency.exponentialRampToValueAtTime(sweepPeak, now + 0.24);
-    slashFilter.frequency.exponentialRampToValueAtTime(1350, now + 0.4);
-    const slashGain = ctx.createGain();
-    slashGain.gain.value = 0.32 * vol;
-    slashSrc.connect(slashFilter);
-    slashFilter.connect(slashGain);
-    slashGain.connect(ctx.destination);
-    slashSrc.start(now);
+    const sweepSrc = ctx.createBufferSource();
+    sweepSrc.buffer = sweepBuf;
+    const sweepFilter = ctx.createBiquadFilter();
+    sweepFilter.type = "bandpass";
+    sweepFilter.Q.value = realmIdx === 4 || realmIdx === 9 ? 4.2 : 2.4;
+    sweepFilter.frequency.setValueAtTime(380, now);
+    sweepFilter.frequency.exponentialRampToValueAtTime(realmIdx === 4 || realmIdx === 9 ? 4600 : 3200, now + 0.36);
+    sweepFilter.frequency.exponentialRampToValueAtTime(920, now + 0.88);
+    const sweepGain = ctx.createGain();
+    sweepGain.gain.value = 0.3 * vol;
+    sweepSrc.connect(sweepFilter);
+    sweepFilter.connect(sweepGain);
+    sweepGain.connect(ctx.destination);
+    sweepSrc.start(now);
 
-    // Metallic blade / spirit chime harmonic ring
-    const bladeOsc = ctx.createOscillator();
-    const bladeGain = ctx.createGain();
-    bladeOsc.type = realmIdx === 4 || realmIdx === 9 ? "sawtooth" : "triangle";
-    const bladeStartHz = 1760 + realmIdx * 75;
-    bladeOsc.frequency.setValueAtTime(bladeStartHz, now + 0.04);
-    bladeOsc.frequency.exponentialRampToValueAtTime(bladeStartHz * 0.72, now + 0.54);
-    bladeGain.gain.setValueAtTime(0.0001, now + 0.04);
-    bladeGain.gain.exponentialRampToValueAtTime((realmIdx === 4 || realmIdx === 9 ? 0.09 : 0.13) * vol, now + 0.09);
-    bladeGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.58);
-    bladeOsc.connect(bladeGain);
-    bladeGain.connect(ctx.destination);
-    bladeOsc.start(now + 0.04);
-    bladeOsc.stop(now + 0.6);
-
-    // 2. Shimmering crystalline pings tuned to realm scale (at impact t = 0.26s)
-    const impact = now + 0.26;
+    // 3. Shimmering Crystalline / Feather Sparkle Pings (at t = 0.28s)
+    const impact = now + 0.28;
     const pitchMult = 0.88 + (realmIdx - 1) * 0.032;
     const crystalFreqs = [1760, 2349, 2793, 3520, 4186, 3135, 2637, 3951];
     crystalFreqs.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
-      const st = impact + idx * 0.022;
+      const st = impact + idx * 0.035;
       osc.type = "sine";
       osc.frequency.setValueAtTime(freq * pitchMult, st);
       g.gain.setValueAtTime(0.0001, st);
-      g.gain.exponentialRampToValueAtTime((0.08 * vol) / (1 + idx * 0.14), st + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.36 + (idx % 3) * 0.12);
+      g.gain.exponentialRampToValueAtTime((0.072 * vol) / (1 + idx * 0.14), st + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.55 + (idx % 3) * 0.16);
       osc.connect(g);
       g.connect(ctx.destination);
       osc.start(st);
-      osc.stop(st + 0.65);
+      osc.stop(st + 0.9);
     });
 
-    // 3. Realm-specific pentatonic celestial chord (at t = 0.34s)
+    // 4. Grand 3.5-Second Cascading Xianxia Pentatonic Guzheng & Temple Bell Arpeggio per Realm!
     const realmChords: Record<number, number[]> = {
-      1: [293.66, 329.63, 440.0, 587.33, 659.25, 880.0], // D pentatonic (Jade Wind)
-      2: [329.63, 392.0, 493.88, 659.25, 783.99, 987.77], // E pentatonic (Jade Altar)
-      3: [220.0, 329.63, 440.0, 554.37, 659.25, 880.0], // Warm A major alchemy gong
-      4: [246.94, 369.99, 493.88, 587.33, 739.99, 1174.66], // Sharp B sword choir
-      5: [196.0, 293.66, 392.0, 493.88, 587.33, 783.99], // Deep G Taiji resonance
-      6: [277.18, 369.99, 493.88, 622.25, 739.99, 1108.73], // Prismatic void fifths
-      7: [233.08, 349.23, 466.16, 587.33, 698.46, 932.33], // Sun-Moon Bb harmonic
-      8: [261.63, 392.0, 493.88, 587.33, 783.99, 1174.66], // Cosmic Cmaj9 starlight
-      9: [220.0, 329.63, 493.88, 659.25, 880.0, 1318.51], // Thunder sovereign A5+9
-      10: [261.63, 392.0, 523.25, 659.25, 783.99, 1046.5, 1318.51], // Grand Immortal Golden Bell
+      1: [293.66, 329.63, 440.0, 587.33, 659.25, 880.0, 1174.66], // D pentatonic (Thanh Long)
+      2: [329.63, 392.0, 493.88, 659.25, 783.99, 987.77, 1318.51], // E pentatonic (Bạch Hạc)
+      3: [220.0, 329.63, 440.0, 554.37, 659.25, 880.0, 1108.73], // A Radiant Phoenix Alchemy
+      4: [246.94, 369.99, 493.88, 587.33, 739.99, 1174.66, 1479.98], // B Sword Choir
+      5: [196.0, 293.66, 392.0, 493.88, 587.33, 783.99, 1174.66], // G Taiji Sovereign
+      6: [277.18, 369.99, 493.88, 622.25, 739.99, 1108.73, 1479.98], // Prismatic Void
+      7: [233.08, 349.23, 466.16, 587.33, 698.46, 932.33, 1174.66], // Sun-Moon Dual Harmony
+      8: [261.63, 392.0, 493.88, 587.33, 783.99, 1174.66, 1567.98], // Cosmic Star River
+      9: [220.0, 329.63, 493.88, 659.25, 880.0, 1318.51, 1760.0], // Nine-Heavens Thunder Sovereign
+      10: [261.63, 392.0, 523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98], // Grand Immortal Coronation
     };
     const chord = realmChords[realmIdx] || realmChords[10];
     chord.forEach((f, idx) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
-      const st = now + 0.34 + idx * 0.072;
+      const st = now + 0.42 + idx * 0.14;
       osc.type = "sine";
       osc.frequency.setValueAtTime(f, st);
-      const peak = (0.16 * vol) / (1 + idx * 0.24);
+      const peak = (0.14 * vol) / (1 + idx * 0.2);
       g.gain.setValueAtTime(0.0001, st);
-      g.gain.exponentialRampToValueAtTime(peak, st + 0.03);
+      g.gain.exponentialRampToValueAtTime(peak, st + 0.035);
       g.gain.exponentialRampToValueAtTime(0.0001, st + 2.85);
       osc.connect(g);
       g.connect(ctx.destination);
       osc.start(st);
-      osc.stop(st + 2.95);
+      osc.stop(st + 3.0);
+    });
+
+    // 5. Second gentle celestial bloom chord at t = 1.85s (echoes Dragon/Phoenix climax!)
+    const bloomNotes = [chord[2], chord[4], chord[chord.length - 1]];
+    bloomNotes.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const st = now + 1.85 + i * 0.11;
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(f, st);
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.085 * vol, st + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 2.1);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(st);
+      osc.stop(st + 2.2);
     });
   }
 

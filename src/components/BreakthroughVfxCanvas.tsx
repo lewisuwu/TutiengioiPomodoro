@@ -993,7 +993,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       // PHASE 2A: SUCCESS — 10-REALM UNIQUE XIANXIA ASCENSION STAGE!
       // =====================================================================
       if (phase === "success" && realmScene) {
-        renderRealmSuccessStage(ctx, width, height, midX, midY, t, dt, realmScene, shatter, {
+        renderRealmSuccessStage(ctx, width, height, dpr, midX, midY, t, dt, realmScene, shatter, {
           drawImmortalSword,
           drawSacredLotusMandala,
           drawFourPointStar,

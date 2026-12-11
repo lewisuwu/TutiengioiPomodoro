@@ -127,7 +127,7 @@ export function ThienDaoPanel({
   const [taDuration, setTaDuration] = useState(0);
   const [taAlign, setTaAlign] = useState<"left" | "center">("left");
   const [quoteInput, setQuoteInput] = useState(dailyQuote?.message || "");
-  const [previewRealmMajor, setPreviewRealmMajor] = useState<number>(4);
+  const [previewRealmMajor, setPreviewRealmMajor] = useState<number>(3);
   const [busy, setBusy] = useState(false);
 
   const todayKey = getVietnamDateKey();
