@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { setAuthCookie, verifyPassword } from "@/lib/auth";
+import { recordUserJoinedOnce } from "@/lib/joinDedup";
 import { ensureWorldSeeded } from "@/lib/seedData";
 import { buildUserSessionPayload } from "@/lib/userProfile";
 
@@ -49,17 +50,13 @@ export async function POST(request: Request) {
 
     const [, , payload] = await Promise.all([
       setAuthCookie(user.id),
-      // Thông Báo Toàn Tu Tiên Giới: lưu thẳng vào bảng Nhật Ký (WorldLog) trên DB
-      prisma.worldLog.create({
-        data: {
-          userId: user.id,
-          sectName: user.sect?.name ?? null,
-          eventType: "USER_JOINED",
-          message: isThienDao
-            ? "Thiên Đạo Lewis vừa xuất trần!"
-            : `Đạo hữu ${user.daoHieu} vừa vào tu luyện!`,
-          createdAt: new Date(),
-        },
+      recordUserJoinedOnce({
+        userId: user.id,
+        sectName: user.sect?.name ?? null,
+        message: isThienDao
+          ? "Thiên Đạo Lewis vừa xuất trần!"
+          : `Đạo hữu ${user.daoHieu} vừa vào tu luyện!`,
+        cooldownMs: 25_000,
       }),
       buildUserSessionPayload(user),
     ]);

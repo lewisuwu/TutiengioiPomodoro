@@ -260,6 +260,48 @@ class XianxiaAudioEngine {
     });
   }
 
+  /** Synthesize a serene, noble jade-bell chime for customized Thiên Đạo Truyền Âm scrolls */
+  playTruyenAmChime() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const volScale = Math.max(0.14, Math.min(0.32, this.volume * 0.36));
+    const notes = [
+      { freq: 523.25, start: 0, dur: 1.35, gain: 0.14 }, // C5
+      { freq: 659.25, start: 0.08, dur: 1.3, gain: 0.11 }, // E5
+      { freq: 783.99, start: 0.16, dur: 1.4, gain: 0.12 }, // G5
+      { freq: 1046.5, start: 0.24, dur: 1.5, gain: 0.09 }, // C6
+    ];
+
+    notes.forEach(({ freq, start, dur, gain }) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + start);
+
+      g.gain.setValueAtTime(0.0001, now + start);
+      g.gain.exponentialRampToValueAtTime(
+        Math.max(0.001, gain * volScale),
+        now + start + 0.022
+      );
+      g.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      osc.start(now + start);
+      osc.stop(now + start + dur + 0.04);
+    });
+  }
+
   /** Synthesize a resonant monastery singing-bowl / temple bell chime */
   playBell(type: "complete" | "breakthrough" | "start" = "complete") {
     const ctx = this.ensureContext();

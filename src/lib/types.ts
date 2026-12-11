@@ -138,6 +138,21 @@ export interface WorldSyncData {
   dailyQuote?: DailyQuoteItem | null;
 }
 
+export type TruyenAmStyle =
+  | "ancient_scroll"
+  | "imperial_gold"
+  | "jade_slip"
+  | "violet_thunder"
+  | "crimson_edict";
+
+export interface TruyenAmConfig {
+  style: TruyenAmStyle;
+  title: string;
+  seal: string;
+  durationSec: number; // 0 = stay until manually closed
+  align?: "left" | "center";
+}
+
 export interface BroadcastItem {
   id: string;
   userId: string | null;
@@ -145,6 +160,7 @@ export interface BroadcastItem {
   message: string;
   createdAt: string;
   isThienDao?: boolean;
+  truyenAmConfig?: TruyenAmConfig | null;
 }
 
 export interface BroadcastResponse {

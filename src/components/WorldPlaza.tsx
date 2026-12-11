@@ -413,7 +413,7 @@ export function WorldPlaza({
               {logs.map((log) => (
                 <div key={log.id} className="list-item" style={{ padding: "10px 12px" }}>
                   <div className="list-item-main">
-                    <div style={{ fontSize: "0.86rem" }}>{log.message}</div>
+                    <div style={{ fontSize: "0.86rem", whiteSpace: "pre-line" }}>{log.message}</div>
                     <div className="list-item-sub">
                       {new Date(log.createdAt).toLocaleString("vi-VN")}
                     </div>

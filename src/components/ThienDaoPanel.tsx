@@ -2,13 +2,20 @@
 
 import React, { useEffect, useState } from "react";
 import { getVietnamDateKey, MORTAL_REALM, REALMS } from "@/lib/realms";
-import type { DailyQuoteItem, UserProfile } from "@/lib/types";
+import type {
+  DailyQuoteItem,
+  TruyenAmConfig,
+  TruyenAmStyle,
+  UserProfile,
+} from "@/lib/types";
 import {
   Crown,
   DoorOpen,
+  Eye,
   Flame,
   Music,
   Quote,
+  ScrollText,
   Send,
   Sparkles,
   Trash2,
@@ -27,6 +34,7 @@ interface ThienDaoPanelProps {
   onPreviewBreakthrough: (outcome: "success" | "fail") => void;
   onOpenRealBreakthrough: () => void;
   onTestBroadcastPopup?: (message: string, isThienDao?: boolean) => void;
+  onPreviewTruyenAm?: (message: string, config: TruyenAmConfig) => void;
 }
 
 const ALL_LEVEL_OPTIONS = [MORTAL_REALM, ...REALMS];
@@ -35,6 +43,58 @@ const QUOTE_SUGGESTIONS = [
   "Tâm tĩnh như thủy, đạo tự thành; một niệm chuyên nhất, vạn kiếp thông minh.",
   "Đừng sợ tiến chậm, chỉ sợ dừng chân; mỗi khắc bế quan đều đưa đạo hữu tiến gần Tiên Đạo.",
   "Gió lớn chẳng lay người vững tâm, tạp niệm chẳng loạn kẻ chuyên cần.",
+];
+
+const TRUYEN_AM_STYLES: Array<{
+  id: TruyenAmStyle;
+  name: string;
+  desc: string;
+  accent: string;
+  bg: string;
+}> = [
+  {
+    id: "ancient_scroll",
+    name: "Cuộn Sách Cổ Phong",
+    desc: "Giấy tuyên ấm, dễ đọc văn bản dài",
+    accent: "#b53328",
+    bg: "#f5e9d0",
+  },
+  {
+    id: "imperial_gold",
+    name: "Hoàng Kim Thánh Chỉ",
+    desc: "Sơn mài đen-vàng đế vương uy nghiêm",
+    accent: "#e6c16c",
+    bg: "#1c160d",
+  },
+  {
+    id: "jade_slip",
+    name: "Ngọc Giản Thanh Bích",
+    desc: "Ngọc bích dịu mắt, thanh tao",
+    accent: "#5ed6b8",
+    bg: "#0d211d",
+  },
+  {
+    id: "violet_thunder",
+    name: "Tử Tiêu Đạo Văn",
+    desc: "Tím huyền ảo viền kim quang",
+    accent: "#b799ff",
+    bg: "#171129",
+  },
+  {
+    id: "crimson_edict",
+    name: "Huyết Dụ Tông Lệnh",
+    desc: "Đỏ thẫm khẩn cấp, chấn động",
+    accent: "#f06a5c",
+    bg: "#260f12",
+  },
+];
+
+const TRUYEN_AM_SEALS = ["勅", "道", "令", "天", "仙", "書"];
+const TRUYEN_AM_DURATIONS: Array<{ value: number; label: string }> = [
+  { value: 0, label: "Giữ tới khi đóng" },
+  { value: 10, label: "10s" },
+  { value: 15, label: "15s" },
+  { value: 30, label: "30s" },
 ];
 
 export function ThienDaoPanel({
@@ -49,6 +109,7 @@ export function ThienDaoPanel({
   onPreviewBreakthrough,
   onOpenRealBreakthrough,
   onTestBroadcastPopup,
+  onPreviewTruyenAm,
 }: ThienDaoPanelProps) {
   const [targetLevel, setTargetLevel] = useState<number>(user.realmLevel);
   const [cancelInput, setCancelInput] = useState<number>(
@@ -59,6 +120,11 @@ export function ThienDaoPanel({
   );
   const [streakInput, setStreakInput] = useState<number>(user.streakDays);
   const [broadcastMsg, setBroadcastMsg] = useState("");
+  const [taStyle, setTaStyle] = useState<TruyenAmStyle>("ancient_scroll");
+  const [taTitle, setTaTitle] = useState("THIÊN ĐẠO TRUYỀN ÂM");
+  const [taSeal, setTaSeal] = useState("勅");
+  const [taDuration, setTaDuration] = useState(0);
+  const [taAlign, setTaAlign] = useState<"left" | "center">("left");
   const [quoteInput, setQuoteInput] = useState(dailyQuote?.message || "");
   const [busy, setBusy] = useState(false);
 
@@ -105,7 +171,7 @@ export function ThienDaoPanel({
                 Thiên Đạo Điện — Quyền Năng Tối Cao (Chỉ dành cho Lewis)
               </h2>
               <p className="surface-subtitle">
-                Tự do điều chỉnh cảnh giới, Linh Khí, ban Thánh Ngôn hằng ngày và kích hoạt mọi hiệu ứng tức thì.
+                Tự do điều chỉnh cảnh giới, Linh Khí, ban Thánh Ngôn hằng ngày và phát văn bản truyền âm tới toàn cõi.
               </p>
             </div>
           </div>
@@ -205,6 +271,208 @@ export function ThienDaoPanel({
               >
                 <Sparkles size={14} />
                 {activeQuote ? "Cập Nhật Thánh Ngôn Hôm Nay" : "Ban Thánh Ngôn Hôm Nay"}
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      {/* Customizable Thiên Đạo Truyền Âm — Multi-line Document & Selectable Textbox */}
+      <section className="surface stack-md">
+        <div className="surface-header" style={{ marginBottom: 4 }}>
+          <div>
+            <h2>Thiên Đạo Truyền Âm — Soạn Văn Bản & Chọn Khung Textbox</h2>
+            <p className="surface-subtitle">
+              Soạn văn bản nhiều dòng (tối đa 2.000 ký tự, giữ nguyên xuống dòng/đoạn văn) và chọn kiểu hộp Textbox hiển thị cho mọi đạo hữu.
+            </p>
+          </div>
+          <ScrollText size={18} color="var(--accent-gold)" />
+        </div>
+
+        <form
+          className="stack-md"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!broadcastMsg.trim()) return;
+            await callThienDao({
+              action: "broadcast_log",
+              eventType: "THIEN_DAO",
+              message: broadcastMsg.trim(),
+              style: taStyle,
+              title: taTitle.trim() || "THIÊN ĐẠO TRUYỀN ÂM",
+              seal: taSeal.trim() || "勅",
+              durationSec: taDuration,
+              align: taAlign,
+            });
+            setBroadcastMsg("");
+          }}
+        >
+          {/* 5 Selectable Textbox Themes */}
+          <div className="field-group">
+            <span className="field-label">Chọn mẫu hộp Textbox hiển thị</span>
+            <div className="td-ta-style-grid">
+              {TRUYEN_AM_STYLES.map((st) => {
+                const active = taStyle === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    className={`td-ta-style-pill ${active ? "active" : ""}`}
+                    onClick={() => setTaStyle(st.id)}
+                  >
+                    <span
+                      className="td-ta-style-dot"
+                      style={{
+                        background: st.bg,
+                        borderColor: st.accent,
+                      }}
+                    />
+                    <span className="td-ta-style-meta">
+                      <strong>{st.name}</strong>
+                      <small>{st.desc}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="row-wrap" style={{ gap: 12, alignItems: "flex-end" }}>
+            <div className="field-group" style={{ flex: 2, minWidth: 190 }}>
+              <label className="field-label" htmlFor="td-ta-title">
+                Tiêu đề Văn Bản
+              </label>
+              <input
+                id="td-ta-title"
+                className="input"
+                maxLength={48}
+                placeholder="VD: THIÊN ĐẠO TRUYỀN ÂM / THÁNH CHỈ / THÔNG BÁO..."
+                value={taTitle}
+                onChange={(e) => setTaTitle(e.target.value)}
+              />
+            </div>
+
+            <div className="field-group" style={{ flex: 1, minWidth: 185 }}>
+              <label className="field-label" htmlFor="td-ta-seal">
+                Ấn Triện (1 chữ)
+              </label>
+              <div className="row-wrap" style={{ gap: 5 }}>
+                {TRUYEN_AM_SEALS.map((ch) => (
+                  <button
+                    key={ch}
+                    type="button"
+                    className={`preset-chip ${taSeal === ch ? "active" : ""}`}
+                    style={{ padding: "5px 9px", fontFamily: "var(--font-serif), serif" }}
+                    onClick={() => setTaSeal(ch)}
+                  >
+                    {ch}
+                  </button>
+                ))}
+                <input
+                  id="td-ta-seal"
+                  className="input"
+                  style={{ width: 42, padding: "5px 6px", textAlign: "center" }}
+                  maxLength={2}
+                  value={taSeal}
+                  onChange={(e) => setTaSeal(e.target.value.slice(0, 2))}
+                  title="Hoặc tự nhập 1 chữ ấn triện"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="row-wrap" style={{ gap: 16, alignItems: "flex-end" }}>
+            <div className="field-group">
+              <span className="field-label">Căn lề văn bản</span>
+              <div className="row-wrap" style={{ gap: 6 }}>
+                <button
+                  type="button"
+                  className={`preset-chip ${taAlign === "left" ? "active" : ""}`}
+                  style={{ padding: "5px 12px" }}
+                  onClick={() => setTaAlign("left")}
+                >
+                  Căn Trái (Văn bản)
+                </button>
+                <button
+                  type="button"
+                  className={`preset-chip ${taAlign === "center" ? "active" : ""}`}
+                  style={{ padding: "5px 12px" }}
+                  onClick={() => setTaAlign("center")}
+                >
+                  Căn Giữa (Thơ / Thánh Chỉ)
+                </button>
+              </div>
+            </div>
+
+            <div className="field-group">
+              <span className="field-label">Chế độ đóng hộp</span>
+              <div className="row-wrap" style={{ gap: 5 }}>
+                {TRUYEN_AM_DURATIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`preset-chip ${taDuration === opt.value ? "active" : ""}`}
+                    style={{ padding: "5px 10px" }}
+                    onClick={() => setTaDuration(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="td-ta-message">
+              Nội dung Văn Bản Truyền Âm (hỗ trợ xuống dòng nhiều đoạn)
+            </label>
+            <textarea
+              id="td-ta-message"
+              className="input td-ta-doc-textarea"
+              rows={5}
+              maxLength={2000}
+              placeholder={"Soạn thảo văn bản, thông báo, lời dặn dò hoặc thơ tu tiên...\nBấm Enter để xuống dòng thoải mái."}
+              value={broadcastMsg}
+              onChange={(e) => setBroadcastMsg(e.target.value)}
+            />
+          </div>
+
+          <div className="row-wrap" style={{ justifyContent: "space-between", gap: 10 }}>
+            <span style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}>
+              {broadcastMsg.trim().length}/2.000 ký tự • Mở thành hộp Văn Bản riêng biệt
+            </span>
+            <div className="row-wrap" style={{ gap: 8 }}>
+              {onPreviewTruyenAm && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    onPreviewTruyenAm(
+                      broadcastMsg.trim() ||
+                        "Chư vị đạo hữu chú ý:\n\nHôm nay thiên địa linh khí dồi dào, mong các đạo hữu giữ vững đạo tâm, chuyên tâm bế quan hoàn thành mục tiêu đã định.\n\n— Thiên Đạo Lewis kính bút.",
+                      {
+                        style: taStyle,
+                        title: taTitle.trim() || "THIÊN ĐẠO TRUYỀN ÂM",
+                        seal: Array.from(taSeal.trim())[0] || "勅",
+                        durationSec: taDuration,
+                        align: taAlign,
+                      }
+                    )
+                  }
+                  id="td-btn-preview-truyen-am"
+                >
+                  <Eye size={14} />
+                  Xem Trước Textbox
+                </button>
+              )}
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={busy || !broadcastMsg.trim()}
+                id="td-btn-send-truyen-am"
+              >
+                <Send size={14} />
+                Phát Văn Bản Toàn Cõi
               </button>
             </div>
           </div>
@@ -452,33 +720,6 @@ export function ThienDaoPanel({
               Lưu Thông Số
             </button>
           </div>
-
-          <form
-            className="row-wrap"
-            style={{ paddingTop: 10, borderTop: "1px solid var(--border-subtle)" }}
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!broadcastMsg.trim()) return;
-              await callThienDao({
-                action: "broadcast_log",
-                eventType: "THIEN_DAO",
-                message: broadcastMsg.trim(),
-              });
-              setBroadcastMsg("");
-            }}
-          >
-            <input
-              className="input"
-              style={{ flex: 1, minWidth: 180 }}
-              placeholder="Gửi truyền âm Thiên Đạo (chỉ hiện nội dung tin nhắn)..."
-              value={broadcastMsg}
-              onChange={(e) => setBroadcastMsg(e.target.value)}
-            />
-            <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
-              <Send size={14} />
-              Truyền Âm
-            </button>
-          </form>
         </section>
       </div>
     </div>

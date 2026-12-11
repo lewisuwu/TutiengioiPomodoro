@@ -174,7 +174,8 @@ class AlwaysOnTopTimerController {
 
     const w = this.canvas.width;
     const h = this.canvas.height;
-    const isDark = state.theme === "night" || state.theme === "crimson";
+    const isDark =
+      state.theme === "night" || state.theme === "crimson" || state.theme === "jade";
 
     ctx.fillStyle = isDark ? "#151a1e" : "#f6f0e4";
     ctx.fillRect(0, 0, w, h);
@@ -331,7 +332,9 @@ class AlwaysOnTopTimerController {
         this.activeMode = "doc-pip";
 
         const isDark =
-          initialState.theme === "night" || initialState.theme === "crimson";
+          initialState.theme === "night" ||
+          initialState.theme === "crimson" ||
+          initialState.theme === "jade";
         const accent = isDark ? "#d2ae66" : "#9e3226";
         const bg = isDark ? "#151a1e" : "#f6f0e4";
         const fg = isDark ? "#f2eadc" : "#1f1a15";

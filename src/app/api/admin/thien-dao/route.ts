@@ -125,14 +125,40 @@ export async function POST(request: Request) {
     }
 
     if (action === "broadcast_log") {
-      const message = String(body.message || "").trim().slice(0, 180);
+      const message = String(body.message || "")
+        .replace(/\r\n/g, "\n")
+        .trim()
+        .slice(0, 2000);
       if (!message) {
-        return NextResponse.json({ error: "Nhập nội dung truyền âm." }, { status: 400 });
+        return NextResponse.json({ error: "Nhập nội dung văn bản truyền âm." }, { status: 400 });
       }
+      const allowedStyles = new Set([
+        "ancient_scroll",
+        "imperial_gold",
+        "jade_slip",
+        "violet_thunder",
+        "crimson_edict",
+      ]);
+      const rawStyle = String(body.style || "ancient_scroll");
+      const style = allowedStyles.has(rawStyle) ? rawStyle : "ancient_scroll";
+      const title =
+        String(body.title || "THIÊN ĐẠO TRUYỀN ÂM").trim().slice(0, 48) ||
+        "THIÊN ĐẠO TRUYỀN ÂM";
+      const sealChars = Array.from(String(body.seal || "勅").trim());
+      const seal = sealChars[0] || "勅";
+      const rawDur = Number(body.durationSec);
+      const durationSec =
+        Number.isFinite(rawDur) && rawDur === 0
+          ? 0
+          : Math.max(6, Math.min(60, Math.round(rawDur || 15)));
+      const align = body.align === "center" ? "center" : "left";
+
+      const metaJson = JSON.stringify({ style, title, seal, durationSec, align });
+
       await prisma.worldLog.create({
         data: {
           userId: user.id,
-          sectName: "Thiên Đạo",
+          sectName: metaJson,
           eventType: "THIEN_DAO",
           message,
           createdAt: new Date(),
@@ -140,7 +166,7 @@ export async function POST(request: Request) {
       });
       return NextResponse.json({
         ok: true,
-        message: `Đã phát truyền âm Thiên Đạo: "${message}"`,
+        message: `Đã phát văn bản ${title} tới toàn cõi!`,
       });
     }
 

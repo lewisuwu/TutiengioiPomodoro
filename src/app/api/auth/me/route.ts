@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { recordUserJoinedOnce } from "@/lib/joinDedup";
 import { prisma } from "@/lib/prisma";
 import { parsePreferences } from "@/lib/realms";
 import { ensureWorldSeeded } from "@/lib/seedData";
@@ -21,28 +22,15 @@ export async function GET(request: Request) {
 
     const logReturnIfBoot = async () => {
       if (!isBoot || user.isBot) return;
-      const recentSelfJoin = await prisma.worldLog.findFirst({
-        where: {
-          userId: user.id,
-          eventType: "USER_JOINED",
-          createdAt: { gte: new Date(Date.now() - 4_000) },
-        },
-        select: { id: true },
+      const isThienDao = user.username.toLowerCase() === "lewis";
+      await recordUserJoinedOnce({
+        userId: user.id,
+        sectName: user.sect?.name ?? null,
+        message: isThienDao
+          ? "Thiên Đạo Lewis vừa xuất trần!"
+          : `Đạo hữu ${user.daoHieu} vừa quay trở lại tu luyện!`,
+        cooldownMs: 90_000,
       });
-      if (!recentSelfJoin) {
-        const isThienDao = user.username.toLowerCase() === "lewis";
-        await prisma.worldLog.create({
-          data: {
-            userId: user.id,
-            sectName: user.sect?.name ?? null,
-            eventType: "USER_JOINED",
-            message: isThienDao
-              ? "Thiên Đạo Lewis vừa xuất trần!"
-              : `Đạo hữu ${user.daoHieu} vừa quay trở lại tu luyện!`,
-            createdAt: new Date(),
-          },
-        });
-      }
     };
 
     const [payload] = await Promise.all([

@@ -41,9 +41,9 @@ const THEMES: Array<{
   },
   {
     id: "jade",
-    name: "Bích Ngọc Linh Sơn",
-    desc: "Sương núi bích ngọc trải khắp màn hình, linh khí thanh tao giúp tĩnh tâm sâu.",
-    swatches: ["#dcebe4", "#122621", "#1a6853", "#9c7530"],
+    name: "Tử Tiêu Đạo Điện",
+    desc: "Núi đêm tím u huyền không chói mắt, kính ngọc trầm sâu, kim quang & tử vân tiên khí.",
+    swatches: ["#0d0b1a", "#efe8fa", "#a88bfa", "#deb766"],
   },
   {
     id: "crimson",

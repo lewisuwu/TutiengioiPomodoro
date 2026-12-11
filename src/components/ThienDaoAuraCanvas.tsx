@@ -149,6 +149,7 @@ interface WebGLMeshSkinner {
 }
 
 let sharedSkinner: WebGLMeshSkinner | null | undefined = undefined;
+let activePopupCanvasCount = 0;
 
 function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
   const sh = gl.createShader(type);
@@ -253,15 +254,16 @@ function renderSkinnedBodyWebGL(
   variant: 0 | 1,
   alpha: number,
   darkSurface: boolean
-): boolean {
+): { pw: number; ph: number } | null {
   const { gl, canvas } = skinner;
-  if (gl.isContextLost()) return false;
+  if (gl.isContextLost()) return null;
 
   const pw = Math.max(1, Math.round(width * dpr));
   const ph = Math.max(1, Math.round(height * dpr));
-  if (canvas.width !== pw || canvas.height !== ph) {
-    canvas.width = pw;
-    canvas.height = ph;
+  // Grow-only backing store: prevents GPU framebuffer reallocation thrashing when title & popup coexist!
+  if (pw > canvas.width || ph > canvas.height) {
+    canvas.width = Math.max(canvas.width, pw);
+    canvas.height = Math.max(canvas.height, ph);
   }
 
   if (!skinner.texUploaded) {
@@ -302,9 +304,15 @@ function renderSkinnedBodyWebGL(
     verts[ptr++] = 1.0;
   }
 
-  gl.viewport(0, 0, pw, ph);
+  // Render cleanly into the top-left [0..pw, 0..ph] region (WebGL y=0 is bottom)
+  const vpY = canvas.height - ph;
+  gl.enable(gl.SCISSOR_TEST);
+  gl.scissor(0, vpY, pw, ph);
+  gl.viewport(0, vpY, pw, ph);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.disable(gl.SCISSOR_TEST);
+
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
@@ -328,7 +336,7 @@ function renderSkinnedBodyWebGL(
   if (skinner.uDark) gl.uniform1f(skinner.uDark, darkSurface ? 1.0 : 0.0);
 
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, count * 2);
-  return true;
+  return { pw, ph };
 }
 
 /** Fallback 2D slice skinner if WebGL is unavailable on a device */
@@ -373,7 +381,7 @@ function drawSkinnedBodyFallback2D(
 function isDarkTheme(): boolean {
   if (typeof document === "undefined") return true;
   const theme = document.documentElement.getAttribute("data-theme") || "ink";
-  return theme === "night" || theme === "crimson";
+  return theme === "night" || theme === "crimson" || theme === "jade";
 }
 
 function buildSerpentineSpine(
@@ -473,51 +481,42 @@ function drawSwirlingHaloRibbons(
   if (darkSurface) {
     ctx.globalCompositeOperation = "lighter";
   }
+  ctx.lineCap = "round";
 
   const ribbons = [
     {
       rx: rx * 1.02,
       ry: ry * 1.05,
       start: t * 0.78,
-      span: Math.PI * 0.9,
-      width: 3.0,
-      color: darkSurface ? "rgba(116, 228, 245, 0.36)" : "rgba(52, 140, 152, 0.22)",
+      span: Math.PI * 0.88,
+      width: 2.8,
+      color: darkSurface ? "rgba(116, 228, 245, 0.34)" : "rgba(52, 140, 152, 0.22)",
     },
     {
       rx: rx * 0.96,
       ry: ry * 0.95,
       start: t * 0.78 + Math.PI,
-      span: Math.PI * 0.84,
-      width: 2.8,
-      color: darkSurface ? "rgba(244, 198, 92, 0.38)" : "rgba(186, 134, 34, 0.24)",
+      span: Math.PI * 0.82,
+      width: 2.6,
+      color: darkSurface ? "rgba(244, 198, 92, 0.36)" : "rgba(186, 134, 34, 0.24)",
     },
     {
       rx: rx * 1.09,
       ry: ry * 1.12,
       start: -t * 0.52,
-      span: Math.PI * 0.65,
-      width: 1.8,
-      color: darkSurface ? "rgba(235, 248, 255, 0.28)" : "rgba(176, 138, 62, 0.18)",
+      span: Math.PI * 0.62,
+      width: 1.7,
+      color: darkSurface ? "rgba(235, 248, 255, 0.24)" : "rgba(176, 138, 62, 0.18)",
     },
   ];
 
+  ctx.globalAlpha = 0.82 * alphaScale;
   for (const rb of ribbons) {
-    const steps = 36;
-    for (let i = 0; i < steps; i++) {
-      const f0 = i / steps;
-      const f1 = (i + 1) / steps;
-      const a0 = rb.start + f0 * rb.span;
-      const a1 = rb.start + f1 * rb.span;
-      const fade = Math.sin(f0 * Math.PI) * alphaScale;
-      ctx.strokeStyle = rb.color;
-      ctx.globalAlpha = fade * 0.92;
-      ctx.lineWidth = rb.width * (0.35 + fade * 0.85);
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(cx + rb.rx * Math.cos(a0), cy + rb.ry * Math.sin(a0));
-      ctx.lineTo(cx + rb.rx * Math.cos(a1), cy + rb.ry * Math.sin(a1));
-      ctx.stroke();
-    }
+    ctx.strokeStyle = rb.color;
+    ctx.lineWidth = rb.width;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, Math.max(1, rb.rx), Math.max(1, rb.ry), 0, rb.start, rb.start + rb.span);
+    ctx.stroke();
   }
 
   ctx.restore();
@@ -637,7 +636,7 @@ function drawDragonRig(
   // 3. Real-Time Deformed 3D CGI Body + Tail Mesh (WebGL triangle-strip skinning -> 2D fallback)
   let drewWebGL = false;
   if (skinner) {
-    drewWebGL = renderSkinnedBodyWebGL(
+    const glRect = renderSkinnedBodyWebGL(
       skinner,
       rig.body,
       nodes,
@@ -652,8 +651,19 @@ function drawDragonRig(
       alpha,
       darkSurface
     );
-    if (drewWebGL) {
-      ctx.drawImage(skinner.canvas, 0, 0, width, height);
+    if (glRect) {
+      ctx.drawImage(
+        skinner.canvas,
+        0,
+        0,
+        glRect.pw,
+        glRect.ph,
+        0,
+        0,
+        width,
+        height
+      );
+      drewWebGL = true;
     }
   }
   if (!drewWebGL) {
@@ -680,10 +690,7 @@ function drawDragonRig(
     ctx.translate(neck.x, neck.y);
     ctx.rotate(headAng);
 
-    ctx.shadowColor = darkSurface ? "rgba(120, 224, 244, 0.55)" : "rgba(56, 38, 14, 0.24)";
-    ctx.shadowBlur = darkSurface ? 14 : 4;
     ctx.drawImage(rig.head, -pivotX, -pivotY, headW, headH);
-    ctx.shadowBlur = 0;
 
     // Live glowing crimson-ruby eye glint
     const eyeX = headW * 0.735 - pivotX;
@@ -763,6 +770,10 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    if (mode === "popup") {
+      activePopupCanvasCount += 1;
+    }
+
     const rig = getDragonRig();
     const skinner = getSharedSkinner();
 
@@ -773,10 +784,12 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
-      if (rect.width < 10 || rect.height < 10) return;
-      width = rect.width;
-      height = rect.height;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.clientWidth || rect.width;
+      const h = canvas.clientHeight || rect.height;
+      if (w < 10 || h < 10) return;
+      width = w;
+      height = h;
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -790,7 +803,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
     }
     window.addEventListener("resize", resize);
 
-    const nodeCount = mode === "popup" ? 68 : 56;
+    const nodeCount = mode === "popup" ? 44 : 38;
     const nodesA: SpineNode[] = Array.from({ length: nodeCount }, () => ({
       x: 0,
       y: 0,
@@ -801,7 +814,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
     const scalesA = new Float32Array(nodeCount);
     const progressA = new Float32Array(nodeCount);
 
-    const maxParticles = mode === "popup" ? 80 : 44;
+    const maxParticles = mode === "popup" ? 32 : 22;
     const particles: SparkParticle[] = Array.from({ length: maxParticles }, () => ({
       x: 0,
       y: 0,
@@ -846,6 +859,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
       if (
         document.hidden ||
         document.documentElement.classList.contains("perf-lite") ||
+        (mode === "title" && activePopupCanvasCount > 0) ||
         width < 10 ||
         height < 10 ||
         !rig.ready
@@ -863,8 +877,8 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
       const darkSurface = mode === "popup" ? true : isDarkTheme();
       const cx = width * 0.5;
       const cy = height * 0.5;
-      const rx = mode === "popup" ? Math.min(width * 0.37, 242) : Math.min(width * 0.36, 202);
-      const ry = mode === "popup" ? Math.min(height * 0.28, 80) : Math.min(height * 0.22, 50);
+      const rx = mode === "popup" ? Math.min(width * 0.41, 286) : Math.min(width * 0.36, 202);
+      const ry = mode === "popup" ? Math.min(height * 0.34, 102) : Math.min(height * 0.22, 50);
 
       // Pop-up exit choreography: at t = 6.5s -> 8.3s, the dragon spirals & dives into the pop-up center!
       const exitStartSec = mode === "popup" ? 6.5 : null;
@@ -881,13 +895,13 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
         drawInwardDiveVortex(ctx, cx, cy, diveOverall, t);
       }
 
-      // 3. Single Razor-Sharp 3D CGI Sovereign Dragon slithering 360° clockwise (diving inward at pop-up end)
-      const speedA = mode === "popup" ? 1.06 : 0.84;
+      // 3. Single Razor-Sharp 3D CGI Sovereign Dragon slithering 360° clockwise cleanly around the card border
+      const speedA = mode === "popup" ? 0.96 : 0.84;
       const phaseA = t * speedA - Math.PI * 0.55;
-      const arcSpanA = mode === "popup" ? Math.PI * 1.1 : Math.PI * 1.22;
+      const arcSpanA = mode === "popup" ? Math.PI * 1.05 : Math.PI * 1.22;
       const bodyH =
         mode === "popup"
-          ? Math.max(40, Math.min(52, width * 0.078))
+          ? Math.max(46, Math.min(58, width * 0.08))
           : Math.max(52, Math.min(72, width * 0.128));
 
       buildSerpentineSpine(
@@ -903,7 +917,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
         arcSpanA,
         1,
         t,
-        mode === "popup" ? 7.5 : 7.5,
+        mode === "popup" ? 6.5 : 7.5,
         6.8,
         0,
         exitStartSec
@@ -1012,6 +1026,9 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
     rafId = requestAnimationFrame(frame);
 
     return () => {
+      if (mode === "popup") {
+        activePopupCanvasCount = Math.max(0, activePopupCanvasCount - 1);
+      }
       cancelAnimationFrame(rafId);
       if (ro) ro.disconnect();
       window.removeEventListener("resize", resize);

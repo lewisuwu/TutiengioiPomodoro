@@ -6,6 +6,7 @@ import type {
   BroadcastResponse,
   FocusSessionItem,
   TaskItem,
+  TruyenAmConfig,
   UserProfile,
   WorldSyncData,
 } from "@/lib/types";
@@ -50,7 +51,7 @@ const THEME_CYCLE: Array<"ink" | "night" | "jade" | "crimson"> = [
 const THEME_LABELS: Record<string, string> = {
   ink: "Thủy Mặc Tiên Sơn",
   night: "Cửu Thiên Tinh Hải",
-  jade: "Bích Ngọc Linh Sơn",
+  jade: "Tử Tiêu Đạo Điện",
   crimson: "Huyết Nguyệt Ma Tông",
 };
 
@@ -144,6 +145,11 @@ export function TuTienApp() {
     key: string;
     message: string;
     isThienDao?: boolean;
+  } | null>(null);
+  const [truyenAmBanner, setTruyenAmBanner] = useState<{
+    key: string;
+    message: string;
+    config: TruyenAmConfig;
   } | null>(null);
 
   useEffect(() => {
@@ -316,7 +322,12 @@ export function TuTienApp() {
     [triggerGateOpen]
   );
 
+  const bootFetchedRef = React.useRef(false);
+
   useEffect(() => {
+    if (bootFetchedRef.current) return;
+    bootFetchedRef.current = true;
+
     const tick = setInterval(() => {
       setBootProgress((p) => (p < 88 ? Math.min(88, p + 18) : p));
     }, 220);
@@ -358,6 +369,7 @@ export function TuTienApp() {
   const [welcomeLineIdx, setWelcomeLineIdx] = useState(0);
   const welcomeAudioRef = React.useRef<HTMLAudioElement | null>(null);
   const seenBroadcastIdsRef = React.useRef<Set<string>>(new Set());
+  const seenJoinSigTimeRef = React.useRef<Map<string, number>>(new Map());
   const broadcastPrimedRef = React.useRef(false);
   const currentUserId = user?.id ?? null;
 
@@ -366,6 +378,15 @@ export function TuTienApp() {
     const t = setTimeout(() => setJoinPopup(null), joinPopup.isThienDao ? 8500 : 5000);
     return () => clearTimeout(t);
   }, [joinPopup]);
+
+  useEffect(() => {
+    if (!truyenAmBanner) return;
+    const sec = truyenAmBanner.config.durationSec;
+    if (!sec || sec <= 0) return; // 0 = giữ nguyên trên màn hình tới khi người dùng bấm Đóng
+    const ms = Math.max(6000, Math.min(60000, sec * 1000));
+    const t = setTimeout(() => setTruyenAmBanner(null), ms);
+    return () => clearTimeout(t);
+  }, [truyenAmBanner]);
 
   const startWelcomeAudioAndSubtitles = useCallback(() => {
     try {
@@ -433,20 +454,61 @@ export function TuTienApp() {
           return;
         }
 
-        let toNotify: BroadcastItem | null = null;
-        // items sắp xếp mới nhất trước -> duyệt từ cũ đến mới, hiện bản ghi mới nhất
+        let toNotifyJoin: BroadcastItem | null = null;
+        let toNotifyTruyenAm: BroadcastItem | null = null;
+        const nowMs = Date.now();
+
+        // items sắp xếp mới nhất trước -> duyệt từ cũ đến mới, chống lặp triệt để
         for (let i = items.length - 1; i >= 0; i--) {
           const item = items[i];
           if (seenBroadcastIdsRef.current.has(item.id)) continue;
           seenBroadcastIdsRef.current.add(item.id);
-          const shouldNotify =
-            item.eventType === "THIEN_DAO" || item.userId !== currentUserId;
-          if (shouldNotify) toNotify = item;
+
+          if (item.eventType === "THIEN_DAO") {
+            toNotifyTruyenAm = item;
+            continue;
+          }
+
+          if (item.userId === currentUserId) continue;
+
+          // Chống trùng USER_JOINED cho cùng 1 người trong 20 giây (không bao giờ hiện 2-3 lần)
+          if (item.eventType === "USER_JOINED") {
+            const sig = `${item.eventType}|${item.userId || ""}|${item.message}`;
+            const prevMs = seenJoinSigTimeRef.current.get(sig) || 0;
+            if (nowMs - prevMs < 20_000) continue;
+            seenJoinSigTimeRef.current.set(sig, nowMs);
+          }
+
+          toNotifyJoin = item;
         }
 
-        if (toNotify) {
-          const isTD = Boolean(toNotify.isThienDao);
-          setJoinPopup({ key: toNotify.id, message: toNotify.message, isThienDao: isTD });
+        if (toNotifyTruyenAm) {
+          const cfg: TruyenAmConfig = toNotifyTruyenAm.truyenAmConfig || {
+            style: "ancient_scroll",
+            title: "THIÊN ĐẠO TRUYỀN ÂM",
+            seal: "勅",
+            durationSec: 0,
+            align: "left",
+          };
+          setTruyenAmBanner({
+            key: toNotifyTruyenAm.id,
+            message: toNotifyTruyenAm.message,
+            config: cfg,
+          });
+          try {
+            audioEngine.playTruyenAmChime();
+          } catch {
+            // ignore audio errors
+          }
+        }
+
+        if (toNotifyJoin) {
+          const isTD = Boolean(toNotifyJoin.isThienDao);
+          setJoinPopup({
+            key: toNotifyJoin.id,
+            message: toNotifyJoin.message,
+            isThienDao: isTD,
+          });
           try {
             if (isTD) audioEngine.playThienDaoBoom();
             else audioEngine.playJoinTing();
@@ -1228,6 +1290,14 @@ export function TuTienApp() {
                   // ignore audio errors
                 }
               }}
+              onPreviewTruyenAm={(message, config) => {
+                setTruyenAmBanner({ key: `preview-ta-${Date.now()}`, message, config });
+                try {
+                  audioEngine.playTruyenAmChime();
+                } catch {
+                  // ignore audio errors
+                }
+              }}
             />
           )}
         </main>
@@ -1404,112 +1474,67 @@ export function TuTienApp() {
               role="status"
               aria-live="polite"
             >
-              <div className="join-toast-popup thien-dao-epic">
+              <div className="td-epic-anchor">
                 <ThienDaoAuraCanvas mode="popup" />
-                <span className="td-popup-orbit-ring" aria-hidden="true" />
-                <span className="td-popup-orbit-ring-2" aria-hidden="true" />
-                <span className="td-dao-halo" aria-hidden="true" />
-                <span className="td-blast-core" aria-hidden="true" />
-                <span className="td-shockwave" aria-hidden="true" />
-                <span className="td-shockwave td-shockwave-2" aria-hidden="true" />
-                <span className="td-shockwave td-shockwave-3" aria-hidden="true" />
-                <span className="td-shockwave td-shockwave-4" aria-hidden="true" />
-                <span className="td-flame-aura" aria-hidden="true" />
-                <span className="td-beam td-beam-1" aria-hidden="true" />
-                <span className="td-beam td-beam-2" aria-hidden="true" />
-                <span className="td-beam td-beam-3" aria-hidden="true" />
-                <span className="td-shimmer" aria-hidden="true" />
-                <span className="td-flash" aria-hidden="true" />
+                <div className="join-toast-popup thien-dao-epic">
+                  <span className="td-shimmer" aria-hidden="true" />
 
-                <span className="td-cloud td-cloud-mist-1" aria-hidden="true" />
-                <span className="td-cloud td-cloud-mist-2" aria-hidden="true" />
-                <span className="td-cloud td-cloud-mist-3" aria-hidden="true" />
-                <span className="td-cloud td-cloud-mist-4" aria-hidden="true" />
-
-                {[1, 2, 3, 4].map((n) => (
-                  <svg
-                    key={`c${n}`}
-                    className={`td-cloud-svg td-cloud-svg-${n}`}
-                    viewBox="0 0 120 44"
-                    aria-hidden="true"
-                  >
-                    <path
-                      fill="currentColor"
-                      d="M14 34c-6 0-11-4.5-11-10.2C3 18.6 7 14.4 12.2 14c2.1-6 7.8-10 14.5-10 6.8 0 12.6 4.2 14.6 10.3 2-.9 4.2-1.4 6.6-1.4 8 0 14.6 6.2 15.2 14 2.1-1.3 4.6-2.1 7.3-2.1 6.7 0 12.1 4.1 12.6 9.2H14z"
-                    />
-                    <path
-                      fill="none"
-                      stroke="rgba(214, 184, 118, 0.72)"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      d="M84 34c7.5 0 13.5-4.4 13.5-9.8 0-4.6-4.2-8.2-9.2-8.2-4.2 0-7.2 2.8-7.2 6 0 2.6 2 4.5 4.6 4.5"
-                    />
-                  </svg>
-                ))}
-
-                {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-                  <svg
-                    key={`b${n}`}
-                    className={`td-bird td-bird-${n}`}
-                    viewBox="0 0 48 28"
-                    aria-hidden="true"
-                  >
-                    <g className="td-bird-wings">
+                  {[1, 2].map((n) => (
+                    <svg
+                      key={`c${n}`}
+                      className={`td-cloud-svg td-cloud-svg-${n}`}
+                      viewBox="0 0 120 44"
+                      aria-hidden="true"
+                    >
                       <path
                         fill="currentColor"
-                        d="M24 16 C18 7, 9 4, 2 7 C8 10, 15 13, 21 17 Z"
+                        d="M14 34c-6 0-11-4.5-11-10.2C3 18.6 7 14.4 12.2 14c2.1-6 7.8-10 14.5-10 6.8 0 12.6 4.2 14.6 10.3 2-.9 4.2-1.4 6.6-1.4 8 0 14.6 6.2 15.2 14 2.1-1.3 4.6-2.1 7.3-2.1 6.7 0 12.1 4.1 12.6 9.2H14z"
                       />
+                    </svg>
+                  ))}
+
+                  {[1, 2, 3].map((n) => (
+                    <svg
+                      key={`b${n}`}
+                      className={`td-bird td-bird-${n}`}
+                      viewBox="0 0 48 28"
+                      aria-hidden="true"
+                    >
+                      <g className="td-bird-wings">
+                        <path
+                          fill="currentColor"
+                          d="M24 16 C18 7, 9 4, 2 7 C8 10, 15 13, 21 17 Z"
+                        />
+                        <path
+                          fill="currentColor"
+                          d="M24 16 C30 7, 39 4, 46 7 C40 10, 33 13, 27 17 Z"
+                        />
+                      </g>
                       <path
-                        fill="currentColor"
-                        d="M24 16 C30 7, 39 4, 46 7 C40 10, 33 13, 27 17 Z"
+                        fill="rgba(214, 184, 118, 0.95)"
+                        d="M19 17 L24 14 L29 17 L24 22 Z"
                       />
-                    </g>
-                    <path
-                      fill="rgba(214, 184, 118, 0.95)"
-                      d="M19 17 L24 14 L29 17 L24 22 Z"
-                    />
-                  </svg>
-                ))}
+                    </svg>
+                  ))}
 
-                {Array.from({ length: 14 }, (_, i) => (
-                  <span
-                    key={`s${i + 1}`}
-                    className={`td-spark td-spark-${i + 1}`}
-                    aria-hidden="true"
-                  />
-                ))}
-                {Array.from({ length: 10 }, (_, i) => (
-                  <span
-                    key={`r${i + 15}`}
-                    className={`td-spark td-ray td-spark-${i + 15}`}
-                    aria-hidden="true"
-                  />
-                ))}
-                {Array.from({ length: 10 }, (_, i) => (
-                  <span
-                    key={`m${i + 1}`}
-                    className={`td-mote td-mote-${i + 1}`}
-                    aria-hidden="true"
-                  />
-                ))}
-
-                <div className="td-emblem" aria-hidden="true">
-                  <Crown size={22} />
-                </div>
-                <div className="join-toast-text td-epic-text">
-                  <span className="td-epic-kicker">✦ THIÊN ĐẠO GIÁNG THẾ ✦</span>
-                  <span className="td-epic-headline">{joinPopup.message}</span>
-                </div>
-                <button
-                  type="button"
-                  className="join-toast-close td-epic-close"
-                  onClick={() => setJoinPopup(null)}
-                  aria-label="Đóng thông báo"
-                >
-                  <X size={13} />
-                </button>
-                <div className="td-fuse-track" aria-hidden="true">
-                  <div className="td-fuse-bar" />
+                  <div className="td-emblem" aria-hidden="true">
+                    <Crown size={20} />
+                  </div>
+                  <div className="join-toast-text td-epic-text">
+                    <span className="td-epic-kicker">✦ THIÊN ĐẠO GIÁNG THẾ ✦</span>
+                    <span className="td-epic-headline">{joinPopup.message}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="join-toast-close td-epic-close"
+                    onClick={() => setJoinPopup(null)}
+                    aria-label="Đóng thông báo"
+                  >
+                    <X size={13} />
+                  </button>
+                  <div className="td-fuse-track" aria-hidden="true">
+                    <div className="td-fuse-bar" />
+                  </div>
                 </div>
               </div>
             </div>
@@ -1532,6 +1557,84 @@ export function TuTienApp() {
               </button>
             </div>
           ))}
+
+        {truyenAmBanner && (
+          <div
+            key={truyenAmBanner.key}
+            className="td-doc-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={truyenAmBanner.config.title || "Thiên Đạo Truyền Âm"}
+            onClick={() => setTruyenAmBanner(null)}
+          >
+            <div
+              className={`td-doc-box td-box-${truyenAmBanner.config.style}`}
+              style={
+                truyenAmBanner.config.durationSec > 0
+                  ? ({
+                      "--ta-dur": `${truyenAmBanner.config.durationSec}s`,
+                    } as React.CSSProperties)
+                  : undefined
+              }
+              onClick={(e) => e.stopPropagation()}
+            >
+              <span className="td-doc-corner td-doc-corner-tl" aria-hidden="true" />
+              <span className="td-doc-corner td-doc-corner-tr" aria-hidden="true" />
+              <span className="td-doc-corner td-doc-corner-bl" aria-hidden="true" />
+              <span className="td-doc-corner td-doc-corner-br" aria-hidden="true" />
+
+              <header className="td-doc-header">
+                <div className="td-doc-seal font-serif" aria-hidden="true">
+                  {truyenAmBanner.config.seal || "勅"}
+                </div>
+                <div className="td-doc-heading">
+                  <div className="td-doc-kicker">✦ VĂN BẢN THIÊN ĐẠO BAN XUỐNG ✦</div>
+                  <h3 className="td-doc-title font-serif">
+                    {truyenAmBanner.config.title || "THIÊN ĐẠO TRUYỀN ÂM"}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  className="td-doc-close-icon"
+                  onClick={() => setTruyenAmBanner(null)}
+                  aria-label="Đóng văn bản"
+                >
+                  <X size={16} />
+                </button>
+              </header>
+
+              <div
+                className={`td-doc-content font-serif ${
+                  truyenAmBanner.config.align === "center" ? "is-center" : "is-left"
+                }`}
+              >
+                {truyenAmBanner.message}
+              </div>
+
+              <footer className="td-doc-footer">
+                <span className="td-doc-sign">
+                  — Thiên Đạo Lewis
+                  {truyenAmBanner.config.durationSec > 0
+                    ? ` · Tự đóng sau ${truyenAmBanner.config.durationSec}s`
+                    : ""}
+                </span>
+                <button
+                  type="button"
+                  className="td-doc-ack-btn"
+                  onClick={() => setTruyenAmBanner(null)}
+                >
+                  Đã lĩnh hội · Đóng
+                </button>
+              </footer>
+
+              {truyenAmBanner.config.durationSec > 0 && (
+                <div className="td-ta-progress-track" aria-hidden="true">
+                  <div className="td-ta-progress-bar" />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   })();
