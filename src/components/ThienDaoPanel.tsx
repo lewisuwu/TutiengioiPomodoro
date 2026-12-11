@@ -519,17 +519,17 @@ export function ThienDaoPanel({
             id="td-test-bt-success"
           >
             <Sparkles size={16} />
-            Test Đột Phá Thành Công (Sét → Hoa Nở)
+            Test Đột Phá Thành Công (Tiên Kiếm Phá Cảnh → Kim Liên)
           </button>
 
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-danger"
             onClick={() => onPreviewBreakthrough("fail")}
             id="td-test-bt-fail"
           >
             <Zap size={16} />
-            Test Đột Phá Thất Bại (Sét Đánh Tơi Tả)
+            Test Đột Phá Thất Bại (Tru Tiên Kiếm Vỡ Màn Hình)
           </button>
 
           <button

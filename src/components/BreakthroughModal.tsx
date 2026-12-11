@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { audioEngine } from "@/lib/audio";
 import {
   BREAKTHROUGH_BOOST_STEP_PCT,
@@ -8,7 +8,21 @@ import {
   getBreakthroughSuccessRate,
 } from "@/lib/realms";
 import type { UserProfile } from "@/lib/types";
-import { AlertTriangle, Gem, Minus, Plus, Sparkles, X, Zap } from "lucide-react";
+import {
+  AlertTriangle,
+  Gem,
+  Minus,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Swords,
+  X,
+  Zap,
+} from "lucide-react";
+import {
+  BreakthroughVfxCanvas,
+  type BreakthroughVfxPhase,
+} from "./BreakthroughVfxCanvas";
 
 interface BreakthroughModalProps {
   user: UserProfile;
@@ -18,7 +32,7 @@ interface BreakthroughModalProps {
   onNotify: (msg: string) => void;
 }
 
-type ModalPhase = "confirm" | "lightning" | "success" | "fail";
+type ModalPhase = BreakthroughVfxPhase;
 
 export function BreakthroughModal({
   user,
@@ -33,36 +47,53 @@ export function BreakthroughModal({
   const [resultText, setResultText] = useState("");
   const [subText, setSubText] = useState("");
   const [boostSteps, setBoostSteps] = useState(0);
+  const [vfxRunKey, setVfxRunKey] = useState(1);
+  const [cardRevealed, setCardRevealed] = useState(!previewOutcome);
 
-  React.useEffect(() => {
+  // Brief unobstructed cinematic window when sword slashes / shatters the screen
+  useEffect(() => {
+    if (phase === "confirm" || phase === "lightning") {
+      setCardRevealed(true);
+      return;
+    }
+    setCardRevealed(false);
+    const delayMs = phase === "fail" ? 960 : 880;
+    const t = setTimeout(() => setCardRevealed(true), delayMs);
+    return () => clearTimeout(t);
+  }, [phase, vfxRunKey]);
+
+  useEffect(() => {
     if (!previewOutcome) return;
     setPhase("lightning");
+    setVfxRunKey((k) => k + 1);
     if (user.preferences.soundEnabled) {
       audioEngine.playThunder(false);
     }
     const t = setTimeout(() => {
       if (previewOutcome === "success") {
         setPhase("success");
+        setVfxRunKey((k) => k + 1);
         setResultText(
-          `[Test Thiên Đạo] Đột Phá Thành Công — ${user.nextRealm?.fullName || "Chân Tiên"}!`
+          `[Test Thiên Đạo] Kiếm Phá Bình Cảnh — ${user.nextRealm?.fullName || "Chân Tiên"}!`
         );
         setSubText(
-          "Hoa sen nở rộ, mưa cánh hoa đào phủ khắp Động Phủ! (Chế độ xem thử hiệu ứng Thiên Đạo)"
+          "Tiên kiếm xé toạc bình cảnh, Kim Liên nở rộ, vạn cánh hoa đào chúc mừng! (Chế độ xem thử Thiên Đạo)"
         );
         if (user.preferences.soundEnabled) {
-          audioEngine.playBell("breakthrough");
+          audioEngine.playSwordAscension();
         }
       } else {
         setPhase("fail");
-        setResultText("[Test Thiên Đạo] Độ Kiếp Thất Bại — Lôi Kiếp Đánh Tơi Tả!");
+        setVfxRunKey((k) => k + 1);
+        setResultText("[Test Thiên Đạo] Độ Kiếp Thất Bại — Tru Tiên Kiếm Phá Màn Hình!");
         setSubText(
-          "Thiên lôi đỏ rực giáng xuống làm rung chuyển Động Phủ, hạ 1 bậc cảnh giới! (Chế độ xem thử hiệu ứng Thiên Đạo)"
+          "Huyết Lôi Tru Tiên Kiếm giáng xuống làm vỡ nát không gian, phản phệ hạ 1 bậc cảnh giới! (Chế độ xem thử Thiên Đạo)"
         );
         if (user.preferences.soundEnabled) {
-          audioEngine.playThunder(true);
+          audioEngine.playSwordShatterFail();
         }
       }
-    }, 1700);
+    }, 1650);
     return () => clearTimeout(t);
   }, [previewOutcome, user.nextRealm?.fullName, user.preferences.soundEnabled]);
 
@@ -85,11 +116,21 @@ export function BreakthroughModal({
   const isMortal = user.realmLevel <= 0;
   const canAttempt = !isMortal && user.canBreakthrough && Boolean(nextRealm);
 
+  function replayClimaxVfx() {
+    if (phase !== "success" && phase !== "fail") return;
+    setVfxRunKey((k) => k + 1);
+    if (user.preferences.soundEnabled) {
+      if (phase === "success") audioEngine.playSwordAscension();
+      else audioEngine.playSwordShatterFail();
+    }
+  }
+
   async function handleConfirmBreakthrough() {
     if (!canAttempt || !nextRealm) return;
 
     // Phase 1: Heavenly Lightning Tribulation strikes!
     setPhase("lightning");
+    setVfxRunKey((k) => k + 1);
     if (user.preferences.soundEnabled) {
       audioEngine.playThunder(false);
     }
@@ -103,7 +144,7 @@ export function BreakthroughModal({
       });
       const data = await res.json();
 
-      // Ensure lightning animation plays at least 1.6s for dramatic buildup
+      // Ensure lightning animation plays at least 1.65s for dramatic buildup
       const elapsed = Date.now() - startTime;
       const waitMs = Math.max(0, 1650 - elapsed);
       await new Promise((r) => setTimeout(r, waitMs));
@@ -116,22 +157,24 @@ export function BreakthroughModal({
 
       if (data.success) {
         setPhase("success");
-        setResultText(`Đột Phá Thành Công — ${data.newRealm.fullName}!`);
+        setVfxRunKey((k) => k + 1);
+        setResultText(`Kiếm Phá Bình Cảnh — ${data.newRealm.fullName}!`);
         setSubText(
-          `Hoa sen nở rộ, thiên địa chúc mừng! Đạo hữu nhận thưởng +${data.bonusStones} Linh Thạch và +${data.bonusContribution} Cống Hiến Tông Môn.`
+          `Tiên kiếm trảm phá thiên môn, Kim Liên nở rộ! Đạo hữu nhận thưởng +${data.bonusStones} Linh Thạch và +${data.bonusContribution} Cống Hiến Tông Môn.`
         );
         if (user.preferences.soundEnabled) {
-          audioEngine.playBell("breakthrough");
+          audioEngine.playSwordAscension();
         }
         onNotify(`Đột phá thành công lên ${data.newRealm.fullName}!`);
       } else {
         setPhase("fail");
-        setResultText(`Độ Kiếp Thất Bại — Lôi Kiếp Đánh Tơi Tả!`);
+        setVfxRunKey((k) => k + 1);
+        setResultText(`Độ Kiếp Thất Bại — Tru Tiên Kiếm Phản Phệ!`);
         setSubText(
-          `Thiên lôi quá mãnh liệt (tỉ lệ ${Math.round(data.successRate)}%), đạo hữu bị phản phệ hạ 1 bậc xuống ${data.droppedRealm.fullName}. Hãy tĩnh tâm củng cố căn cơ rồi xung kích lại!`
+          `Thiên lôi quá mãnh liệt (tỉ lệ ${Math.round(data.successRate)}%), Huyết Lôi Kiếm đánh vỡ đạo tâm khiến đạo hữu hạ 1 bậc xuống ${data.droppedRealm.fullName}. Hãy tĩnh tâm củng cố căn cơ rồi xung kích lại!`
         );
         if (user.preferences.soundEnabled) {
-          audioEngine.playThunder(true);
+          audioEngine.playSwordShatterFail();
         }
         onNotify(`Đột phá thất bại! Hạ xuống ${data.droppedRealm.fullName}.`);
       }
@@ -150,156 +193,14 @@ export function BreakthroughModal({
       aria-modal="true"
       aria-label="Đột phá cảnh giới"
     >
-      {/* Realistic Multi-Branched Lightning Bolts SVG Layer (Phase: lightning & fail) */}
-      {(phase === "lightning" || phase === "fail") && (
-        <div className="lightning-layer" aria-hidden="true">
-          <div className={`lightning-flash-veil ${phase === "fail" ? "crimson" : ""}`} />
+      {/* Full-Screen 60fps Sword Cleave, Glass Shatter, Branched Lightning & Golden Lotus VFX */}
+      <BreakthroughVfxCanvas phase={phase} runKey={vfxRunKey} />
 
-          {/* Main Left Forked Bolt */}
-          <svg className="bolt bolt-1" viewBox="0 0 220 500" fill="none" preserveAspectRatio="none">
-            <g className="bolt-aura">
-              <path
-                d="M120 0 L92 92 L126 106 L74 220 L114 234 L56 365 L94 378 L42 500"
-                stroke={phase === "fail" ? "#ff3b28" : "#ffd66b"}
-                strokeWidth="12"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M92 92 L48 165 L66 174 L30 245"
-                stroke={phase === "fail" ? "#ff5a47" : "#ffe28a"}
-                strokeWidth="6"
-                strokeLinecap="round"
-              />
-              <path
-                d="M114 234 L168 310 L148 320 L186 390"
-                stroke={phase === "fail" ? "#ff5a47" : "#ffe28a"}
-                strokeWidth="5"
-                strokeLinecap="round"
-              />
-            </g>
-            <path
-              d="M120 0 L92 92 L126 106 L74 220 L114 234 L56 365 L94 378 L42 500"
-              stroke="#ffffff"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M92 92 L48 165 L66 174 L30 245"
-              stroke="#fffdf2"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-            <path
-              d="M114 234 L168 310 L148 320 L186 390"
-              stroke="#fffdf2"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-            />
-          </svg>
-
-          {/* Main Right Forked Bolt */}
-          <svg className="bolt bolt-2" viewBox="0 0 220 500" fill="none" preserveAspectRatio="none">
-            <g className="bolt-aura">
-              <path
-                d="M95 0 L132 105 L96 118 L148 242 L106 258 L162 392 L124 406 L176 500"
-                stroke={phase === "fail" ? "#ff2d1a" : "#7ad4ff"}
-                strokeWidth="11"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M132 105 L184 182 L166 192 L196 254"
-                stroke={phase === "fail" ? "#ff6852" : "#b8e7ff"}
-                strokeWidth="5"
-                strokeLinecap="round"
-              />
-            </g>
-            <path
-              d="M95 0 L132 105 L96 118 L148 242 L106 258 L162 392 L124 406 L176 500"
-              stroke="#ffffff"
-              strokeWidth="3.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M132 105 L184 182 L166 192 L196 254"
-              stroke="#ffffff"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-            />
-          </svg>
-
-          {/* Center Direct-Strike Bolt */}
-          <svg
-            className={`bolt bolt-3 ${phase === "fail" ? "bolt-shatter" : ""}`}
-            viewBox="0 0 220 500"
-            fill="none"
-            preserveAspectRatio="none"
-          >
-            <g className="bolt-aura">
-              <path
-                d="M110 0 L84 115 L134 128 L72 252 L130 268 L62 398 L116 414 L92 500"
-                stroke={phase === "fail" ? "#ff1f1f" : "#ffdf78"}
-                strokeWidth={phase === "fail" ? "16" : "10"}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M72 252 L22 325 L48 334 L12 410"
-                stroke={phase === "fail" ? "#ff5e4d" : "#fff0b3"}
-                strokeWidth="5.5"
-                strokeLinecap="round"
-              />
-              <path
-                d="M130 268 L188 338 L160 348 L204 422"
-                stroke={phase === "fail" ? "#ff5e4d" : "#fff0b3"}
-                strokeWidth="5.5"
-                strokeLinecap="round"
-              />
-            </g>
-            <path
-              d="M110 0 L84 115 L134 128 L72 252 L130 268 L62 398 L116 414 L92 500"
-              stroke="#ffffff"
-              strokeWidth={phase === "fail" ? "4.5" : "3"}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M72 252 L22 325 L48 334 L12 410"
-              stroke="#ffffff"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-            <path
-              d="M130 268 L188 338 L160 348 L204 422"
-              stroke="#ffffff"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-          </svg>
-        </div>
-      )}
-
-      {/* Blooming Petals Layer (Phase: success) */}
-      {phase === "success" && (
-        <div className="petals-layer" aria-hidden="true">
-          {Array.from({ length: 18 }).map((_, i) => (
-            <span
-              key={i}
-              className="petal"
-              style={{
-                left: `${(i * 5.7) % 96}%`,
-                animationDelay: `${(i % 6) * 0.28}s`,
-                animationDuration: `${3.2 + (i % 4) * 0.6}s`,
-              }}
-            />
-          ))}
-        </div>
-      )}
-
-      <div className={`tribulation-card phase-${phase}`}>
+      <div
+        className={`tribulation-card phase-${phase} ${
+          cardRevealed ? "is-revealed" : "is-hidden-for-vfx"
+        }`}
+      >
         {phase === "confirm" && (
           <div className="stack-md">
             <div className="row-wrap" style={{ justifyContent: "space-between" }}>
@@ -463,7 +364,7 @@ export function BreakthroughModal({
                   <strong>Án phạt hủy giữa chừng (&gt; 15 lần):</strong> Bỏ dở phiên bế quan quá 15 lần sẽ tẩu hỏa nhập ma, <strong>hạ 2 bậc cảnh giới</strong>. Nếu không đủ bậc để hạ, sẽ đọa xuống làm <strong>Phàm Nhân</strong> và phải hoàn thành đủ <strong>30 phút Pomodoro</strong> mới được trở lại Luyện Khí Tầng 1.
                 </li>
                 <li>
-                  <strong>Thiên địa dị tượng:</strong> Khi đột phá, Thiên Lôi sẽ giáng xuống thử thách — <em>Thành công hoa sen nở rộ</em>, <em>Thất bại sét đánh tơi tả</em>!
+                  <strong>Thiên địa dị tượng:</strong> Khi đột phá, Thiên Lôi Đại Trận sẽ giáng xuống — <em>Thành công Tiên Kiếm chém vỡ bình cảnh, Kim Liên nở rộ</em>; <em>Thất bại Tru Tiên Kiếm đâm vỡ nát màn hình</em>!
                 </li>
               </ul>
             </div>
@@ -494,13 +395,23 @@ export function BreakthroughModal({
         )}
 
         {phase === "lightning" && (
-          <div className="stack-md" style={{ alignItems: "center", textAlign: "center", padding: "18px 0" }}>
-            <Zap size={44} color="#ffe38a" />
-            <h2 style={{ color: "#fff5d6", fontSize: "1.45rem" }}>
-              Thiên Lôi Giáng Thế — Đang Độ Kiếp...
+          <div className="stack-md" style={{ alignItems: "center", textAlign: "center", padding: "10px 4px" }}>
+            <div className="tribulation-lightning-badge">
+              <Zap size={32} color="#ffe799" />
+            </div>
+            <h2
+              className="font-serif"
+              style={{
+                color: "#fff6da",
+                fontSize: "1.45rem",
+                letterSpacing: "0.03em",
+                textShadow: "0 0 18px rgba(255, 212, 118, 0.55)",
+              }}
+            >
+              Thiên Lôi Độ Kiếp — Đang Tụ Kiếm Phá Cảnh...
             </h2>
-            <p style={{ color: "rgba(255,245,214,0.82)", fontSize: "0.92rem" }}>
-              Đạo hữu hãy giữ vững đạo tâm, dẫn linh khí chống đỡ lôi kiếp!
+            <p style={{ color: "rgba(255, 244, 214, 0.84)", fontSize: "0.9rem", maxWidth: 420 }}>
+              Bát Quái Lôi Trận đã khởi! Đạo hữu hãy giữ vững đạo tâm, hội tụ linh khí nghênh đón Thiên Kiếm!
             </p>
           </div>
         )}
@@ -508,41 +419,79 @@ export function BreakthroughModal({
         {phase === "success" && (
           <div className="stack-md" style={{ alignItems: "center", textAlign: "center", padding: "10px 0" }}>
             <div className="lotus-bloom-icon">❀</div>
-            <h2 style={{ color: "var(--accent-gold)", fontSize: "1.45rem" }}>
+            <h2
+              className="font-serif"
+              style={{
+                color: "#ffe49e",
+                fontSize: "1.48rem",
+                textShadow: "0 0 22px rgba(255, 208, 108, 0.5)",
+              }}
+            >
               {resultText}
             </h2>
-            <p className="surface-subtitle" style={{ fontSize: "0.94rem" }}>
+            <p style={{ color: "rgba(255, 245, 224, 0.88)", fontSize: "0.94rem", lineHeight: 1.6 }}>
               {subText}
             </p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={onClose}
-              id="btn-breakthrough-done-ok"
-            >
-              <Sparkles size={16} />
-              Tiếp Tục Hành Trình Tu Tiên
-            </button>
+            <div className="row-wrap" style={{ justifyContent: "center", gap: 10, marginTop: 4 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={replayClimaxVfx}
+                id="btn-breakthrough-replay-ok"
+              >
+                <RotateCcw size={15} />
+                Xem Lại Kiếm Hiệu Ứng
+              </button>
+              <button
+                type="button"
+                className="btn btn-gold"
+                onClick={onClose}
+                id="btn-breakthrough-done-ok"
+              >
+                <Sparkles size={16} />
+                Tiếp Tục Hành Trình Tu Tiên
+              </button>
+            </div>
           </div>
         )}
 
         {phase === "fail" && (
           <div className="stack-md" style={{ alignItems: "center", textAlign: "center", padding: "10px 0" }}>
-            <Zap size={44} color="#ff6b57" />
-            <h2 style={{ color: "#ff9b8a", fontSize: "1.4rem" }}>
+            <div className="fail-sword-icon">
+              <Swords size={34} />
+            </div>
+            <h2
+              className="font-serif"
+              style={{
+                color: "#ff9d8d",
+                fontSize: "1.42rem",
+                textShadow: "0 0 20px rgba(255, 72, 54, 0.55)",
+              }}
+            >
               {resultText}
             </h2>
-            <p style={{ color: "rgba(255,232,226,0.86)", fontSize: "0.92rem" }}>
+            <p style={{ color: "rgba(255, 232, 226, 0.88)", fontSize: "0.92rem", lineHeight: 1.6 }}>
               {subText}
             </p>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={onClose}
-              id="btn-breakthrough-done-fail"
-            >
-              Trở Về Củng Cố Căn Cơ
-            </button>
+            <div className="row-wrap" style={{ justifyContent: "center", gap: 10, marginTop: 4 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={replayClimaxVfx}
+                id="btn-breakthrough-replay-fail"
+              >
+                <RotateCcw size={15} />
+                Xem Lại Kiếm Vỡ Màn Hình
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={onClose}
+                id="btn-breakthrough-done-fail"
+              >
+                Trở Về Củng Cố Căn Cơ
+              </button>
+            </div>
           </div>
         )}
       </div>

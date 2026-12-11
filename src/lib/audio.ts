@@ -380,6 +380,194 @@ class XianxiaAudioEngine {
     src.start();
   }
 
+  /** Synthesize Celestial Sword Cleave + Crystal Bottleneck Shatter + Ascension Bell Chord */
+  playSwordAscension() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const vol = Math.max(0.22, Math.min(0.65, this.volume * 0.65));
+
+    // 1. Razor metallic sword unsheath & sweeping qi slash (0 -> 0.35s)
+    const slashLen = Math.floor(ctx.sampleRate * 0.42);
+    const slashBuf = ctx.createBuffer(1, slashLen, ctx.sampleRate);
+    const sData = slashBuf.getChannelData(0);
+    for (let i = 0; i < slashLen; i++) {
+      const p = i / slashLen;
+      const env = Math.sin(p * Math.PI) * Math.pow(1 - p, 0.7);
+      sData[i] = (Math.random() * 2 - 1) * env;
+    }
+    const slashSrc = ctx.createBufferSource();
+    slashSrc.buffer = slashBuf;
+    const slashFilter = ctx.createBiquadFilter();
+    slashFilter.type = "bandpass";
+    slashFilter.Q.value = 3.2;
+    slashFilter.frequency.setValueAtTime(650, now);
+    slashFilter.frequency.exponentialRampToValueAtTime(4200, now + 0.24);
+    slashFilter.frequency.exponentialRampToValueAtTime(1400, now + 0.4);
+    const slashGain = ctx.createGain();
+    slashGain.gain.value = 0.34 * vol;
+    slashSrc.connect(slashFilter);
+    slashFilter.connect(slashGain);
+    slashGain.connect(ctx.destination);
+    slashSrc.start(now);
+
+    // Metallic blade harmonic ring
+    const bladeOsc = ctx.createOscillator();
+    const bladeGain = ctx.createGain();
+    bladeOsc.type = "triangle";
+    bladeOsc.frequency.setValueAtTime(2180, now + 0.04);
+    bladeOsc.frequency.exponentialRampToValueAtTime(1640, now + 0.52);
+    bladeGain.gain.setValueAtTime(0.0001, now + 0.04);
+    bladeGain.gain.exponentialRampToValueAtTime(0.14 * vol, now + 0.09);
+    bladeGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+    bladeOsc.connect(bladeGain);
+    bladeGain.connect(ctx.destination);
+    bladeOsc.start(now + 0.04);
+    bladeOsc.stop(now + 0.58);
+
+    // 2. Shimmering crystalline bottleneck shatter pings (at impact t = 0.26s)
+    const impact = now + 0.26;
+    const crystalFreqs = [1760, 2349, 2793, 3520, 4186, 3135, 2637, 3951];
+    crystalFreqs.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const st = impact + idx * 0.022;
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, st);
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime((0.085 * vol) / (1 + idx * 0.14), st + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.36 + (idx % 3) * 0.12);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(st);
+      osc.stop(st + 0.65);
+    });
+
+    // 3. Majestic ascending pentatonic celestial temple bell chord (at t = 0.34s)
+    const chord = [261.63, 392.0, 523.25, 659.25, 783.99, 1046.5];
+    chord.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const st = now + 0.34 + idx * 0.075;
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(f, st);
+      const peak = (0.16 * vol) / (1 + idx * 0.24);
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(peak, st + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 2.8);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(st);
+      osc.stop(st + 2.9);
+    });
+  }
+
+  /** Synthesize Plunging Judgment Sword + Full-Screen Glass Shatter + Crimson Thunder for Fail */
+  playSwordShatterFail() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const vol = Math.max(0.24, Math.min(0.68, this.volume * 0.68));
+
+    // 1. High-velocity whistling downward sword plunge (0 -> 0.22s)
+    const whooshOsc = ctx.createOscillator();
+    const whooshGain = ctx.createGain();
+    whooshOsc.type = "sawtooth";
+    whooshOsc.frequency.setValueAtTime(1450, now);
+    whooshOsc.frequency.exponentialRampToValueAtTime(180, now + 0.22);
+    const whooshFilter = ctx.createBiquadFilter();
+    whooshFilter.type = "bandpass";
+    whooshFilter.frequency.setValueAtTime(1200, now);
+    whooshFilter.Q.value = 1.8;
+    whooshGain.gain.setValueAtTime(0.0001, now);
+    whooshGain.gain.exponentialRampToValueAtTime(0.18 * vol, now + 0.14);
+    whooshGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    whooshOsc.connect(whooshFilter);
+    whooshFilter.connect(whooshGain);
+    whooshGain.connect(ctx.destination);
+    whooshOsc.start(now);
+    whooshOsc.stop(now + 0.25);
+
+    const impact = now + 0.22;
+
+    // 2. Heavy sub-bass sword impale boom (at t = 0.22s)
+    const boomOsc = ctx.createOscillator();
+    const boomGain = ctx.createGain();
+    boomOsc.type = "triangle";
+    boomOsc.frequency.setValueAtTime(160, impact);
+    boomOsc.frequency.exponentialRampToValueAtTime(28, impact + 0.62);
+    boomGain.gain.setValueAtTime(0.0001, impact);
+    boomGain.gain.exponentialRampToValueAtTime(0.42 * vol, impact + 0.012);
+    boomGain.gain.exponentialRampToValueAtTime(0.0001, impact + 0.68);
+    boomOsc.connect(boomGain);
+    boomGain.connect(ctx.destination);
+    boomOsc.start(impact);
+    boomOsc.stop(impact + 0.72);
+
+    // 3. Crisp multi-shard Glass Shatter burst (filtered brittle crackle + 14 staggered high glass tinkles)
+    const crackLen = Math.floor(ctx.sampleRate * 0.55);
+    const crackBuf = ctx.createBuffer(1, crackLen, ctx.sampleRate);
+    const cData = crackBuf.getChannelData(0);
+    for (let i = 0; i < crackLen; i++) {
+      const p = i / crackLen;
+      const spike = Math.random() < 0.18 ? 1.8 : 0.7;
+      cData[i] = (Math.random() * 2 - 1) * Math.pow(1 - p, 2.4) * spike;
+    }
+    const crackSrc = ctx.createBufferSource();
+    crackSrc.buffer = crackBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 2600;
+    const crackGain = ctx.createGain();
+    crackGain.gain.value = 0.36 * vol;
+    crackSrc.connect(hp);
+    hp.connect(crackGain);
+    crackGain.connect(ctx.destination);
+    crackSrc.start(impact);
+
+    for (let i = 0; i < 14; i++) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const st = impact + i * 0.024 + Math.random() * 0.018;
+      const freq = 2400 + Math.random() * 3800;
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, st);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.92, st + 0.14);
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.068 * vol * (1 - i * 0.045), st + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.12 + Math.random() * 0.16);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(st);
+      osc.stop(st + 0.32);
+    }
+
+    // 4. Deep ominous thunder rumble trailing behind
+    const rumbleLen = Math.floor(ctx.sampleRate * 1.85);
+    const rumbleBuf = ctx.createBuffer(1, rumbleLen, ctx.sampleRate);
+    const rData = rumbleBuf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < rumbleLen; i++) {
+      const w = Math.random() * 2 - 1;
+      rData[i] = (last + 0.07 * w) / 1.07;
+      last = rData[i];
+      rData[i] *= Math.pow(1 - i / rumbleLen, 1.45) * 3.2;
+    }
+    const rSrc = ctx.createBufferSource();
+    rSrc.buffer = rumbleBuf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 340;
+    const rGain = ctx.createGain();
+    rGain.gain.value = 0.34 * vol;
+    rSrc.connect(lp);
+    lp.connect(rGain);
+    rGain.connect(ctx.destination);
+    rSrc.start(impact + 0.04);
+  }
+
   /** Start or stop built-in Web Audio ambient rain/wind, default /daohuu.mp3, OR custom audio URL/file */
   setAmbient(mode: string, customUrl?: string) {
     const key = `${mode}|${customUrl || ""}`;
