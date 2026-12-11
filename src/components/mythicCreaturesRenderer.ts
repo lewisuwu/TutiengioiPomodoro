@@ -12,6 +12,7 @@ import {
   SOVEREIGN_HEAD_IMG,
 } from "@/lib/thienDaoDragonRig";
 import { REALM_BREAKTHROUGH_THEME_LIST } from "@/lib/realmBreakthroughThemes";
+import { getOrnateSwordBitmap, type OrnateSwordStyle } from "./ornateSwordForge";
 
 export type MythicBirdKind =
   | "phoenix-fire"
@@ -50,6 +51,14 @@ const REALM_REQUIRED_BIRDS: Record<number, MythicBirdKind[]> = {
   10: ["phoenix-gold"],
 };
 
+const ALL_SWORD_STYLES: OrnateSwordStyle[] = [
+  "azure_immortal",
+  "imperial_gold",
+  "violet_thunder",
+  "jade_bamboo",
+  "crimson_sun",
+];
+
 export function getCachedAsset(url: string): CachedImage {
   const existing = imageCache.get(url);
   if (existing) return existing;
@@ -67,10 +76,13 @@ export function getCachedAsset(url: string): CachedImage {
   return entry;
 }
 
-/** Preload realm painting + mythic sprites ahead of time so scene cut is instant */
+/** Preload realm painting, mythic sprites & forged ornate sword bitmaps ahead of time so scene cut is instant */
 export function preloadRealmCinemaAssets(majorIndex?: number | null, preloadAll = false) {
   if (typeof window === "undefined") return;
   getDragonBaseRig();
+  for (const style of ALL_SWORD_STYLES) {
+    getOrnateSwordBitmap(style);
+  }
   if (preloadAll) {
     for (const item of REALM_BREAKTHROUGH_THEME_LIST) {
       getCachedAsset(item.backdropUrl);
@@ -186,8 +198,226 @@ export function drawRealmBackdropCinema(
 }
 
 // ============================================================================
-// 2. ARTICULATED 3-PIECE FLAPPING MYTHIC BIRD ENGINE (Phoenixes & Immortal Cranes)
+// 2. SEAMLESS WEBGL WING-WARP MESH ENGINE (Phoenixes & Immortal Cranes — ZERO SEAMS!)
 // ============================================================================
+const BIRD_VERT_SRC = `
+attribute vec2 a_uv;
+uniform vec2 u_boxSize;
+uniform vec2 u_birdSize;
+uniform float u_time;
+uniform float u_flapPhase;
+uniform float u_flapAmp;
+varying vec2 v_uv;
+
+void main() {
+  float u = a_uv.x;
+  float v = a_uv.y;
+  float distX = abs(u - 0.5);
+  float sideSign = u < 0.5 ? -1.0 : 1.0;
+
+  // Smooth continuous anatomical masks (strict edge0 < edge1 for GLSL ES 1.00 compatibility!):
+  // - Head, chest, torso (distX < 0.085) stay 100% solid & undistorted
+  // - Tail feathers (v > 0.65) are NEVER pulled by wings; they get their own silk wind sway
+  // - Wings (distX > 0.085 && v < 0.65) flex smoothly from shoulder out to primary tips!
+  float wingMask = smoothstep(0.085, 0.21, distX) * (1.0 - smoothstep(0.42, 0.65, v));
+  float tailMask = smoothstep(0.55, 0.88, v) * (1.0 - smoothstep(0.09, 0.28, distX));
+  float spanFrac = clamp((distX - 0.085) / 0.415, 0.0, 1.0);
+
+  // Realistic aerodynamic traveling wave from shoulder -> wingtip!
+  float waveAng = u_flapPhase - spanFrac * 1.45;
+  float flapS = sin(waveAng) + 0.16 * sin(waveAng * 2.0 - 0.35);
+
+  float lx = (u - 0.5) * u_birdSize.x;
+  float ly = (v - 0.5) * u_birdSize.y;
+
+  // 1. Vertical curved wingbeat stroke
+  ly += flapS * wingMask * pow(spanFrac, 1.22) * u_birdSize.y * 0.25 * u_flapAmp;
+
+  // 2. 3D perspective wing foreshortening (tips tuck inward slightly on peak beat)
+  lx -= sideSign * (0.03 + 0.15 * flapS * flapS) * wingMask * spanFrac * u_birdSize.x * u_flapAmp;
+
+  // 3. Subtle counter-phase chest lift during downstroke
+  ly -= sin(u_flapPhase) * (1.0 - wingMask) * u_birdSize.y * 0.022 * u_flapAmp;
+
+  // 4. Graceful undulating silk tail plumes in wind
+  lx += sin(u_time * 4.4 - v * 6.8) * tailMask * u_birdSize.x * 0.03;
+
+  // Map local pixels centered inside u_boxSize -> WebGL NDC
+  vec2 px = u_boxSize * 0.5 + vec2(lx, ly);
+  vec2 clip = (px / u_boxSize) * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  v_uv = a_uv;
+}
+`;
+
+const BIRD_FRAG_SRC = `
+precision mediump float;
+uniform sampler2D u_tex;
+uniform float u_time;
+uniform float u_alpha;
+uniform vec3 u_rimColor;
+varying vec2 v_uv;
+
+void main() {
+  vec4 c = texture2D(u_tex, v_uv);
+  if (c.a < 0.012) discard;
+  vec3 rgb = c.rgb / max(c.a, 0.001);
+
+  // Subtle living golden/ethereal shimmer sweeping outward across the painted feathers
+  float distX = abs(v_uv.x - 0.5);
+  float shimmerWave = pow(0.5 + 0.5 * sin(distX * 15.0 - u_time * 4.8 + v_uv.y * 3.0), 4.0);
+  float shimmer = shimmerWave * 0.22;
+
+  // Gentle crisp lift so feather embroidery gleams vividly over dark realms
+  rgb = clamp((rgb - 0.5) * 1.06 + 0.52 + u_rimColor * shimmer, 0.0, 1.0);
+
+  float a = c.a * u_alpha;
+  gl_FragColor = vec4(rgb * a, a);
+}
+`;
+
+interface BirdWarpGL {
+  canvas: HTMLCanvasElement;
+  gl: WebGLRenderingContext;
+  program: WebGLProgram;
+  vbo: WebGLBuffer;
+  ibo: WebGLBuffer;
+  indexCount: number;
+  textures: Map<MythicBirdKind, WebGLTexture>;
+  aUv: number;
+  uBoxSize: WebGLUniformLocation | null;
+  uBirdSize: WebGLUniformLocation | null;
+  uTime: WebGLUniformLocation | null;
+  uFlapPhase: WebGLUniformLocation | null;
+  uFlapAmp: WebGLUniformLocation | null;
+  uAlpha: WebGLUniformLocation | null;
+  uRimColor: WebGLUniformLocation | null;
+}
+
+let sharedBirdGL: BirdWarpGL | null | undefined = undefined;
+
+function getBirdWarpGL(): BirdWarpGL | null {
+  if (sharedBirdGL !== undefined) return sharedBirdGL;
+  if (typeof document === "undefined") {
+    sharedBirdGL = null;
+    return null;
+  }
+  try {
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl", {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: true,
+      depth: false,
+      stencil: false,
+      powerPreference: "high-performance",
+    });
+    if (!gl) {
+      sharedBirdGL = null;
+      return null;
+    }
+    const compile = (type: number, src: string) => {
+      const sh = gl.createShader(type);
+      if (!sh) return null;
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        gl.deleteShader(sh);
+        return null;
+      }
+      return sh;
+    };
+    const vs = compile(gl.VERTEX_SHADER, BIRD_VERT_SRC);
+    const fs = compile(gl.FRAGMENT_SHADER, BIRD_FRAG_SRC);
+    if (!vs || !fs) {
+      sharedBirdGL = null;
+      return null;
+    }
+    const program = gl.createProgram();
+    if (!program) {
+      sharedBirdGL = null;
+      return null;
+    }
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      sharedBirdGL = null;
+      return null;
+    }
+
+    // Build static 26x16 continuous grid mesh ONCE (0ms per-frame JS work!)
+    const cols = 26;
+    const rows = 16;
+    const uvs = new Float32Array((cols + 1) * (rows + 1) * 2);
+    let vp = 0;
+    for (let r = 0; r <= rows; r++) {
+      const v = r / rows;
+      for (let c = 0; c <= cols; c++) {
+        uvs[vp++] = c / cols;
+        uvs[vp++] = v;
+      }
+    }
+    const indices = new Uint16Array(cols * rows * 6);
+    let ip = 0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i0 = r * (cols + 1) + c;
+        const i1 = i0 + 1;
+        const i2 = i0 + (cols + 1);
+        const i3 = i2 + 1;
+        indices[ip++] = i0;
+        indices[ip++] = i1;
+        indices[ip++] = i2;
+        indices[ip++] = i1;
+        indices[ip++] = i3;
+        indices[ip++] = i2;
+      }
+    }
+
+    const vbo = gl.createBuffer();
+    const ibo = gl.createBuffer();
+    if (!vbo || !ibo) {
+      sharedBirdGL = null;
+      return null;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+
+    sharedBirdGL = {
+      canvas,
+      gl,
+      program,
+      vbo,
+      ibo,
+      indexCount: indices.length,
+      textures: new Map(),
+      aUv: gl.getAttribLocation(program, "a_uv"),
+      uBoxSize: gl.getUniformLocation(program, "u_boxSize"),
+      uBirdSize: gl.getUniformLocation(program, "u_birdSize"),
+      uTime: gl.getUniformLocation(program, "u_time"),
+      uFlapPhase: gl.getUniformLocation(program, "u_flapPhase"),
+      uFlapAmp: gl.getUniformLocation(program, "u_flapAmp"),
+      uAlpha: gl.getUniformLocation(program, "u_alpha"),
+      uRimColor: gl.getUniformLocation(program, "u_rimColor"),
+    };
+    return sharedBirdGL;
+  } catch {
+    sharedBirdGL = null;
+    return null;
+  }
+}
+
+const BIRD_RIM_RGB: Record<MythicBirdKind, [number, number, number]> = {
+  "phoenix-fire": [1.0, 0.78, 0.36],
+  "phoenix-gold": [1.0, 0.94, 0.62],
+  "phoenix-frost": [0.58, 0.92, 1.0],
+  "phoenix-prism": [0.92, 0.72, 1.0],
+  "crane-jade": [0.68, 0.98, 0.96],
+};
+
 export interface FlappingBirdOptions {
   kind: MythicBirdKind;
   x: number;
@@ -199,7 +429,7 @@ export interface FlappingBirdOptions {
   t: number;
   flapSpeed?: number;
   flapPhaseOffset?: number;
-  /** 0..1 amplitude of wingbeat (e.g., 1.0 = powerful flap, 0.35 = majestic wide glide) */
+  /** 0..1 amplitude of wingbeat (e.g., 1.0 = powerful flap, 0.45 = majestic wide glide) */
   flapAmp?: number;
   alpha?: number;
   glowColor?: string;
@@ -224,45 +454,36 @@ export function drawFlappingMythicBird(
   const drawW = opts.wingspanPx;
   const drawH = drawW * (sh / sw);
 
-  const flapSpeed = opts.flapSpeed ?? 5.6;
+  const flapSpeed = opts.flapSpeed ?? 5.2;
   const flapAmp = opts.flapAmp ?? 1.0;
   const flapPhase = opts.t * flapSpeed + (opts.flapPhaseOffset ?? 0);
-  // Asymmetric bird wingstroke: snappy powerful downstroke, graceful floaty upstroke
-  const flapWave = Math.sin(flapPhase) + 0.18 * Math.sin(flapPhase * 2 - 0.5);
-  const flapRot = flapWave * 0.24 * flapAmp;
-  const wingForeshorten = 1 - (0.16 + 0.12 * Math.abs(Math.sin(flapPhase))) * flapAmp + 0.14 * flapAmp;
-  const wingLiftScaleY = 1 + flapWave * 0.085 * flapAmp;
 
   const glowColor =
     opts.glowColor ??
     (opts.kind === "phoenix-fire"
-      ? "rgba(255, 146, 52, 0.45)"
+      ? "rgba(255, 146, 52, 0.48)"
       : opts.kind === "phoenix-gold"
-        ? "rgba(255, 224, 102, 0.5)"
+        ? "rgba(255, 224, 102, 0.52)"
         : opts.kind === "phoenix-frost"
-          ? "rgba(96, 208, 255, 0.46)"
+          ? "rgba(96, 208, 255, 0.48)"
           : opts.kind === "phoenix-prism"
-            ? "rgba(196, 132, 255, 0.44)"
-            : "rgba(156, 246, 238, 0.38)");
+            ? "rgba(196, 132, 255, 0.46)"
+            : "rgba(156, 246, 238, 0.4)");
 
   const trailA = opts.trailColorA ?? glowColor;
-  const trailB = opts.trailColorB ?? "rgba(255, 248, 220, 0.55)";
+  const trailB = opts.trailColorB ?? "rgba(255, 248, 220, 0.62)";
 
   ctx.save();
   ctx.translate(opts.x, opts.y);
   ctx.rotate(opts.angleRad);
 
-  // Subtle vertical body bob counter-phase to wing downstroke (realistic aerodynamics!)
-  const bodyBob = -flapWave * drawH * 0.018 * flapAmp;
-  ctx.translate(0, bodyBob);
-
-  // 1. Radiant Mythic Aureole Halo behind the wings
+  // 1. Radiant Mythic Aureole Halo behind the bird
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
-  ctx.globalAlpha = alpha * (0.72 + 0.18 * Math.sin(flapPhase));
+  ctx.globalAlpha = alpha * (0.7 + 0.16 * Math.sin(flapPhase));
   const haloR = drawW * 0.46;
   const hGrad = ctx.createRadialGradient(0, -drawH * 0.04, drawW * 0.04, 0, 0, haloR);
-  hGrad.addColorStop(0, "rgba(255, 254, 242, 0.62)");
+  hGrad.addColorStop(0, "rgba(255, 254, 242, 0.58)");
   hGrad.addColorStop(0.32, glowColor);
   hGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = hGrad;
@@ -271,7 +492,7 @@ export function drawFlappingMythicBird(
   ctx.fill();
   ctx.restore();
 
-  // 2. Flowing Luminous Spirit / Flame Tail Ribbons streaming behind the bird (+Y)
+  // 2. Flowing Luminous Spirit / Flame Tail Ribbons streaming smoothly behind the tail (+Y)
   if (opts.showTailRibbons !== false) {
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
@@ -280,11 +501,11 @@ export function drawFlappingMythicBird(
     for (let r = 0; r < ribbonCount; r++) {
       const spread = (r - (ribbonCount - 1) * 0.5) / Math.max(1, ribbonCount - 1);
       const rLen = drawH * (0.58 + (1 - Math.abs(spread)) * 0.42);
-      const startX = spread * drawW * 0.08;
-      const startY = drawH * 0.16;
-      const w1 = Math.sin(opts.t * 6.2 + r * 1.3 + (opts.flapPhaseOffset ?? 0)) * drawW * 0.085;
-      const w2 = Math.cos(opts.t * 4.8 - r * 1.1 + (opts.flapPhaseOffset ?? 0)) * drawW * 0.125;
-      const endX = startX + spread * drawW * 0.22 + w2;
+      const startX = spread * drawW * 0.075;
+      const startY = drawH * 0.22;
+      const w1 = Math.sin(opts.t * 5.8 + r * 1.3 + (opts.flapPhaseOffset ?? 0)) * drawW * 0.08;
+      const w2 = Math.cos(opts.t * 4.5 - r * 1.1 + (opts.flapPhaseOffset ?? 0)) * drawW * 0.12;
+      const endX = startX + spread * drawW * 0.2 + w2;
       const endY = startY + rLen;
 
       const rGrad = ctx.createLinearGradient(startX, startY, endX, endY);
@@ -293,14 +514,14 @@ export function drawFlappingMythicBird(
       rGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
 
       ctx.strokeStyle = rGrad;
-      ctx.globalAlpha = alpha * (0.72 - Math.abs(spread) * 0.24);
-      ctx.lineWidth = Math.max(2.2, drawW * (0.015 - Math.abs(spread) * 0.004));
+      ctx.globalAlpha = alpha * (0.68 - Math.abs(spread) * 0.22);
+      ctx.lineWidth = Math.max(2.2, drawW * (0.014 - Math.abs(spread) * 0.0035));
       ctx.beginPath();
       ctx.moveTo(startX, startY);
       ctx.bezierCurveTo(
-        startX + spread * drawW * 0.09 + w1,
+        startX + spread * drawW * 0.08 + w1,
         startY + rLen * 0.36,
-        startX + spread * drawW * 0.16 - w1 * 0.7,
+        startX + spread * drawW * 0.15 - w1 * 0.65,
         startY + rLen * 0.72,
         endX,
         endY
@@ -310,79 +531,94 @@ export function drawFlappingMythicBird(
     ctx.restore();
   }
 
-  // 3. Articulated 3-Part Wing-Flapping Sprite Draw (with seamless 2% shoulder overlap)
-  // Left Wing source: [0 .. 0.405 * sw], Right Wing source: [0.595 * sw .. sw], Body: [0.385 .. 0.615]
-  const leftSplitU = 0.405;
-  const rightSplitU = 0.595;
-  const bodyLeftU = 0.385;
-  const bodyRightU = 0.615;
-  const shoulderY = -drawH * 0.06;
+  // 3. SEAMLESS WEBGL 26x16 CONTINUOUS WING-WARP MESH RENDER (Zero cuts, zero torn tail!)
+  let drewGL = false;
+  const bgl = getBirdWarpGL();
+  if (bgl && !bgl.gl.isContextLost()) {
+    const { gl, canvas } = bgl;
+    let tex = bgl.textures.get(opts.kind);
+    if (!tex) {
+      const created = gl.createTexture();
+      if (created) {
+        gl.bindTexture(gl.TEXTURE_2D, created);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        bgl.textures.set(opts.kind, created);
+        tex = created;
+      }
+    }
 
-  const drawBirdPass = (passAlpha: number, composite: GlobalCompositeOperation) => {
+    if (tex) {
+      // Generous local bounding box so flapping wingtips never clip!
+      const boxW = drawW * 1.24;
+      const boxH = drawH * 1.62;
+      const renderScale = Math.min(window.devicePixelRatio || 1, 1.5);
+      const pw = Math.min(1280, Math.max(128, Math.ceil(boxW * renderScale)));
+      const ph = Math.min(1024, Math.max(128, Math.ceil(boxH * renderScale)));
+
+      if (pw > canvas.width || ph > canvas.height) {
+        canvas.width = Math.max(canvas.width, pw);
+        canvas.height = Math.max(canvas.height, ph);
+      }
+
+      const vpY = canvas.height - ph;
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, vpY, pw, ph);
+      gl.viewport(0, vpY, pw, ph);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.disable(gl.SCISSOR_TEST);
+
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(bgl.program);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, bgl.vbo);
+      gl.enableVertexAttribArray(bgl.aUv);
+      gl.vertexAttribPointer(bgl.aUv, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bgl.ibo);
+
+      const rim = BIRD_RIM_RGB[opts.kind];
+      if (bgl.uBoxSize) gl.uniform2f(bgl.uBoxSize, boxW, boxH);
+      if (bgl.uBirdSize) gl.uniform2f(bgl.uBirdSize, drawW, drawH);
+      if (bgl.uTime) gl.uniform1f(bgl.uTime, opts.t + (opts.flapPhaseOffset ?? 0));
+      if (bgl.uFlapPhase) gl.uniform1f(bgl.uFlapPhase, flapPhase);
+      if (bgl.uFlapAmp) gl.uniform1f(bgl.uFlapAmp, flapAmp);
+      if (bgl.uAlpha) gl.uniform1f(bgl.uAlpha, alpha);
+      if (bgl.uRimColor) gl.uniform3f(bgl.uRimColor, rim[0], rim[1], rim[2]);
+
+      gl.drawElements(gl.TRIANGLES, bgl.indexCount, gl.UNSIGNED_SHORT, 0);
+
+      // Composite crisp deformed mythic bird onto the 2D canvas
+      ctx.drawImage(canvas, 0, 0, pw, ph, -boxW * 0.5, -boxH * 0.5, boxW, boxH);
+
+      // Subtle glowing rim pass
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = 0.16 + 0.08 * Math.sin(flapPhase + 0.6);
+      ctx.drawImage(canvas, 0, 0, pw, ph, -boxW * 0.5, -boxH * 0.5, boxW, boxH);
+      ctx.restore();
+
+      drewGL = true;
+    }
+  }
+
+  // Intact whole-image fallback if WebGL is unavailable (NEVER sliced!)
+  if (!drewGL) {
+    const breatheX = 1 - 0.045 * Math.sin(flapPhase) * flapAmp;
+    const breatheY = 1 + 0.045 * Math.sin(flapPhase) * flapAmp;
     ctx.save();
-    ctx.globalCompositeOperation = composite;
-    ctx.globalAlpha = passAlpha;
-
-    // LEFT WING pivoting around left shoulder
-    const lPivotX = (leftSplitU - 0.5) * drawW;
-    ctx.save();
-    ctx.translate(lPivotX, shoulderY);
-    ctx.rotate(flapRot);
-    ctx.scale(wingForeshorten, wingLiftScaleY);
-    ctx.drawImage(
-      img,
-      0,
-      0,
-      sw * leftSplitU,
-      sh,
-      -leftSplitU * drawW,
-      -drawH * 0.5 - shoulderY,
-      leftSplitU * drawW,
-      drawH
-    );
+    ctx.scale(breatheX, breatheY);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
     ctx.restore();
-
-    // RIGHT WING pivoting around right shoulder
-    const rPivotX = (rightSplitU - 0.5) * drawW;
-    const rSpanU = 1 - rightSplitU;
-    ctx.save();
-    ctx.translate(rPivotX, shoulderY);
-    ctx.rotate(-flapRot);
-    ctx.scale(wingForeshorten, wingLiftScaleY);
-    ctx.drawImage(
-      img,
-      sw * rightSplitU,
-      0,
-      sw * rSpanU,
-      sh,
-      0,
-      -drawH * 0.5 - shoulderY,
-      rSpanU * drawW,
-      drawH
-    );
-    ctx.restore();
-
-    // CENTER BODY, CROWN CREST & TAIL PLUMES (drawn cleanly over shoulder seams)
-    const bodySpanU = bodyRightU - bodyLeftU;
-    ctx.drawImage(
-      img,
-      sw * bodyLeftU,
-      0,
-      sw * bodySpanU,
-      sh,
-      (bodyLeftU - 0.5) * drawW,
-      -drawH * 0.5,
-      bodySpanU * drawW,
-      drawH
-    );
-
-    ctx.restore();
-  };
-
-  // Solid crisp feather pass
-  drawBirdPass(alpha, "source-over");
-  // Subtle radiant gold/cyan rim-light bloom pass so feathers genuinely glow!
-  drawBirdPass(alpha * (0.22 + 0.1 * Math.sin(flapPhase + 0.6)), "lighter");
+  }
 
   ctx.restore();
 }
@@ -569,11 +805,11 @@ void main() {
   float gleam = pow(waveA, 4.0) * 0.34 * exp(-pow((v_uv.y - 0.50) * 3.0, 2.0));
 
   // Dorsal spirit rim light
-  float dorsalMask = smoothstep(0.48, 0.12, v_uv.y);
+  float dorsalMask = 1.0 - smoothstep(0.12, 0.48, v_uv.y);
   float rimWave = 0.16 + 0.28 * pow(0.5 + 0.5 * sin(v_uv.x * 18.0 - u_time * 6.4 + 1.2), 3.0);
 
   // Tail spirit flame tip
-  float tailGlow = smoothstep(0.18, 0.0, v_uv.x) * (0.28 + 0.12 * sin(u_time * 7.0));
+  float tailGlow = (1.0 - smoothstep(0.0, 0.18, v_uv.x)) * (0.28 + 0.12 * sin(u_time * 7.0));
 
   rgb += u_rim * (gleam + rimWave * dorsalMask + tailGlow);
 
