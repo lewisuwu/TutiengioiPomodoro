@@ -22,16 +22,20 @@ import { audioEngine, DAOHUU_SUBTITLES, DEFAULT_TRACKS, extractYouTubeId } from 
 import { pipTimer } from "@/lib/pipTimer";
 import {
   BookOpen,
+  Check,
   ChevronRight,
   Compass,
   Crown,
   Flame,
+  Gem,
   LogOut,
   Maximize2,
+  Minimize2,
   Music,
   Palette,
   PictureInPicture2,
   Play,
+  Shield,
   Sliders,
   Sparkles,
   Square,
@@ -41,11 +45,43 @@ import {
 
 type ActiveTab = "altar" | "world" | "codex" | "settings" | "thiendao";
 
-const THEME_CYCLE: Array<"ink" | "night" | "jade" | "crimson"> = [
-  "ink",
-  "night",
-  "jade",
-  "crimson",
+interface ThemeOption {
+  id: "ink" | "night" | "jade" | "crimson";
+  label: string;
+  desc: string;
+  swatchA: string;
+  swatchB: string;
+}
+
+const THEME_OPTIONS: ThemeOption[] = [
+  {
+    id: "ink",
+    label: "Thủy Mặc Tiên Sơn",
+    desc: "Giấy tuyên sáng dịu, sơn thủy thanh nhã",
+    swatchA: "#f4efe4",
+    swatchB: "#9e7029",
+  },
+  {
+    id: "night",
+    label: "Cửu Thiên Tinh Hải",
+    desc: "Đêm tinh không sâu thẳm, kim quang trầm lắng",
+    swatchA: "#0e1726",
+    swatchB: "#d6ad58",
+  },
+  {
+    id: "jade",
+    label: "Tử Tiêu Đạo Điện",
+    desc: "Đạo điện tử kim huyền bí, dịu mắt dài lâu",
+    swatchA: "#161124",
+    swatchB: "#c092ea",
+  },
+  {
+    id: "crimson",
+    label: "Huyết Nguyệt Ma Tông",
+    desc: "Ánh trăng chu sa trầm ấm, khí thế kiêu hùng",
+    swatchA: "#1d0c10",
+    swatchB: "#e05a4f",
+  },
 ];
 
 const THEME_LABELS: Record<string, string> = {
@@ -354,6 +390,47 @@ export function TuTienApp() {
   >(null);
   const [breakthroughPreviewRealmMajor, setBreakthroughPreviewRealmMajor] =
     useState<number | null>(null);
+  const [themePickerOpen, setThemePickerOpen] = useState(false);
+  const [zenFocusMode, setZenFocusMode] = useState(false);
+
+  // Global UX shortcuts: Esc exits Zen mode / closes theme picker; F toggles Zen mode on Altar
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if (e.key === "Escape") {
+        if (themePickerOpen) {
+          setThemePickerOpen(false);
+          return;
+        }
+        if (zenFocusMode) {
+          setZenFocusMode(false);
+        }
+        return;
+      }
+
+      if (inEditable || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.key === "f" || e.key === "F") && tab === "altar" && !breakthroughModalOpen) {
+        e.preventDefault();
+        setZenFocusMode((z) => !z);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [themePickerOpen, zenFocusMode, tab, breakthroughModalOpen]);
+
+  // Auto-exit Zen Focus Mode if switching away from Altar
+  useEffect(() => {
+    if (tab !== "altar" && zenFocusMode) {
+      setZenFocusMode(false);
+    }
+  }, [tab, zenFocusMode]);
 
   const replayImmortalGate = useCallback(() => {
     setBootProgress(20);
@@ -639,13 +716,13 @@ export function TuTienApp() {
     [handleUpdateProfile]
   );
 
-  async function handleQuickCycleTheme() {
+  async function handleSelectTheme(next: "ink" | "night" | "jade" | "crimson") {
     if (!user) return;
-    const idx = THEME_CYCLE.indexOf(user.preferences.theme);
-    const next = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
+    setThemePickerOpen(false);
+    if (user.preferences.theme === next) return;
     document.documentElement.setAttribute("data-theme", next);
     void handleUpdatePreferences({ theme: next }, false);
-    notify(`Đã đổi giao diện: ${THEME_LABELS[next]}`);
+    notify(`Đã đổi cảnh giới giao diện: ${THEME_LABELS[next]}`);
   }
 
   async function handleBreakthroughFromCodex() {
@@ -1007,7 +1084,7 @@ export function TuTienApp() {
     }
 
     return (
-      <div className="app-shell">
+      <div className={`app-shell ${zenFocusMode ? "zen-focus-mode" : ""}`}>
         <div className="xianxia-backdrop" aria-hidden="true">
           <div className="xianxia-bg-scene" />
           <div className="xianxia-bg-veil" />
@@ -1020,295 +1097,391 @@ export function TuTienApp() {
           </div>
         </div>
 
-        <header className="hero-backdrop">
-          <div className="hero-bg-overlay" />
+        {/* Click-away backdrop when Theme Picker popover is open */}
+        {themePickerOpen && (
+          <div
+            className="theme-popover-backdrop"
+            onClick={() => setThemePickerOpen(false)}
+            aria-hidden="true"
+          />
+        )}
 
-          <div className="top-bar">
-            <div className="brand-block">
-              <div className="seal-mark">靜</div>
-              <div>
-                <div className="brand-title font-serif">Tĩnh Tâm Tiên Lộ</div>
-                <div className="brand-sub">Pomodoro Tu Tiên Giới</div>
-              </div>
-            </div>
-
-            <nav className="nav-tabs" aria-label="Điều hướng chính">
-              <button
-                type="button"
-                className={`nav-tab ${tab === "altar" ? "active" : ""}`}
-                onClick={() => setTab("altar")}
-                id="nav-tab-altar"
-              >
-                <Flame size={15} />
-                Tọa Thiền
-              </button>
-              <button
-                type="button"
-                className={`nav-tab ${tab === "world" ? "active" : ""}`}
-                onClick={() => setTab("world")}
-                id="nav-tab-world"
-              >
-                <Compass size={15} />
-                Tông Môn & Bot
-              </button>
-              <button
-                type="button"
-                className={`nav-tab ${tab === "codex" ? "active" : ""}`}
-                onClick={() => setTab("codex")}
-                id="nav-tab-codex"
-              >
-                <BookOpen size={15} />
-                9 Cảnh Giới
-              </button>
-              <button
-                type="button"
-                className={`nav-tab ${tab === "settings" ? "active" : ""}`}
-                onClick={() => setTab("settings")}
-                id="nav-tab-settings"
-              >
-                <Sliders size={15} />
-                Động Phủ & Sao Lưu
-              </button>
-              {user.isThienDao && (
-                <button
-                  type="button"
-                  className={`nav-tab ${tab === "thiendao" ? "active" : ""}`}
-                  onClick={() => setTab("thiendao")}
-                  id="nav-tab-thiendao"
-                  style={
-                    tab === "thiendao"
-                      ? { background: "var(--accent-gold)", color: "#fffdf9" }
-                      : { color: "var(--accent-gold)", fontWeight: 700 }
-                  }
-                >
-                  <Crown size={15} />
-                  Thiên Đạo
-                </button>
-              )}
-            </nav>
-
-            <div className="user-pill-bar">
-              <button
-                type="button"
-                className="theme-quick-btn"
-                onClick={handleToggleFloatingTimer}
-                id="btn-toggle-mini-timer"
-                title="Mở / đóng cửa sổ đồng hồ nổi luôn hiển thị trên mọi tab"
-              >
-                <PictureInPicture2 size={14} />
-                {isFloatingOpen ? "Đóng Thu Nhỏ" : "Thu nhỏ"}
-              </button>
-              <button
-                type="button"
-                className="theme-quick-btn"
-                onClick={handleQuickCycleTheme}
-                id="btn-quick-theme"
-                title="Đổi nhanh phong cách giao diện"
-              >
-                <Palette size={14} />
-                {THEME_LABELS[user.preferences.theme] || "Giao diện"}
-              </button>
-              <button
-                type="button"
-                className="theme-quick-btn"
-                onClick={handleLogout}
-                id="btn-logout"
-                title="Đăng xuất"
-              >
-                <LogOut size={14} />
-                Thoát
-              </button>
-            </div>
+        {/* Zen Mode Floating Exit Pill */}
+        {zenFocusMode && (
+          <div className="zen-exit-bar">
+            <span className="zen-exit-hint">Chế Độ Tĩnh Tâm</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setZenFocusMode(false)}
+              id="btn-exit-zen-mode"
+            >
+              <Minimize2 size={14} />
+              Thoát Tĩnh Tâm (Esc)
+            </button>
           </div>
+        )}
 
-          <div className="status-ribbon">
-            <div className="cultivator-heading">
-              <div className="row-wrap" style={{ gap: 12 }}>
-                {user.isThienDao ? (
-                  <div className="td-title-stage">
-                    <span className="td-title-orbit-ring" aria-hidden="true" />
-                    <span className="td-title-aura" aria-hidden="true" />
-                    <span className="td-title-cloud td-title-cloud-1" aria-hidden="true" />
-                    <span className="td-title-cloud td-title-cloud-2" aria-hidden="true" />
-                    <ThienDaoAuraCanvas mode="title" />
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                      <span
-                        key={`ts${n}`}
-                        className={`td-title-spark td-title-spark-${n}`}
-                        aria-hidden="true"
-                      />
-                    ))}
-                    <h1 className="td-title-text">{user.daoHieu}</h1>
+        {!zenFocusMode && (
+          <header className="hero-backdrop">
+            <div className="hero-bg-overlay" />
+
+            <div className="top-bar-sticky">
+              <div className="top-bar">
+                <div className="brand-block">
+                  <div className="seal-mark">靜</div>
+                  <div>
+                    <div className="brand-title font-serif">Tĩnh Tâm Tiên Lộ</div>
+                    <div className="brand-sub">Pomodoro Tu Tiên Giới</div>
                   </div>
-                ) : (
-                  <h1>{user.daoHieu}</h1>
-                )}
-                {user.isThienDao && (
-                  <span className="tag td-crown-badge">
-                    <Crown size={14} />
-                    Thiên Đạo
-                  </span>
-                )}
-              </div>
-              <div className="cultivator-meta">
-                <strong>{user.realm.fullName}</strong>
-                <span className="meta-sep">·</span>
-                <span>{user.realm.tier}</span>
-                <span className="meta-sep">·</span>
-                <span>{user.sect?.name || "Tán Tu"}</span>
-                <span className="meta-sep">·</span>
-                <span>{user.spiritStones.toLocaleString("vi-VN")} Linh Thạch</span>
-              </div>
-            </div>
-
-            <div className="exp-ribbon-box">
-              <div className="exp-ribbon-top">
-                <span>
-                  {user.realmLevel <= 0
-                    ? `Phàm Nhân: ${user.preferences.mortalMinutesDone || 0}/30 phút Pomodoro`
-                    : user.nextRealm
-                    ? `Tiến tới ${user.nextRealm.fullName}`
-                    : "Đã Phi Thăng Tiên Giới"}
-                </span>
-                <span className="font-mono">
-                  {user.currentExp.toLocaleString("vi-VN")} /{" "}
-                  {nextReq.toLocaleString("vi-VN")} Linh Khí ({progressPct}%)
-                </span>
-              </div>
-              <div className="row-wrap" style={{ gap: 10 }}>
-                <div className="progress-track" style={{ flex: 1 }}>
-                  <div
-                    className={`progress-fill ${user.canBreakthrough ? "ready" : ""}`}
-                    style={{ width: `${progressPct}%` }}
-                  />
                 </div>
-                {user.nextRealm && (
+
+                <nav className="nav-tabs" aria-label="Điều hướng chính">
                   <button
                     type="button"
-                    className={`btn btn-sm ${
-                      user.canBreakthrough ? "btn-gold" : "btn-secondary"
-                    }`}
-                    onClick={() => {
-                      setBreakthroughPreviewOutcome(null);
-                      setBreakthroughModalOpen(true);
-                    }}
-                    id="btn-ribbon-breakthrough"
-                    title="Xem tỉ lệ & luật đột phá cảnh giới"
+                    className={`nav-tab ${tab === "altar" ? "active" : ""}`}
+                    onClick={() => setTab("altar")}
+                    id="nav-tab-altar"
                   >
-                    <Zap size={14} />
-                    Đột Phá
+                    <Flame size={15} />
+                    Tọa Thiền
                   </button>
-                )}
+                  <button
+                    type="button"
+                    className={`nav-tab ${tab === "world" ? "active" : ""}`}
+                    onClick={() => setTab("world")}
+                    id="nav-tab-world"
+                  >
+                    <Compass size={15} />
+                    Tông Môn & Bot
+                  </button>
+                  <button
+                    type="button"
+                    className={`nav-tab ${tab === "codex" ? "active" : ""}`}
+                    onClick={() => setTab("codex")}
+                    id="nav-tab-codex"
+                  >
+                    <BookOpen size={15} />
+                    9 Cảnh Giới
+                  </button>
+                  <button
+                    type="button"
+                    className={`nav-tab ${tab === "settings" ? "active" : ""}`}
+                    onClick={() => setTab("settings")}
+                    id="nav-tab-settings"
+                  >
+                    <Sliders size={15} />
+                    Động Phủ & Sao Lưu
+                  </button>
+                  {user.isThienDao && (
+                    <button
+                      type="button"
+                      className={`nav-tab nav-tab-thiendao ${tab === "thiendao" ? "active" : ""}`}
+                      onClick={() => setTab("thiendao")}
+                      id="nav-tab-thiendao"
+                    >
+                      <Crown size={15} />
+                      Thiên Đạo
+                    </button>
+                  )}
+                </nav>
+
+                <div className="user-pill-bar">
+                  <button
+                    type="button"
+                    className="theme-quick-btn"
+                    onClick={handleToggleFloatingTimer}
+                    id="btn-toggle-mini-timer"
+                    title="Mở / đóng cửa sổ đồng hồ nổi luôn hiển thị trên mọi tab"
+                  >
+                    <PictureInPicture2 size={14} />
+                    <span className="pill-btn-label">
+                      {isFloatingOpen ? "Đóng Thu Nhỏ" : "Thu nhỏ"}
+                    </span>
+                  </button>
+
+                  <div className="theme-picker-anchor">
+                    <button
+                      type="button"
+                      className={`theme-quick-btn ${themePickerOpen ? "is-open" : ""}`}
+                      onClick={() => setThemePickerOpen((o) => !o)}
+                      id="btn-quick-theme"
+                      aria-expanded={themePickerOpen}
+                      aria-haspopup="menu"
+                      title="Chọn cảnh giới giao diện"
+                    >
+                      <Palette size={14} />
+                      <span className="pill-btn-label">
+                        {THEME_LABELS[user.preferences.theme] || "Giao diện"}
+                      </span>
+                    </button>
+
+                    {themePickerOpen && (
+                      <div className="theme-popover-menu" role="menu" aria-label="Chọn giao diện">
+                        <div className="theme-popover-head">
+                          <span>Chọn Cảnh Giới Giao Diện</span>
+                        </div>
+                        <div className="theme-popover-list">
+                          {THEME_OPTIONS.map((opt) => {
+                            const active = user.preferences.theme === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={active}
+                                className={`theme-popover-item ${active ? "is-active" : ""}`}
+                                onClick={() => handleSelectTheme(opt.id)}
+                              >
+                                <span
+                                  className="theme-swatch-badge"
+                                  style={{
+                                    background: `linear-gradient(135deg, ${opt.swatchA} 52%, ${opt.swatchB} 52%)`,
+                                  }}
+                                  aria-hidden="true"
+                                />
+                                <span className="theme-popover-copy">
+                                  <strong>{opt.label}</strong>
+                                  <span>{opt.desc}</span>
+                                </span>
+                                {active && (
+                                  <Check size={15} className="theme-popover-check" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="theme-quick-btn"
+                    onClick={handleLogout}
+                    id="btn-logout"
+                    title="Đăng xuất"
+                  >
+                    <LogOut size={14} />
+                    <span className="pill-btn-label">Thoát</span>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        </header>
+
+            <div className="status-ribbon">
+              <div className="status-command-card">
+                <div className="cultivator-heading">
+                  <div className="row-wrap" style={{ gap: 12 }}>
+                    {user.isThienDao ? (
+                      <div className="td-title-stage">
+                        <span className="td-title-orbit-ring" aria-hidden="true" />
+                        <span className="td-title-aura" aria-hidden="true" />
+                        <span className="td-title-cloud td-title-cloud-1" aria-hidden="true" />
+                        <span className="td-title-cloud td-title-cloud-2" aria-hidden="true" />
+                        <ThienDaoAuraCanvas mode="title" />
+                        {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                          <span
+                            key={`ts${n}`}
+                            className={`td-title-spark td-title-spark-${n}`}
+                            aria-hidden="true"
+                          />
+                        ))}
+                        <h1 className="td-title-text">{user.daoHieu}</h1>
+                      </div>
+                    ) : (
+                      <h1>{user.daoHieu}</h1>
+                    )}
+                    {user.isThienDao && (
+                      <span className="tag td-crown-badge">
+                        <Crown size={14} />
+                        Thiên Đạo
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="cultivator-stat-chips">
+                    <span className="stat-chip stat-chip-realm">
+                      <Sparkles size={13} />
+                      <strong>{user.realm.fullName}</strong>
+                      <span className="stat-chip-muted">{user.realm.tier}</span>
+                    </span>
+                    <span className="stat-chip">
+                      <Shield size={13} />
+                      <span>{user.sect?.name || "Tán Tu"}</span>
+                    </span>
+                    <span className="stat-chip stat-chip-stones">
+                      <Gem size={13} />
+                      <strong className="font-mono">
+                        {user.spiritStones.toLocaleString("vi-VN")}
+                      </strong>
+                      <span className="stat-chip-muted">Linh Thạch</span>
+                    </span>
+                    <span className="stat-chip stat-chip-streak">
+                      <Flame size={13} />
+                      <strong className="font-mono">{user.streakDays}</strong>
+                      <span className="stat-chip-muted">ngày chuỗi</span>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="exp-ribbon-box">
+                  <div className="exp-ribbon-top">
+                    <span className="exp-ribbon-target">
+                      {user.realmLevel <= 0
+                        ? `Phàm Nhân: ${user.preferences.mortalMinutesDone || 0}/30 phút`
+                        : user.nextRealm
+                        ? `Tiến tới ${user.nextRealm.fullName}`
+                        : "Đã Phi Thăng Tiên Giới"}
+                    </span>
+                    <span className="exp-ribbon-pct font-mono">{progressPct}%</span>
+                  </div>
+                  <div className="exp-ribbon-bar-row">
+                    <div className="progress-track progress-track-meridian" style={{ flex: 1 }}>
+                      <div
+                        className={`progress-fill ${user.canBreakthrough ? "ready" : ""}`}
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                    {user.nextRealm && (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${
+                          user.canBreakthrough ? "btn-gold btn-breakthrough-pulse" : "btn-secondary"
+                        }`}
+                        onClick={() => {
+                          setBreakthroughPreviewOutcome(null);
+                          setBreakthroughModalOpen(true);
+                        }}
+                        id="btn-ribbon-breakthrough"
+                        title="Xem tỉ lệ & luật đột phá cảnh giới"
+                      >
+                        <Zap size={14} />
+                        Đột Phá
+                      </button>
+                    )}
+                  </div>
+                  <div className="exp-ribbon-numbers font-mono">
+                    {user.currentExp.toLocaleString("vi-VN")} /{" "}
+                    {nextReq.toLocaleString("vi-VN")} Linh Khí
+                  </div>
+                </div>
+              </div>
+            </div>
+          </header>
+        )}
 
         <main className="main-content">
-          {tab === "altar" && (
-            <PomodoroAltar
-              user={user}
-              activeSession={activeSession}
-              setActiveSession={setActiveSession}
-              tasks={tasks}
-              setTasks={setTasks}
-              activeBots={world?.activeBots || EMPTY_BOTS}
-              cultivatorLeaderboard={world?.cultivatorLeaderboard || EMPTY_LEADERS}
-              dailyQuote={world?.dailyQuote ?? null}
-              onDailyQuoteUpdated={(nextQuote) => {
-                setWorld((prev) => (prev ? { ...prev, dailyQuote: nextQuote } : prev));
-                void fetchWorld();
-              }}
-              onRefreshAll={fetchAll}
-              onNotify={notify}
-              onUpdatePreferences={handleUpdatePreferences}
-              onOpenMiniTimer={handleToggleFloatingTimer}
-              isMiniOpen={isFloatingOpen}
-              isPipOpen={pipOpen}
-              onOpenBreakthrough={() => {
-                setBreakthroughPreviewOutcome(null);
-                setBreakthroughModalOpen(true);
-              }}
-            />
-          )}
+          <div key={tab} className="tab-stage-panel">
+            {tab === "altar" && (
+              <PomodoroAltar
+                user={user}
+                activeSession={activeSession}
+                setActiveSession={setActiveSession}
+                tasks={tasks}
+                setTasks={setTasks}
+                activeBots={world?.activeBots || EMPTY_BOTS}
+                cultivatorLeaderboard={world?.cultivatorLeaderboard || EMPTY_LEADERS}
+                dailyQuote={world?.dailyQuote ?? null}
+                onDailyQuoteUpdated={(nextQuote) => {
+                  setWorld((prev) => (prev ? { ...prev, dailyQuote: nextQuote } : prev));
+                  void fetchWorld();
+                }}
+                onRefreshAll={fetchAll}
+                onNotify={notify}
+                onUpdatePreferences={handleUpdatePreferences}
+                onOpenMiniTimer={handleToggleFloatingTimer}
+                isMiniOpen={isFloatingOpen}
+                isPipOpen={pipOpen}
+                zenMode={zenFocusMode}
+                onToggleZenMode={() => setZenFocusMode((z) => !z)}
+                onOpenBreakthrough={() => {
+                  setBreakthroughPreviewOutcome(null);
+                  setBreakthroughModalOpen(true);
+                }}
+              />
+            )}
 
-          {tab === "world" && (
-            <WorldPlaza
-              user={user}
-              world={world}
-              onRefreshWorld={fetchWorld}
-              onRefreshAll={fetchAll}
-              onNotify={notify}
-            />
-          )}
+            {tab === "world" && (
+              <WorldPlaza
+                user={user}
+                world={world}
+                onRefreshWorld={fetchWorld}
+                onRefreshAll={fetchAll}
+                onNotify={notify}
+              />
+            )}
 
-          {tab === "codex" && (
-            <CultivationCodex
-              user={user}
-              onBreakthrough={async () => {
-                setBreakthroughPreviewOutcome(null);
-                setBreakthroughModalOpen(true);
-              }}
-            />
-          )}
+            {tab === "codex" && (
+              <CultivationCodex
+                user={user}
+                onBreakthrough={async () => {
+                  setBreakthroughPreviewOutcome(null);
+                  setBreakthroughModalOpen(true);
+                }}
+              />
+            )}
 
-          {tab === "settings" && (
-            <DongPhuSettings
-              user={user}
-              recentSessions={recentSessions}
-              onRefreshAll={fetchAll}
-              onUpdateProfile={handleUpdateProfile}
-              onNotify={notify}
-            />
-          )}
+            {tab === "settings" && (
+              <DongPhuSettings
+                user={user}
+                recentSessions={recentSessions}
+                onRefreshAll={fetchAll}
+                onUpdateProfile={handleUpdateProfile}
+                onNotify={notify}
+              />
+            )}
 
-          {tab === "thiendao" && user.isThienDao && (
-            <ThienDaoPanel
-              user={user}
-              dailyQuote={world?.dailyQuote ?? null}
-              onDailyQuoteUpdated={(nextQuote) => {
-                setWorld((prev) => (prev ? { ...prev, dailyQuote: nextQuote } : prev));
-                void fetchWorld();
-              }}
-              onRefreshWorld={fetchWorld}
-              onRefreshAll={fetchAll}
-              onNotify={notify}
-              onReplayGate={replayImmortalGate}
-              onReplayWelcomeAudio={startWelcomeAudioAndSubtitles}
-              onPreviewBreakthrough={(outcome, realmMajor) => {
-                setBreakthroughPreviewOutcome(outcome);
-                setBreakthroughPreviewRealmMajor(realmMajor ?? null);
-                setBreakthroughModalOpen(true);
-              }}
-              onOpenRealBreakthrough={() => {
-                setBreakthroughPreviewOutcome(null);
-                setBreakthroughPreviewRealmMajor(null);
-                setBreakthroughModalOpen(true);
-              }}
-              onTestBroadcastPopup={(message, isThienDao = true) => {
-                setJoinPopup({ key: `test-${Date.now()}`, message, isThienDao });
-                try {
-                  if (isThienDao) audioEngine.playThienDaoBoom();
-                  else audioEngine.playJoinTing();
-                } catch {
-                  // ignore audio errors
-                }
-              }}
-              onPreviewTruyenAm={(message, config) => {
-                setTruyenAmBanner({ key: `preview-ta-${Date.now()}`, message, config });
-                try {
-                  audioEngine.playTruyenAmChime();
-                } catch {
-                  // ignore audio errors
-                }
-              }}
-            />
-          )}
+            {tab === "thiendao" && user.isThienDao && (
+              <ThienDaoPanel
+                user={user}
+                dailyQuote={world?.dailyQuote ?? null}
+                onDailyQuoteUpdated={(nextQuote) => {
+                  setWorld((prev) => (prev ? { ...prev, dailyQuote: nextQuote } : prev));
+                  void fetchWorld();
+                }}
+                onRefreshWorld={fetchWorld}
+                onRefreshAll={fetchAll}
+                onNotify={notify}
+                onReplayGate={replayImmortalGate}
+                onReplayWelcomeAudio={startWelcomeAudioAndSubtitles}
+                onPreviewBreakthrough={(outcome, realmMajor) => {
+                  setBreakthroughPreviewOutcome(outcome);
+                  setBreakthroughPreviewRealmMajor(realmMajor ?? null);
+                  setBreakthroughModalOpen(true);
+                }}
+                onOpenRealBreakthrough={() => {
+                  setBreakthroughPreviewOutcome(null);
+                  setBreakthroughPreviewRealmMajor(null);
+                  setBreakthroughModalOpen(true);
+                }}
+                onTestBroadcastPopup={(message, isThienDao = true) => {
+                  setJoinPopup({ key: `test-${Date.now()}`, message, isThienDao });
+                  try {
+                    if (isThienDao) audioEngine.playThienDaoBoom();
+                    else audioEngine.playJoinTing();
+                  } catch {
+                    // ignore audio errors
+                  }
+                }}
+                onPreviewTruyenAm={(message, config) => {
+                  setTruyenAmBanner({ key: `preview-ta-${Date.now()}`, message, config });
+                  try {
+                    audioEngine.playTruyenAmChime();
+                  } catch {
+                    // ignore audio errors
+                  }
+                }}
+              />
+            )}
+          </div>
         </main>
 
-        <footer className="app-thien-dao-footer font-serif">
-          ✦ Thế giới được vận hành bởi Thiên Đạo mang tên Lewis ✦
-        </footer>
+        {!zenFocusMode && (
+          <footer className="app-thien-dao-footer font-serif">
+            ✦ Thế giới được vận hành bởi Thiên Đạo mang tên Lewis ✦
+          </footer>
+        )}
 
         {miniTimerOpen && (
           <aside

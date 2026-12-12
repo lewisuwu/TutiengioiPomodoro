@@ -4320,3 +4320,1059 @@ html.perf-lite .app-shell * {
   letter-spacing: 0.02em;
   opacity: 0.92;
 }
+
+/* ============================================================================
+   MODERN XIANXIA UI/UX ARCHITECTURE — SANCTUARY DOCK, ZEN MODE & COMPANION
+   ============================================================================ */
+
+/* 1. Sticky Floating Sanctuary Navigation Dock */
+.top-bar-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  padding: 10px 16px 4px;
+}
+
+.top-bar-sticky .top-bar {
+  max-width: 1220px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface-glass-strong) 88%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.14), inset 0 1px 0 var(--gold-inner-line);
+}
+
+.nav-tab-thiendao {
+  color: var(--accent-gold);
+  font-weight: 700;
+}
+
+.nav-tab-thiendao.active {
+  background: var(--btn-gold-bg);
+  color: #fffdf9;
+}
+
+/* 2. Interactive Visual Theme Picker Popover */
+.theme-popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: transparent;
+}
+
+.theme-picker-anchor {
+  position: relative;
+}
+
+.theme-quick-btn.is-open {
+  border-color: var(--gold-line);
+  background: var(--surface-glass-strong);
+  color: var(--text-primary);
+}
+
+.theme-popover-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 288px;
+  z-index: 60;
+  border-radius: 14px;
+  padding: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.34), inset 0 1px 0 var(--gold-inner-line);
+  animation: popoverDrop 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.theme-popover-head {
+  padding: 4px 8px 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 6px;
+}
+
+.theme-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.theme-popover-item {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.theme-popover-item:hover {
+  background: var(--surface-glass-alt);
+  border-color: var(--border-subtle);
+}
+
+.theme-popover-item.is-active {
+  background: color-mix(in srgb, var(--accent-gold) 12%, var(--surface-glass-alt));
+  border-color: var(--gold-line);
+}
+
+.theme-swatch-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.16), 0 3px 8px rgba(0, 0, 0, 0.18);
+  flex-shrink: 0;
+}
+
+.theme-popover-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.theme-popover-copy strong {
+  font-size: 0.86rem;
+  line-height: 1.2;
+}
+
+.theme-popover-copy span {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.theme-popover-check {
+  color: var(--accent-gold);
+  flex-shrink: 0;
+}
+
+@keyframes popoverDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 3. Sculpted Cultivator Command Strip */
+.status-ribbon {
+  max-width: 1220px;
+  padding: 12px 24px 16px;
+}
+
+.status-command-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 16px 22px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface-glass) 92%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-soft), inset 0 1px 0 var(--gold-inner-line);
+}
+
+.cultivator-stat-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+  background: var(--surface-glass-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+.stat-chip-realm {
+  border-color: color-mix(in srgb, var(--accent-gold) 36%, var(--border-subtle));
+  background: color-mix(in srgb, var(--accent-gold) 10%, var(--surface-glass-alt));
+}
+
+.stat-chip-realm svg,
+.stat-chip-stones svg,
+.stat-chip-streak svg {
+  color: var(--accent-gold);
+}
+
+.stat-chip-muted {
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+}
+
+.exp-ribbon-box {
+  min-width: 280px;
+  flex: 0 1 400px;
+  padding: 12px 15px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-glass-alt) 85%, transparent);
+  border: 1px solid var(--border-subtle);
+  gap: 8px;
+}
+
+.exp-ribbon-target {
+  font-weight: 600;
+  color: var(--text-primary);
+  font-size: 0.82rem;
+}
+
+.exp-ribbon-pct {
+  font-weight: 700;
+  color: var(--accent-gold);
+  font-size: 0.84rem;
+}
+
+.exp-ribbon-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.exp-ribbon-numbers {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.progress-track-meridian {
+  height: 10px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+.progress-track-meridian .progress-fill.ready {
+  background: linear-gradient(90deg, var(--accent-gold), #ffe8a3, var(--accent-gold));
+  background-size: 200% 100%;
+  animation: qiBarShimmer 2.4s linear infinite;
+}
+
+@keyframes qiBarShimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.btn-breakthrough-pulse {
+  animation: btReadyPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes btReadyPulse {
+  0%, 100% {
+    box-shadow: 0 4px 14px rgba(212, 168, 72, 0.28);
+  }
+  50% {
+    box-shadow: 0 4px 24px rgba(242, 198, 92, 0.56);
+  }
+}
+
+/* 4. Smooth Tab Stage Transition */
+.tab-stage-panel {
+  animation: tabStageEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes tabStageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 5. Zen Full-Focus Meditation Mode */
+.app-shell.zen-focus-mode .main-content {
+  padding-top: 26px;
+  padding-bottom: 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100vh;
+}
+
+.zen-exit-bar {
+  position: fixed;
+  top: 18px;
+  right: 22px;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  background: var(--surface-glass-strong);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  animation: popoverDrop 220ms ease both;
+}
+
+.zen-exit-hint {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-gold);
+}
+
+.grid-meditation {
+  grid-template-columns: minmax(0, 1.32fr) minmax(330px, 0.94fr);
+  gap: 24px;
+  align-items: stretch;
+}
+
+.grid-meditation.is-zen {
+  grid-template-columns: minmax(0, 740px);
+  justify-content: center;
+}
+
+.altar-panel.is-zen-altar {
+  padding: 40px 42px 38px;
+}
+
+/* 6. Upgraded Altar Top Bar, Dual Meridian Rings & Live Spirit Pearl */
+.altar-topbar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+
+.altar-topbar .mode-switch {
+  margin-bottom: 0;
+}
+
+.zen-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-glass-alt);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.zen-toggle-btn:hover,
+.zen-toggle-btn.active {
+  border-color: var(--gold-line);
+  color: var(--accent-gold);
+  background: color-mix(in srgb, var(--accent-gold) 10%, var(--surface-glass-strong));
+}
+
+.timer-ring-wrap {
+  width: 298px;
+  height: 298px;
+  margin-bottom: 22px;
+  transition: width 0.28s ease, height 0.28s ease;
+}
+
+.timer-ring-wrap.is-zen-ring {
+  width: 332px;
+  height: 332px;
+}
+
+.timer-meridian-ring {
+  position: absolute;
+  inset: 9px;
+  width: calc(100% - 18px);
+  height: calc(100% - 18px);
+  pointer-events: none;
+  animation: xianxiaMeridianSpin 54s linear infinite reverse;
+}
+
+.timer-ring-wrap.is-meditating .timer-meridian-ring {
+  animation-duration: 24s;
+}
+
+@keyframes xianxiaMeridianSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.timer-lead-orb {
+  filter: drop-shadow(0 0 6px var(--accent-gold));
+}
+
+.timer-mode-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--accent-gold);
+  opacity: 0.88;
+  margin-bottom: 2px;
+}
+
+/* 7. Interactive Focus Target Pill (replaces clunky <select>) */
+.focus-target-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  margin-bottom: 18px;
+}
+
+.focus-target-pill {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-glass-alt) 85%, transparent);
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+.focus-target-pill:hover:not(:disabled) {
+  border-color: var(--gold-line);
+  background: var(--surface-glass-strong);
+  color: var(--text-primary);
+}
+
+.focus-target-pill.has-task {
+  border-color: color-mix(in srgb, var(--accent-gold) 44%, var(--border-subtle));
+  background: color-mix(in srgb, var(--accent-gold) 9%, var(--surface-glass-alt));
+  color: var(--text-primary);
+}
+
+.focus-target-pill:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.focus-target-icon {
+  color: var(--accent-gold);
+  flex-shrink: 0;
+}
+
+.focus-target-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.focus-target-count {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--accent-gold);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-gold) 14%, transparent);
+}
+
+.focus-target-chev {
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+
+.focus-target-chev.is-open {
+  transform: rotate(180deg);
+}
+
+.focus-target-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 230px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  animation: popoverDrop 150ms ease both;
+}
+
+.focus-target-option {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.focus-target-option:hover {
+  background: var(--surface-glass-alt);
+}
+
+.focus-target-option.is-selected {
+  background: color-mix(in srgb, var(--accent-gold) 14%, var(--surface-glass-alt));
+  color: var(--accent-gold);
+  font-weight: 600;
+}
+
+.focus-target-opt-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.focus-target-opt-meta {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.focus-target-empty {
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.altar-start-btn {
+  min-width: 224px;
+  padding: 13px 26px;
+  font-size: 0.96rem;
+  border-radius: 12px;
+}
+
+/* 8. Refined Audio Dock & Live 4-Bar Animated Equalizer */
+.altar-audio-dock {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.altar-status-hint {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ambient-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--accent-gold);
+  background: color-mix(in srgb, var(--accent-gold) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-gold) 30%, transparent);
+}
+
+.audio-eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.audio-eq-bars i {
+  display: block;
+  width: 2.5px;
+  border-radius: 999px;
+  background: var(--accent-gold);
+  animation: eqPulse 0.95s ease-in-out infinite alternate;
+}
+
+.audio-eq-bars i:nth-child(1) {
+  height: 5px;
+  animation-delay: 0s;
+}
+.audio-eq-bars i:nth-child(2) {
+  height: 11px;
+  animation-delay: 0.2s;
+}
+.audio-eq-bars i:nth-child(3) {
+  height: 7px;
+  animation-delay: 0.4s;
+}
+.audio-eq-bars i:nth-child(4) {
+  height: 10px;
+  animation-delay: 0.15s;
+}
+
+@keyframes eqPulse {
+  from {
+    transform: scaleY(0.32);
+    opacity: 0.65;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.kbd-hint-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.kbd-hint-strip kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-family: var(--font-mono), monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  background: var(--surface-glass-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+/* 9. Unified 3-Tab Companion Sanctuary Sidebar */
+.companion-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px 20px;
+  gap: 16px;
+}
+
+.companion-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-glass-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+.companion-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 8px 6px;
+  border-radius: 9px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.companion-tab:hover {
+  color: var(--text-primary);
+}
+
+.companion-tab.active {
+  background: var(--surface-glass-strong);
+  color: var(--text-primary);
+  border-color: var(--gold-inner-line);
+  box-shadow: var(--shadow-card);
+}
+
+.companion-tab-count {
+  font-size: 0.7rem;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-gold) 14%, transparent);
+  color: var(--accent-gold);
+}
+
+.live-emerald-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
+  animation: liveDotBreath 2s ease-in-out infinite;
+}
+
+@keyframes liveDotBreath {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+.companion-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  animation: tabStageEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.companion-subhead h2 {
+  font-size: 1.06rem;
+  font-weight: 700;
+}
+
+.companion-scroll {
+  max-height: 460px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.companion-empty {
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+
+.task-add-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-glass-alt) 72%, transparent);
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
+}
+
+.task-card-row:hover {
+  border-color: var(--gold-line);
+  background: var(--surface-glass-strong);
+}
+
+.task-card-row.is-attached {
+  border-color: var(--accent-gold);
+  background: color-mix(in srgb, var(--accent-gold) 10%, var(--surface-glass-alt));
+}
+
+.task-card-row.is-done {
+  opacity: 0.62;
+}
+
+.task-card-main {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.task-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.task-attached-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--btn-gold-bg);
+  color: #fffdf9;
+  flex-shrink: 0;
+}
+
+.task-pips-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.task-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.task-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  background: transparent;
+}
+
+.task-pip.is-done {
+  background: var(--accent-gold);
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-gold) 55%, transparent);
+}
+
+.task-pips-label {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.task-done-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 2px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.task-done-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+.icon-only-btn {
+  padding: 6px 7px;
+}
+
+/* Fellow Cultivator Seal Cards */
+.fellow-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-glass-alt) 68%, transparent);
+}
+
+.fellow-card.is-real {
+  border-color: var(--gold-line);
+  background: color-mix(in srgb, var(--accent-gold) 8%, var(--surface-glass-strong));
+}
+
+.fellow-seal-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1.5px solid var(--gold-line);
+  background: color-mix(in srgb, var(--bg-surface) 80%, transparent);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.fellow-card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fellow-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fellow-timer-pill {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--accent-gold);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-gold) 12%, transparent);
+  flex-shrink: 0;
+}
+
+/* Thiên Kiêu Top-3 Podium Showcase */
+.podium-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  padding-top: 6px;
+}
+
+.podium-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  padding: 12px 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-glass-alt);
+}
+
+.podium-card.podium-rank-1 {
+  padding-top: 16px;
+  padding-bottom: 13px;
+  border-color: color-mix(in srgb, var(--accent-gold) 65%, var(--border-subtle));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-gold) 18%, var(--surface-glass-strong)) 0%,
+    var(--surface-glass-alt) 100%
+  );
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--accent-gold) 18%, transparent);
+}
+
+.podium-card.podium-rank-2 {
+  border-color: rgba(192, 206, 224, 0.45);
+}
+
+.podium-card.podium-rank-3 {
+  border-color: rgba(205, 146, 98, 0.45);
+}
+
+.podium-card.is-me {
+  box-shadow: 0 0 0 1.5px var(--accent-gold);
+}
+
+.podium-rank-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: var(--surface-glass-strong);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.podium-rank-1 .podium-rank-badge {
+  background: var(--btn-gold-bg);
+  border-color: var(--gold-line);
+  color: #fffdf9;
+}
+
+.podium-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.podium-realm {
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.podium-exp {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+/* Responsive Polish for Smaller Viewports */
+@media (max-width: 980px) {
+  .grid-meditation {
+    grid-template-columns: 1fr;
+  }
+
+  .status-command-card {
+    padding: 14px 16px;
+  }
+
+  .exp-ribbon-box {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .pill-btn-label {
+    display: none;
+  }
+
+  .theme-popover-menu {
+    right: -36px;
+    width: 268px;
+  }
+
+  .timer-ring-wrap,
+  .timer-ring-wrap.is-zen-ring {
+    width: 264px;
+    height: 264px;
+  }
+
+  .kbd-hint-strip {
+    display: none;
+  }
+}
+

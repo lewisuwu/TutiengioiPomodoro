@@ -14,7 +14,12 @@ import type {
 } from "@/lib/types";
 import {
   CheckCircle2,
+  ChevronDown,
+  Crown,
   Flame,
+  ListChecks,
+  Maximize2,
+  Minimize2,
   Music,
   Pencil,
   PictureInPicture2,
@@ -23,9 +28,11 @@ import {
   Quote,
   Sparkles,
   Square,
+  Target,
   Trash2,
   Trophy,
   Upload,
+  Users,
   Volume2,
   VolumeX,
   Wind,
@@ -49,6 +56,8 @@ interface PomodoroAltarProps {
   onOpenMiniTimer?: () => void;
   isMiniOpen?: boolean;
   isPipOpen?: boolean;
+  zenMode?: boolean;
+  onToggleZenMode?: () => void;
   onOpenBreakthrough?: () => void;
 }
 
@@ -70,6 +79,8 @@ export function PomodoroAltar({
   onOpenMiniTimer,
   isMiniOpen,
   isPipOpen,
+  zenMode = false,
+  onToggleZenMode,
   onOpenBreakthrough,
 }: PomodoroAltarProps) {
   const [mode, setMode] = useState<"FOCUS" | "SHORT_BREAK" | "LONG_BREAK">(
@@ -85,12 +96,39 @@ export function PomodoroAltar({
     plannedMinutes * 60
   );
   const [busy, setBusy] = useState(false);
+  const [sideTab, setSideTab] = useState<"tasks" | "fellows" | "leaderboard">("tasks");
+  const [taskPickerOpen, setTaskPickerOpen] = useState(false);
 
   // Track Vietnam date key so daily Thiên Đạo quote auto-clears right at 00:00 new day
   const [todayVnKey, setTodayVnKey] = useState<string>(() => getVietnamDateKey());
   const [quoteEditorOpen, setQuoteEditorOpen] = useState(false);
   const [quoteDraft, setQuoteDraft] = useState("");
   const [quoteSaving, setQuoteSaving] = useState(false);
+
+  // Quick 1 / 2 / 3 shortcuts for switching Focus / Short / Long break when idle
+  useEffect(() => {
+    const runningNow = Boolean(activeSession && activeSession.status === "IN_PROGRESS");
+    if (runningNow) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "1") setMode("FOCUS");
+      else if (e.key === "2") setMode("SHORT_BREAK");
+      else if (e.key === "3") setMode("LONG_BREAK");
+      else if (e.key === "Escape" && taskPickerOpen) setTaskPickerOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activeSession, taskPickerOpen]);
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -558,9 +596,14 @@ export function PomodoroAltar({
       : user.preferences.longBreakMinutes) * 60;
 
   const progressRatio = totalSec > 0 ? (totalSec - remainingSeconds) / totalSec : 0;
+  const clampedProgress = Math.min(1, Math.max(0, progressRatio));
   const radius = 118;
   const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference * (1 - Math.min(1, Math.max(0, progressRatio)));
+  const strokeDashoffset = circumference * (1 - clampedProgress);
+  // Leading glowing Spirit Pearl coordinates in the -90deg rotated SVG coordinate space
+  const leadAngle = clampedProgress * Math.PI * 2;
+  const leadX = 132 + radius * Math.cos(leadAngle);
+  const leadY = 132 + radius * Math.sin(leadAngle);
 
   const mm = String(Math.floor(remainingSeconds / 60)).padStart(2, "0");
   const ss = String(remainingSeconds % 60).padStart(2, "0");
@@ -571,10 +614,18 @@ export function PomodoroAltar({
 
   const todoTasks = tasks.filter((t) => t.status === "TODO");
   const doneTasks = tasks.filter((t) => t.status === "DONE");
+  const selectedTask = todoTasks.find((t) => t.id === selectedTaskId) || null;
+  const isAmbientPlaying = Boolean(
+    activeLocalSoundId ||
+      (user.preferences.ambientMode && user.preferences.ambientMode !== "silent")
+  );
+  const liveFellowsCount =
+    activeBots.length +
+    (isRunning && activeSession && !activeBots.some((b) => b.id === user.id) ? 1 : 0);
 
   return (
     <div className="stack-lg">
-      {user.canBreakthrough && user.nextRealm && (
+      {!zenMode && user.canBreakthrough && user.nextRealm && (
         <div className="breakthrough-banner">
           <div>
             <h3>Linh Khí Đã Viên Mãn — Sẵn Sàng Đột Phá!</h3>
@@ -586,7 +637,7 @@ export function PomodoroAltar({
           </div>
           <button
             type="button"
-            className="btn btn-gold"
+            className="btn btn-gold btn-breakthrough-pulse"
             onClick={() => (onOpenBreakthrough ? onOpenBreakthrough() : handleBreakthrough())}
             disabled={busy}
             id="btn-breakthrough"
@@ -597,40 +648,55 @@ export function PomodoroAltar({
         </div>
       )}
 
-      <div className="grid-meditation">
-        {/* Left: Pomodoro Altar */}
-        <section className="surface altar-panel">
-          <div className="mode-switch">
-            <button
-              type="button"
-              className={`mode-btn ${mode === "FOCUS" ? "active" : ""}`}
-              disabled={isRunning}
-              onClick={() => setMode("FOCUS")}
-              id="btn-mode-focus"
-            >
-              Bế Quan
-            </button>
-            <button
-              type="button"
-              className={`mode-btn ${mode === "SHORT_BREAK" ? "active" : ""}`}
-              disabled={isRunning}
-              onClick={() => setMode("SHORT_BREAK")}
-              id="btn-mode-short"
-            >
-              Điều Tức ({user.preferences.shortBreakMinutes}p)
-            </button>
-            <button
-              type="button"
-              className={`mode-btn ${mode === "LONG_BREAK" ? "active" : ""}`}
-              disabled={isRunning}
-              onClick={() => setMode("LONG_BREAK")}
-              id="btn-mode-long"
-            >
-              Tĩnh Dưỡng ({user.preferences.longBreakMinutes}p)
-            </button>
+      <div className={`grid-meditation ${zenMode ? "is-zen" : ""}`}>
+        {/* Left: Sculpted Celestial Pomodoro Altar */}
+        <section className={`surface altar-panel ${zenMode ? "is-zen-altar" : ""}`}>
+          <div className="altar-topbar">
+            <div className="mode-switch">
+              <button
+                type="button"
+                className={`mode-btn ${mode === "FOCUS" ? "active" : ""}`}
+                disabled={isRunning}
+                onClick={() => setMode("FOCUS")}
+                id="btn-mode-focus"
+              >
+                Bế Quan
+              </button>
+              <button
+                type="button"
+                className={`mode-btn ${mode === "SHORT_BREAK" ? "active" : ""}`}
+                disabled={isRunning}
+                onClick={() => setMode("SHORT_BREAK")}
+                id="btn-mode-short"
+              >
+                Điều Tức ({user.preferences.shortBreakMinutes}p)
+              </button>
+              <button
+                type="button"
+                className={`mode-btn ${mode === "LONG_BREAK" ? "active" : ""}`}
+                disabled={isRunning}
+                onClick={() => setMode("LONG_BREAK")}
+                id="btn-mode-long"
+              >
+                Tĩnh Dưỡng ({user.preferences.longBreakMinutes}p)
+              </button>
+            </div>
+
+            {onToggleZenMode && (
+              <button
+                type="button"
+                className={`zen-toggle-btn ${zenMode ? "active" : ""}`}
+                onClick={onToggleZenMode}
+                id="btn-toggle-zen-mode"
+                title="Chế độ Tĩnh Tâm toàn màn hình (phím tắt F)"
+              >
+                {zenMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                <span>{zenMode ? "Thu gọn" : "Tĩnh Tâm"}</span>
+              </button>
+            )}
           </div>
 
-          <div className={`timer-ring-wrap ${isRunning ? "is-meditating" : ""}`}>
+          <div className={`timer-ring-wrap ${isRunning ? "is-meditating" : ""} ${zenMode ? "is-zen-ring" : ""}`}>
             <span className="timer-qi-halo" aria-hidden="true" />
             <svg
               className="timer-formation-ring"
@@ -645,7 +711,7 @@ export function PomodoroAltar({
                 stroke="var(--accent-gold)"
                 strokeWidth="0.9"
                 strokeDasharray="3 7"
-                opacity="0.52"
+                opacity="0.55"
               />
               <circle
                 cx="150"
@@ -654,7 +720,7 @@ export function PomodoroAltar({
                 fill="none"
                 stroke="var(--accent-gold)"
                 strokeWidth="0.7"
-                opacity="0.32"
+                opacity="0.34"
               />
               <polygon
                 points="150,12 248,52 288,150 248,248 150,288 52,248 12,150 52,52"
@@ -684,6 +750,34 @@ export function PomodoroAltar({
                 </g>
               ))}
             </svg>
+
+            {/* Counter-rotating Inner Spirit Meridian Ring */}
+            <svg
+              className="timer-meridian-ring"
+              viewBox="0 0 264 264"
+              aria-hidden="true"
+            >
+              <circle
+                cx="132"
+                cy="132"
+                r="102"
+                fill="none"
+                stroke="var(--accent-gold)"
+                strokeWidth="0.7"
+                strokeDasharray="2 10"
+                opacity="0.4"
+              />
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={`m-${deg}`} transform={`rotate(${deg} 132 132)`}>
+                  <polygon
+                    points="132,26 135,30 132,34 129,30"
+                    fill="var(--accent-gold)"
+                    opacity="0.58"
+                  />
+                </g>
+              ))}
+            </svg>
+
             <svg className="timer-svg" viewBox="0 0 264 264">
               <defs>
                 <linearGradient id="xianxiaRingFocus" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -721,8 +815,35 @@ export function PomodoroAltar({
                 strokeDashoffset={strokeDashoffset}
                 style={{ transition: isMiniOpen ? "none" : "stroke-dashoffset 0.8s linear" }}
               />
+              {/* Live Orbiting Luminous Spirit Pearl riding the tip of the Pomodoro progress arc */}
+              {clampedProgress > 0.004 && clampedProgress < 0.999 && (
+                <g className="timer-lead-orb">
+                  <circle
+                    cx={leadX}
+                    cy={leadY}
+                    r="9"
+                    fill="var(--accent-gold)"
+                    opacity="0.28"
+                  />
+                  <circle
+                    cx={leadX}
+                    cy={leadY}
+                    r="4.5"
+                    fill="#fffdf5"
+                    stroke="var(--accent-gold)"
+                    strokeWidth="2"
+                  />
+                </g>
+              )}
             </svg>
             <div className="timer-center">
+              <div className="timer-mode-badge">
+                {mode === "FOCUS"
+                  ? "BẾ QUAN"
+                  : mode === "SHORT_BREAK"
+                  ? "ĐIỀU TỨC"
+                  : "TĨNH DƯỠNG"}
+              </div>
               <div className="timer-digits font-mono" id="timer-display">
                 {mm}:{ss}
               </div>
@@ -875,27 +996,69 @@ export function PomodoroAltar({
           )}
 
           {mode === "FOCUS" && (
-            <div
-              className="field-group"
-              style={{ width: "100%", maxWidth: 420, marginBottom: 18, textAlign: "left" }}
-            >
-              <label className="field-label" htmlFor="active-task-select">
-                Nhiệm vụ gắn với phiên bế quan này
-              </label>
-              <select
-                id="active-task-select"
-                className="select"
-                value={selectedTaskId}
+            <div className="focus-target-wrap">
+              <button
+                type="button"
+                className={`focus-target-pill ${selectedTask ? "has-task" : ""}`}
                 disabled={isRunning}
-                onChange={(e) => setSelectedTaskId(e.target.value)}
+                onClick={() => setTaskPickerOpen((o) => !o)}
+                id="active-task-select"
+                aria-expanded={taskPickerOpen}
               >
-                <option value="">— Tự do tọa thiền (không gắn nhiệm vụ) —</option>
-                {todoTasks.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.title} ({t.completedSessions}/{t.targetSessions} phiên)
-                  </option>
-                ))}
-              </select>
+                <Target size={15} className="focus-target-icon" />
+                <span className="focus-target-label">
+                  {selectedTask
+                    ? selectedTask.title
+                    : "Tự do tọa thiền (chọn nhiệm vụ gắn phiên...)"}
+                </span>
+                {selectedTask && (
+                  <span className="focus-target-count font-mono">
+                    {selectedTask.completedSessions}/{selectedTask.targetSessions}
+                  </span>
+                )}
+                {!isRunning && (
+                  <ChevronDown
+                    size={15}
+                    className={`focus-target-chev ${taskPickerOpen ? "is-open" : ""}`}
+                  />
+                )}
+              </button>
+
+              {taskPickerOpen && !isRunning && (
+                <div className="focus-target-menu" role="listbox">
+                  <button
+                    type="button"
+                    className={`focus-target-option ${!selectedTaskId ? "is-selected" : ""}`}
+                    onClick={() => {
+                      setSelectedTaskId("");
+                      setTaskPickerOpen(false);
+                    }}
+                  >
+                    <span>— Tự do tọa thiền (không gắn nhiệm vụ) —</span>
+                  </button>
+                  {todoTasks.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={`focus-target-option ${selectedTaskId === t.id ? "is-selected" : ""}`}
+                      onClick={() => {
+                        setSelectedTaskId(t.id);
+                        setTaskPickerOpen(false);
+                      }}
+                    >
+                      <span className="focus-target-opt-title">{t.title}</span>
+                      <span className="focus-target-opt-meta font-mono">
+                        {t.completedSessions}/{t.targetSessions} phiên
+                      </span>
+                    </button>
+                  ))}
+                  {todoTasks.length === 0 && (
+                    <div className="focus-target-empty">
+                      Chưa có nhiệm vụ nào — thêm ở tab Nhiệm Vụ bên phải!
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -903,11 +1066,10 @@ export function PomodoroAltar({
             {!isRunning ? (
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary altar-start-btn"
                 onClick={handleStart}
                 disabled={busy}
                 id="btn-start-session"
-                style={{ minWidth: 210, padding: "12px 24px" }}
               >
                 <Play size={18} />
                 {mode === "FOCUS"
@@ -919,11 +1081,10 @@ export function PomodoroAltar({
             ) : (
               <button
                 type="button"
-                className="btn btn-secondary"
+                className="btn btn-secondary altar-start-btn"
                 onClick={handleCancel}
                 disabled={busy}
                 id="btn-cancel-session"
-                style={{ minWidth: 190 }}
               >
                 <Square size={16} />
                 Xuất Quan Sớm (Hủy)
@@ -954,8 +1115,13 @@ export function PomodoroAltar({
             return (
               <div className="yt-player-bar" style={{ marginBottom: 16 }}>
                 <div className="yt-player-head" style={{ borderBottom: "none" }}>
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <Music size={14} color="var(--accent-primary)" />
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    <span className="audio-eq-bars" aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                      <i />
+                    </span>
                     Đang phát: <strong>{activeCustom.name}</strong>
                   </span>
                   <button
@@ -971,23 +1137,24 @@ export function PomodoroAltar({
           })()}
 
           <div className="altar-footer-bar">
-            <div className="row-wrap">
+            <div className="altar-audio-dock">
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className={`btn btn-sm ${user.preferences.soundEnabled ? "btn-secondary" : "btn-ghost"}`}
                 onClick={() => {
                   const next = !user.preferences.soundEnabled;
                   if (next) audioEngine.playBell("start");
                   onUpdatePreferences({ soundEnabled: next });
                 }}
                 id="btn-toggle-bell"
+                title="Bật/tắt chuông thiền khi bắt đầu & kết thúc"
               >
                 {user.preferences.soundEnabled ? (
-                  <Volume2 size={15} />
+                  <Volume2 size={14} />
                 ) : (
-                  <VolumeX size={15} />
+                  <VolumeX size={14} />
                 )}
-                Chuông thiền: {user.preferences.soundEnabled ? "Bật" : "Tắt"}
+                Chuông: {user.preferences.soundEnabled ? "Bật" : "Tắt"}
               </button>
 
               <button
@@ -1006,7 +1173,7 @@ export function PomodoroAltar({
                 }}
                 id="btn-ambient-rain"
               >
-                <CloudRain size={15} />
+                <CloudRain size={14} />
                 Mưa rừng
               </button>
 
@@ -1026,7 +1193,7 @@ export function PomodoroAltar({
                 }}
                 id="btn-ambient-wind"
               >
-                <Wind size={15} />
+                <Wind size={14} />
                 Gió núi
               </button>
 
@@ -1036,14 +1203,29 @@ export function PomodoroAltar({
                 onClick={() => setShowSoundDrawer((v) => !v)}
                 id="btn-toggle-sound-drawer"
               >
-                <Music size={15} />
-                Thêm âm thanh ({(user.preferences.customSounds || []).length + localSounds.length})
+                <Music size={14} />
+                Âm luật ({(user.preferences.customSounds || []).length + localSounds.length})
               </button>
             </div>
 
-            <div className="list-item-sub" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Flame size={15} color="var(--accent-gold)" />
-              Chuỗi Đạo Tâm: <strong>{user.streakDays} ngày</strong>
+            <div className="altar-status-hint">
+              {isAmbientPlaying ? (
+                <span className="ambient-live-pill">
+                  <span className="audio-eq-bars" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  <span>Đang phát nhạc nền</span>
+                </span>
+              ) : (
+                <span className="kbd-hint-strip" title="Phím tắt: 1/2/3 đổi chế độ, F vào Tĩnh Tâm">
+                  <kbd>1</kbd>
+                  <kbd>2</kbd>
+                  <kbd>3</kbd> đổi phiên · <kbd>F</kbd> Tĩnh Tâm
+                </span>
+              )}
             </div>
           </div>
 
@@ -1273,316 +1455,406 @@ export function PomodoroAltar({
           )}
         </section>
 
-        {/* Right: Tasks + Quick Live Fellow Bots */}
-        <div className="stack-lg">
-          <section className="surface">
-            <div className="surface-header">
-              <div>
-                <h2>Tông Môn Nhiệm Vụ</h2>
-                <p className="surface-subtitle">
-                  Trừ tâm ma, hoàn thành từng mục tiêu cụ thể
-                </p>
-              </div>
-              <span className="tag">{todoTasks.length} đang làm</span>
+        {/* Right: Unified 3-Tab Companion Sanctuary Panel (Hidden in Zen Focus Mode) */}
+        {!zenMode && (
+          <aside className="surface companion-panel" aria-label="Bảng Đồng Hành Tu Luyện">
+            <div className="companion-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sideTab === "tasks"}
+                className={`companion-tab ${sideTab === "tasks" ? "active" : ""}`}
+                onClick={() => setSideTab("tasks")}
+                id="side-tab-tasks"
+              >
+                <ListChecks size={15} />
+                <span>Nhiệm Vụ</span>
+                <span className="companion-tab-count font-mono">{todoTasks.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sideTab === "fellows"}
+                className={`companion-tab ${sideTab === "fellows" ? "active" : ""}`}
+                onClick={() => setSideTab("fellows")}
+                id="side-tab-fellows"
+              >
+                <span className="live-emerald-dot" aria-hidden="true" />
+                <Users size={15} />
+                <span>Bế Quan</span>
+                <span className="companion-tab-count font-mono">{liveFellowsCount}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sideTab === "leaderboard"}
+                className={`companion-tab ${sideTab === "leaderboard" ? "active" : ""}`}
+                onClick={() => setSideTab("leaderboard")}
+                id="side-tab-leaderboard"
+              >
+                <Trophy size={15} />
+                <span>Thiên Kiêu</span>
+              </button>
             </div>
 
-            <form
-              onSubmit={handleAddTask}
-              className="row-wrap"
-              style={{ marginBottom: 14 }}
-            >
-              <input
-                id="input-new-task"
-                className="input"
-                style={{ flex: 1, minWidth: 160 }}
-                placeholder="Thêm việc cần tập trung..."
-                value={newTaskTitle}
-                onChange={(e) => setNewTaskTitle(e.target.value)}
-              />
-              <input
-                type="number"
-                min={1}
-                max={20}
-                className="custom-min-input font-mono"
-                value={newTaskTarget}
-                onChange={(e) => setNewTaskTarget(Math.max(1, Number(e.target.value) || 1))}
-                title="Dự kiến số phiên Pomodoro"
-                aria-label="Số phiên dự kiến"
-              />
-              <button
-                type="submit"
-                className="btn btn-primary btn-sm"
-                id="btn-add-task"
-              >
-                <Plus size={16} />
-                Thêm
-              </button>
-            </form>
+            <div key={sideTab} className="companion-body">
+              {sideTab === "tasks" && (
+                <div className="stack-md">
+                  <div className="companion-subhead">
+                    <div>
+                      <h2>Tông Môn Nhiệm Vụ</h2>
+                      <p className="surface-subtitle">
+                        Nhấn vào nhiệm vụ để gắn trực tiếp vào phiên bế quan
+                      </p>
+                    </div>
+                  </div>
 
-            <div className="stack-sm">
-              {todoTasks.length === 0 && doneTasks.length === 0 && (
-                <p className="surface-subtitle" style={{ textAlign: "center", padding: "14px 0" }}>
-                  Chưa có nhiệm vụ nào. Hãy thêm một mục tiêu để gắn vào phiên bế quan!
-                </p>
+                  <form onSubmit={handleAddTask} className="task-add-bar">
+                    <input
+                      id="input-new-task"
+                      className="input"
+                      style={{ flex: 1, minWidth: 140 }}
+                      placeholder="Thêm mục tiêu cần tập trung..."
+                      value={newTaskTitle}
+                      onChange={(e) => setNewTaskTitle(e.target.value)}
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      className="custom-min-input font-mono"
+                      value={newTaskTarget}
+                      onChange={(e) =>
+                        setNewTaskTarget(Math.max(1, Number(e.target.value) || 1))
+                      }
+                      title="Dự kiến số phiên Pomodoro"
+                      aria-label="Số phiên dự kiến"
+                    />
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-sm"
+                      id="btn-add-task"
+                    >
+                      <Plus size={15} />
+                      Thêm
+                    </button>
+                  </form>
+
+                  <div className="stack-sm companion-scroll">
+                    {todoTasks.length === 0 && doneTasks.length === 0 && (
+                      <div className="companion-empty">
+                        <Target size={24} opacity={0.45} />
+                        <p>Chưa có nhiệm vụ nào. Hãy thêm một mục tiêu để tập trung bế quan!</p>
+                      </div>
+                    )}
+
+                    {todoTasks.map((t) => {
+                      const isAttached = selectedTaskId === t.id;
+                      const pipCount = Math.min(8, Math.max(1, t.targetSessions));
+                      const filledPips = Math.min(pipCount, t.completedSessions);
+                      return (
+                        <div
+                          key={t.id}
+                          className={`task-card-row ${isAttached ? "is-attached" : ""}`}
+                        >
+                          <div
+                            className="task-card-main"
+                            onClick={() => !isRunning && setSelectedTaskId(isAttached ? "" : t.id)}
+                            title={isAttached ? "Nhấn để bỏ gắn" : "Nhấn để gắn vào phiên bế quan"}
+                          >
+                            <div className="task-card-title-row">
+                              <span className="list-item-title">{t.title}</span>
+                              {isAttached && (
+                                <span className="task-attached-badge">Đang gắn</span>
+                              )}
+                            </div>
+                            <div className="task-pips-row">
+                              <div className="task-pips" aria-hidden="true">
+                                {Array.from({ length: pipCount }).map((_, idx) => (
+                                  <span
+                                    key={idx}
+                                    className={`task-pip ${idx < filledPips ? "is-done" : ""}`}
+                                  />
+                                ))}
+                              </div>
+                              <span className="task-pips-label font-mono">
+                                {t.completedSessions}/{t.targetSessions} phiên
+                              </span>
+                            </div>
+                          </div>
+                          <div className="row-wrap" style={{ gap: 4, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm icon-only-btn"
+                              onClick={() => handleToggleTask(t)}
+                              title="Đánh dấu hoàn thành"
+                            >
+                              <CheckCircle2 size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm icon-only-btn"
+                              onClick={() => handleDeleteTask(t.id)}
+                              title="Xóa nhiệm vụ"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {doneTasks.length > 0 && (
+                      <div className="task-done-divider">
+                        <span>Đã hoàn thành ({doneTasks.length})</span>
+                      </div>
+                    )}
+
+                    {doneTasks.slice(0, 5).map((t) => (
+                      <div key={t.id} className="task-card-row is-done">
+                        <div className="task-card-main">
+                          <div
+                            className="list-item-title"
+                            style={{ textDecoration: "line-through" }}
+                          >
+                            {t.title}
+                          </div>
+                          <div className="list-item-sub">
+                            Viên mãn · {t.completedSessions} phiên
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm icon-only-btn"
+                          onClick={() => handleDeleteTask(t.id)}
+                          title="Xóa"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
 
-              {todoTasks.map((t) => (
-                <div
-                  key={t.id}
-                  className={`list-item ${selectedTaskId === t.id ? "selected" : ""}`}
-                >
-                  <div
-                    className="list-item-main"
-                    style={{ cursor: "pointer" }}
-                    onClick={() => !isRunning && setSelectedTaskId(t.id)}
-                  >
-                    <div className="list-item-title">{t.title}</div>
-                    <div className="list-item-sub">
-                      Tiến độ: {t.completedSessions}/{t.targetSessions} phiên
+              {sideTab === "fellows" && (
+                <div className="stack-md">
+                  <div className="companion-subhead">
+                    <div>
+                      <h2>Đạo Hữu Đang Bế Quan</h2>
+                      <p className="surface-subtitle">
+                        Ưu tiên đạo hữu thật đứng đầu cùng các đồng đạo đang tĩnh tọa
+                      </p>
                     </div>
                   </div>
-                  <div className="row-wrap" style={{ gap: 6 }}>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => handleToggleTask(t)}
-                      title="Đánh dấu hoàn thành"
-                    >
-                      <CheckCircle2 size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => handleDeleteTask(t.id)}
-                      title="Xóa nhiệm vụ"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
 
-              {doneTasks.slice(0, 4).map((t) => (
-                <div key={t.id} className="list-item done">
-                  <div className="list-item-main">
-                    <div
-                      className="list-item-title"
-                      style={{ textDecoration: "line-through" }}
-                    >
-                      {t.title}
-                    </div>
-                    <div className="list-item-sub">
-                      Đã xong ({t.completedSessions} phiên)
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => handleDeleteTask(t.id)}
-                    title="Xóa"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <section className="surface">
-            <div className="surface-header">
-              <div>
-                <h2>Đạo Hữu Đang Bế Quan Cùng Bạn</h2>
-                <p className="surface-subtitle">
-                  Ưu tiên đạo hữu thật đứng đầu, cùng các Bot tự động tọa thiền
-                </p>
-              </div>
-              <span className="tag">Trực tiếp</span>
-            </div>
-            <div className="stack-sm">
-              {(() => {
-                // Ensure current user appears at #1 immediately if meditating
-                const list: ActiveBotItem[] = [...activeBots];
-                if (
-                  isRunning &&
-                  activeSession &&
-                  !list.some((b) => b.id === user.id)
-                ) {
-                  const totalSecSelf = activeSession.plannedMinutes * 60;
-                  const elapsedSelf = Math.max(0, totalSecSelf - remainingSeconds);
-                  list.unshift({
-                    id: user.id,
-                    daoHieu: user.daoHieu,
-                    sectName: user.sect?.name || "Tán Tu",
-                    sectColor: user.sect?.accentColor || "#9e3226",
-                    realmName: user.realm.fullName,
-                    tier: user.realm.tier,
-                    archetype: "REAL_USER",
-                    isRealUser: true,
-                    plannedMinutes: activeSession.plannedMinutes,
-                    elapsedSeconds: elapsedSelf,
-                    remainingSeconds,
-                    activityText: activeSession.task
-                      ? `Đang bế quan: ${activeSession.task.title}`
-                      : "Đang tọa thiền hấp thu linh khí",
-                  });
-                }
-                // Always sort real users strictly before Bots
-                list.sort((a, b) => Number(Boolean(b.isRealUser)) - Number(Boolean(a.isRealUser)));
-
-                return list.slice(0, 6).map((bot) => {
-                  const totalBotSec = bot.plannedMinutes * 60;
-                  const isMe = bot.id === user.id;
-                  const liveElapsed = isMe
-                    ? Math.max(0, totalBotSec - remainingSeconds)
-                    : (bot.elapsedSeconds + botTickSec) % totalBotSec;
-                  const liveRem = Math.max(0, totalBotSec - liveElapsed);
-                  const pct = Math.min(100, Math.round((liveElapsed / totalBotSec) * 100));
-                  const bMm = String(Math.floor(liveRem / 60)).padStart(2, "0");
-                  const bSs = String(liveRem % 60).padStart(2, "0");
-                  return (
-                    <div
-                      key={bot.id}
-                      className="bot-row"
-                      style={
-                        bot.isRealUser
-                          ? {
-                              border: "1px solid var(--border-strong)",
-                              background: "var(--bg-elevated)",
-                            }
-                          : undefined
+                  <div className="stack-sm companion-scroll">
+                    {(() => {
+                      const list: ActiveBotItem[] = [...activeBots];
+                      if (
+                        isRunning &&
+                        activeSession &&
+                        !list.some((b) => b.id === user.id)
+                      ) {
+                        const totalSecSelf = activeSession.plannedMinutes * 60;
+                        const elapsedSelf = Math.max(0, totalSecSelf - remainingSeconds);
+                        list.unshift({
+                          id: user.id,
+                          daoHieu: user.daoHieu,
+                          sectName: user.sect?.name || "Tán Tu",
+                          sectColor: user.sect?.accentColor || "#9e3226",
+                          realmName: user.realm.fullName,
+                          tier: user.realm.tier,
+                          archetype: "REAL_USER",
+                          isRealUser: true,
+                          plannedMinutes: activeSession.plannedMinutes,
+                          elapsedSeconds: elapsedSelf,
+                          remainingSeconds,
+                          activityText: activeSession.task
+                            ? `Đang bế quan: ${activeSession.task.title}`
+                            : "Đang tọa thiền hấp thu linh khí",
+                        });
                       }
-                    >
-                      <div className="bot-row-top">
-                        <div className="bot-name-line">
-                          <span
-                            className="sect-dot"
-                            style={{ background: bot.sectColor }}
-                          />
-                          <strong style={{ fontSize: "0.9rem" }}>{bot.daoHieu}</strong>
-                          {isMe ? (
-                            <span className="tag">Bạn</span>
-                          ) : bot.isRealUser ? (
-                            <span className="tag">Đạo hữu thật</span>
-                          ) : null}
-                          <span className="tag">{bot.realmName}</span>
+                      list.sort(
+                        (a, b) => Number(Boolean(b.isRealUser)) - Number(Boolean(a.isRealUser))
+                      );
+
+                      return list.slice(0, 8).map((bot) => {
+                        const totalBotSec = bot.plannedMinutes * 60;
+                        const isMe = bot.id === user.id;
+                        const liveElapsed = isMe
+                          ? Math.max(0, totalBotSec - remainingSeconds)
+                          : (bot.elapsedSeconds + botTickSec) % totalBotSec;
+                        const liveRem = Math.max(0, totalBotSec - liveElapsed);
+                        const pct = Math.min(100, Math.round((liveElapsed / totalBotSec) * 100));
+                        const bMm = String(Math.floor(liveRem / 60)).padStart(2, "0");
+                        const bSs = String(liveRem % 60).padStart(2, "0");
+                        const initial = (bot.daoHieu || "Đ").trim().charAt(0).toUpperCase();
+                        return (
+                          <div
+                            key={bot.id}
+                            className={`fellow-card ${bot.isRealUser ? "is-real" : ""}`}
+                          >
+                            <div
+                              className="fellow-seal-avatar font-serif"
+                              style={{
+                                borderColor: bot.sectColor,
+                                color: bot.sectColor,
+                              }}
+                              aria-hidden="true"
+                            >
+                              {initial}
+                            </div>
+                            <div className="fellow-card-body">
+                              <div className="fellow-card-top">
+                                <div className="bot-name-line">
+                                  <strong style={{ fontSize: "0.88rem" }}>{bot.daoHieu}</strong>
+                                  {isMe ? (
+                                    <span className="tag">Bạn</span>
+                                  ) : bot.isRealUser ? (
+                                    <span className="tag">Thật</span>
+                                  ) : null}
+                                  <span className="tag">{bot.realmName}</span>
+                                </div>
+                                <span className="fellow-timer-pill font-mono">
+                                  {bMm}:{bSs}
+                                </span>
+                              </div>
+                              <div className="list-item-sub">
+                                {bot.sectName} · {bot.activityText}
+                              </div>
+                              <div className="bot-progress-bar">
+                                <div
+                                  className="bot-progress-fill"
+                                  style={{ width: `${pct}%`, background: bot.sectColor }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+              )}
+
+              {sideTab === "leaderboard" && (
+                <div className="stack-md">
+                  <div className="companion-subhead">
+                    <div>
+                      <h2>Thiên Kiêu Bảng</h2>
+                      <p className="surface-subtitle">
+                        Bảng vàng cao thủ tu luyện ({cultivatorLeaderboard.length} đạo hữu & Bot)
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Top 3 Podium Showcase */}
+                  {cultivatorLeaderboard.length >= 3 && (
+                    <div className="podium-grid">
+                      {[cultivatorLeaderboard[1], cultivatorLeaderboard[0], cultivatorLeaderboard[2]].map(
+                        (c) => {
+                          const isFirst = c.rank === 1;
+                          const isMe = c.id === user.id;
+                          return (
+                            <div
+                              key={c.id}
+                              className={`podium-card podium-rank-${c.rank} ${isMe ? "is-me" : ""}`}
+                            >
+                              <div className="podium-rank-badge font-mono">
+                                {isFirst ? <Crown size={14} /> : `#${c.rank}`}
+                              </div>
+                              <div className="podium-name">{c.daoHieu}</div>
+                              <div className="podium-realm">{c.realmName}</div>
+                              <div className="podium-exp font-mono">
+                                {c.currentExp.toLocaleString("vi-VN")} LK
+                              </div>
+                            </div>
+                          );
+                        }
+                      )}
+                    </div>
+                  )}
+
+                  <div className="stack-sm companion-scroll">
+                    {cultivatorLeaderboard.slice(3, 10).map((c) => {
+                      const isMe = c.id === user.id;
+                      return (
+                        <div
+                          key={c.id}
+                          className={`list-item ${isMe ? "selected" : ""}`}
+                          style={{ padding: "8px 12px" }}
+                        >
+                          <div className="bot-name-line" style={{ minWidth: 0, flex: 1 }}>
+                            <span
+                              className="font-mono"
+                              style={{
+                                fontWeight: 700,
+                                minWidth: 24,
+                                color: "var(--text-secondary)",
+                              }}
+                            >
+                              #{c.rank}
+                            </span>
+                            <span
+                              className="sect-dot"
+                              style={{ background: c.sectColor }}
+                            />
+                            <strong style={{ fontSize: "0.86rem" }}>{c.daoHieu}</strong>
+                            {isMe && <span className="tag">Bạn</span>}
+                          </div>
+                          <div className="row-wrap" style={{ gap: 6, flexShrink: 0 }}>
+                            <span className="tag">{c.realmName}</span>
+                            <span
+                              className="font-mono"
+                              style={{ fontSize: "0.76rem", color: "var(--text-secondary)" }}
+                            >
+                              {c.currentExp.toLocaleString("vi-VN")}
+                            </span>
+                          </div>
                         </div>
-                        <span
-                          className="font-mono"
+                      );
+                    })}
+
+                    {/* Pin user's own rank right below if outside Top 10 */}
+                    {(() => {
+                      const myEntry = cultivatorLeaderboard.find((c) => c.id === user.id);
+                      if (!myEntry || myEntry.rank <= 10) return null;
+                      return (
+                        <div
+                          className="list-item selected"
                           style={{
-                            fontSize: "0.78rem",
-                            color: "var(--text-secondary)",
-                            fontWeight: 600,
+                            padding: "9px 12px",
+                            marginTop: 4,
+                            borderColor: "var(--accent-gold)",
                           }}
                         >
-                          {bMm}:{bSs}
-                        </span>
-                      </div>
-                      <div className="list-item-sub">
-                        {bot.sectName} · {bot.activityText}
-                      </div>
-                      <div className="bot-progress-bar">
-                        <div
-                          className="bot-progress-fill"
-                          style={{ width: `${pct}%`, background: bot.sectColor }}
-                        />
-                      </div>
-                    </div>
-                  );
-                });
-              })()}
-            </div>
-          </section>
-
-          <section className="surface">
-            <div className="surface-header">
-              <div>
-                <h2>Thiên Kiêu Bảng (Cao Thủ)</h2>
-                <p className="surface-subtitle">
-                  Top cao thủ tu luyện ({cultivatorLeaderboard.length} đạo hữu & Bot)
-                </p>
-              </div>
-              <Trophy size={18} color="var(--accent-gold)" />
-            </div>
-
-            <div className="stack-sm">
-              {cultivatorLeaderboard.slice(0, 8).map((c) => {
-                const isMe = c.id === user.id;
-                return (
-                  <div
-                    key={c.id}
-                    className={`list-item ${isMe ? "selected" : ""}`}
-                    style={{ padding: "9px 12px" }}
-                  >
-                    <div className="bot-name-line" style={{ minWidth: 0, flex: 1 }}>
-                      <span
-                        className="font-mono"
-                        style={{
-                          fontWeight: 700,
-                          minWidth: 26,
-                          color:
-                            c.rank <= 3
-                              ? "var(--accent-gold)"
-                              : "var(--text-secondary)",
-                        }}
-                      >
-                        #{c.rank}
-                      </span>
-                      <span
-                        className="sect-dot"
-                        style={{ background: c.sectColor }}
-                      />
-                      <strong style={{ fontSize: "0.88rem" }}>{c.daoHieu}</strong>
-                      {isMe && <span className="tag">Bạn</span>}
-                    </div>
-                    <div className="row-wrap" style={{ gap: 6, flexShrink: 0 }}>
-                      <span className="tag">{c.realmName}</span>
-                      <span
-                        className="font-mono"
-                        style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}
-                      >
-                        {c.currentExp.toLocaleString("vi-VN")}
-                      </span>
-                    </div>
+                          <div className="bot-name-line" style={{ minWidth: 0, flex: 1 }}>
+                            <span className="font-mono" style={{ fontWeight: 700, minWidth: 26 }}>
+                              #{myEntry.rank}
+                            </span>
+                            <span
+                              className="sect-dot"
+                              style={{ background: myEntry.sectColor }}
+                            />
+                            <strong style={{ fontSize: "0.88rem" }}>{myEntry.daoHieu}</strong>
+                            <span className="tag">Hạng của bạn</span>
+                          </div>
+                          <div className="row-wrap" style={{ gap: 6, flexShrink: 0 }}>
+                            <span className="tag">{myEntry.realmName}</span>
+                            <span className="font-mono" style={{ fontSize: "0.78rem" }}>
+                              {myEntry.currentExp.toLocaleString("vi-VN")}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
-                );
-              })}
-
-              {/* Pin user's own rank right below Top 8 if outside Top 8 */}
-              {(() => {
-                const myEntry = cultivatorLeaderboard.find((c) => c.id === user.id);
-                if (!myEntry || myEntry.rank <= 8) return null;
-                return (
-                  <div
-                    className="list-item selected"
-                    style={{
-                      padding: "9px 12px",
-                      marginTop: 4,
-                      borderColor: "var(--accent-gold)",
-                    }}
-                  >
-                    <div className="bot-name-line" style={{ minWidth: 0, flex: 1 }}>
-                      <span className="font-mono" style={{ fontWeight: 700, minWidth: 26 }}>
-                        #{myEntry.rank}
-                      </span>
-                      <span
-                        className="sect-dot"
-                        style={{ background: myEntry.sectColor }}
-                      />
-                      <strong style={{ fontSize: "0.88rem" }}>{myEntry.daoHieu}</strong>
-                      <span className="tag">Hạng của bạn</span>
-                    </div>
-                    <div className="row-wrap" style={{ gap: 6, flexShrink: 0 }}>
-                      <span className="tag">{myEntry.realmName}</span>
-                      <span className="font-mono" style={{ fontSize: "0.78rem" }}>
-                        {myEntry.currentExp.toLocaleString("vi-VN")}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })()}
+                </div>
+              )}
             </div>
-          </section>
-        </div>
+          </aside>
+        )}
       </div>
     </div>
   );
