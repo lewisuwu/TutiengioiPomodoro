@@ -721,6 +721,9 @@ export function TuTienApp() {
     setThemePickerOpen(false);
     if (user.preferences.theme === next) return;
     document.documentElement.setAttribute("data-theme", next);
+    setUser((prev) =>
+      prev ? { ...prev, preferences: { ...prev.preferences, theme: next } } : prev
+    );
     void handleUpdatePreferences({ theme: next }, false);
     notify(`Đã đổi cảnh giới giao diện: ${THEME_LABELS[next]}`);
   }
