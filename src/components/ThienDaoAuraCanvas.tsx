@@ -378,7 +378,7 @@ function drawSkinnedBodyFallback2D(
     const my = (p0.y + p1.y) * 0.5;
     ctx.save();
     ctx.translate(mx, my);
-    ctx.rotate(p1.ang);
+    ctx.rotate(Math.atan2(p1.y - p0.y, p1.x - p0.x));
     ctx.drawImage(bodyImg, sx, 0, sw, imgH, -segLen * 0.5, -h * 0.5, segLen, h);
     ctx.restore();
   }
@@ -826,14 +826,15 @@ function drawDragonRig(
   const headScale = scales[0];
   const headProg = progressArr[0];
   const headAlpha = alpha * Math.max(0, 1 - Math.max(0, (headProg - 0.52) / 0.48));
-  const headW = bodyH * 1.26 * headScale;
+  const headW = bodyH * 1.45 * headScale;
   const headH = headW * (DRAGON_HEAD_H / DRAGON_HEAD_W);
   const headBob = Math.sin(t * 4.8 + phaseOffset) * 0.042 * headScale;
-  const headAng = smoothNeckAng + headBob;
-  const pivotX = headW * 0.36;
-  const pivotY = headH * 0.66;
-  const snoutLocalX = headW * 0.945 - pivotX;
-  const snoutLocalY = headH * 0.595 - pivotY;
+  // The source head looks down at an angle. Anchor the mane on the spine.
+  const headAng = smoothNeckAng - 0.39 + headBob;
+  const pivotX = headW * 0.35;
+  const pivotY = headH * 0.45;
+  const snoutLocalX = headW * 0.91 - pivotX;
+  const snoutLocalY = headH * 0.63 - pivotY;
 
   if (headScale > 0.06 && headAlpha > 0.02) {
     ctx.save();
@@ -860,8 +861,8 @@ function drawDragonRig(
     ctx.drawImage(rig.head, -pivotX, -pivotY, headW, headH);
 
     // Live glowing crimson-gold Sovereign eye glint
-    const eyeX = headW * 0.735 - pivotX;
-    const eyeY = headH * 0.462 - pivotY;
+    const eyeX = headW * 0.685 - pivotX;
+    const eyeY = headH * 0.455 - pivotY;
     const eyePulse = 0.78 + 0.22 * Math.sin(t * 6.4 + phaseOffset);
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
@@ -946,6 +947,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
       activePopupCanvasCount += 1;
     }
 
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const rig = getDragonRig();
     const skinner = getSharedSkinner();
 
@@ -969,8 +971,8 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      const rx = mode === "popup" ? Math.min(width * 0.405, 304) : Math.min(width * 0.36, 202);
-      const ry = mode === "popup" ? Math.min(height * 0.34, 108) : Math.min(height * 0.22, 50);
+      const rx = mode === "popup" ? Math.min(width * (width <= 640 ? 0.406 : 0.38), 292) : Math.min(width * 0.36, 202);
+      const ry = mode === "popup" ? Math.min(height * 0.32, 112) : Math.min(height * 0.22, 50);
       arcTable = buildEllipseArcTable(rx, ry, 128);
     };
 
@@ -982,7 +984,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
     }
     window.addEventListener("resize", resize);
 
-    const nodeCount = mode === "popup" ? 56 : 42;
+    const nodeCount = mode === "popup" ? 68 : 42;
     const nodesA: SpineNode[] = Array.from({ length: nodeCount }, () => ({
       x: 0,
       y: 0,
@@ -1038,7 +1040,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
       rafId = requestAnimationFrame(frame);
       if (
         document.hidden ||
-        document.documentElement.classList.contains("perf-lite") ||
+        (mode === "title" && document.documentElement.classList.contains("perf-lite")) ||
         (mode === "title" && activePopupCanvasCount > 0) ||
         width < 10 ||
         height < 10 ||
@@ -1049,9 +1051,11 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
         return;
       }
 
+      const lite = document.documentElement.classList.contains("perf-lite");
+      if (now - prevTime < (lite || calm ? 31 : 15)) return;
       const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
       prevTime = now;
-      const t = (now - startTime) / 1000;
+      const t = calm ? 2.4 : (now - startTime) / 1000;
 
       ctx.clearRect(0, 0, width, height);
 
@@ -1080,12 +1084,12 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
       // 3. Single Sovereign Dragon gliding at constant pixel velocity around the perimeter
       const bodyH =
         mode === "popup"
-          ? Math.max(48, Math.min(60, width * 0.078))
+          ? Math.min(72, width * (width <= 640 ? 0.089 : 0.101))
           : Math.max(52, Math.min(72, width * 0.128));
-      // Constant pixel speed (px/sec) & exact proportional body length (~5.9x bodyH) -> zero stretching!
-      const pxPerSec = mode === "popup" ? totalLen * 0.165 : totalLen * 0.145;
+      // Constant pixel speed (px/sec) along the arc-length table.
+      const pxPerSec = mode === "popup" ? totalLen * 0.145 : totalLen * 0.145;
       const headArcDist = t * pxPerSec - totalLen * 0.24;
-      const dragonArcLen = Math.min(totalLen * 0.56, bodyH * (mode === "popup" ? 6.2 : 5.6));
+      const dragonArcLen = Math.min(totalLen * 0.56, bodyH * (mode === "popup" ? 5.05 : 5.6));
 
       buildSerpentineSpine(
         nodesA,
@@ -1099,7 +1103,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
         dragonArcLen,
         1,
         t,
-        mode === "popup" ? 6.2 : 7.0,
+        mode === "popup" ? bodyH * 0.113 : 7.0,
         6.2,
         0,
         enterDurSec,
@@ -1131,7 +1135,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
         );
 
         // Frame-rate-independent particle emission (identical on 60Hz, 120Hz, 144Hz screens)
-        const emitRate = mode === "popup" ? 34 : 18;
+        const emitRate = calm ? 0 : lite ? 10 : mode === "popup" ? 28 : 18;
         emitAccum += dt * emitRate;
         while (emitAccum >= 1) {
           emitAccum -= 1;

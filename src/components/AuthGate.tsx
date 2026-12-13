@@ -163,7 +163,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
             <div>
               <div className="brand-title">Tĩnh Tâm Tiên Lộ</div>
               <div style={{ fontSize: "0.82rem", opacity: 0.78 }}>
-                Pomodoro Tu Tiên Giới · Bản Cá Nhân Bền Vững
+                Pomodoro Tu Tiên Giới
               </div>
             </div>
           </div>
@@ -174,14 +174,12 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
             Một phiên tĩnh tâm, một bước gần Tiên đạo.
           </h1>
           <p style={{ opacity: 0.84, fontSize: "0.94rem" }}>
-            Không cần liên kết Gmail hay xác thực rườm rà. Tạo Đạo Hiệu chủ động
-            trong vài giây, tu luyện từ Luyện Khí Tầng 1 qua 9 đại cảnh giới tới
-            Độ Kiếp Phi Thăng, đồng hành cùng các đạo hữu Bot và tự do khai tông
-            lập phái.
+            Chọn đạo hiệu, tìm tông môn và bắt đầu phiên bế quan đầu tiên.
+            Mỗi phút tập trung đều tích lũy linh khí trên đường phi thăng.
           </p>
           <div className="row-wrap" style={{ opacity: 0.82, fontSize: "0.83rem" }}>
-            <span>• 9 Đại Cảnh Giới (46 tiểu bậc)</span>
-            <span>• Bot cùng học 24/7</span>
+            <span>• 10 Đại Cảnh Giới (46 tiểu bậc)</span>
+            <span>• Đạo hữu ảo cùng học</span>
             <span>• Xuất Ngọc Giản lưu Google Drive</span>
           </div>
           <p

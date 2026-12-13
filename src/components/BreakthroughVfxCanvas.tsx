@@ -1,5 +1,6 @@
 "use client";
 
+import { drawSpiritKoi } from "./spiritKoi";
 import React, { useEffect, useRef } from "react";
 import {
   createRealmSceneState,
@@ -14,6 +15,7 @@ interface BreakthroughVfxCanvasProps {
   runKey: number;
   targetMajorIndex?: number;
   targetRealmLevel?: number;
+  covered?: boolean;
 }
 
 interface Vec2 {
@@ -21,18 +23,11 @@ interface Vec2 {
   y: number;
 }
 
-interface BoltSegment {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  width: number;
-  alpha: number;
-  isMain?: boolean;
-}
-
 interface ActiveBolt {
-  segments: BoltSegment[];
+  trunk: Path2D;
+  forks: Path2D;
+  width: number;
+  length: number;
   life: number;
   maxLife: number;
   color: string;
@@ -79,21 +74,6 @@ interface GlassShard {
   specular: number;
 }
 
-interface PetalParticle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  size: number;
-  rot: number;
-  vrot: number;
-  swayPhase: number;
-  swayFreq: number;
-  tilt: number;
-  vtilt: number;
-  colorA: string;
-  colorB: string;
-}
 
 interface SparkMote {
   x: number;
@@ -124,10 +104,6 @@ function easeInExpo(x: number): number {
   return c === 0 ? 0 : Math.pow(2, 10 * c - 10);
 }
 
-function easeOutQuint(x: number): number {
-  const c = clamp01(x);
-  return 1 - Math.pow(1 - c, 5);
-}
 
 /** Generate a high-detail fractal branched lightning bolt with secondary forks & fine plasma tendrils */
 function buildLightningBolt(
@@ -147,7 +123,10 @@ function buildLightningBolt(
     displacementScale?: number;
   }
 ): ActiveBolt {
-  const segments: BoltSegment[] = [];
+  const trunk = new Path2D();
+  const forks = new Path2D();
+  trunk.moveTo(x1, y1);
+  let length = 0;
   const depthInit = options?.depth ?? 5;
   const dispScale = options?.displacementScale ?? 0.16;
 
@@ -158,12 +137,16 @@ function buildLightningBolt(
     by: number,
     depth: number,
     disp: number,
-    width: number,
-    alpha: number,
     isMain: boolean
   ) => {
     if (depth <= 0) {
-      segments.push({ x1: ax, y1: ay, x2: bx, y2: by, width, alpha, isMain });
+      if (isMain) {
+        trunk.lineTo(bx, by);
+        length += Math.hypot(bx - ax, by - ay);
+      } else {
+        forks.moveTo(ax, ay);
+        forks.lineTo(bx, by);
+      }
       return;
     }
     const mx = (ax + bx) * 0.5;
@@ -178,9 +161,8 @@ function buildLightningBolt(
     const px = mx + nx * offset;
     const py = my + ny * offset;
 
-    const taper = isMain ? 0.96 : 0.86;
-    subdivide(ax, ay, px, py, depth - 1, disp * 0.54, width, alpha, isMain);
-    subdivide(px, py, bx, by, depth - 1, disp * 0.54, width * taper, alpha, isMain);
+    subdivide(ax, ay, px, py, depth - 1, disp * 0.54, isMain);
+    subdivide(px, py, bx, by, depth - 1, disp * 0.54, isMain);
 
     // Major secondary forks + fine tertiary tendrils
     if (depth >= 2 && Math.random() < (isMain ? branchChance : branchChance * 0.58)) {
@@ -195,18 +177,16 @@ function buildLightningBolt(
         py + Math.sin(ang) * bLen,
         Math.max(1, depth - 2),
         disp * 0.46,
-        Math.max(0.75, width * 0.52),
-        alpha * 0.78,
         false
       );
     }
   };
 
   const dist = Math.hypot(x2 - x1, y2 - y1);
-  subdivide(x1, y1, x2, y2, depthInit, dist * dispScale, baseWidth, 1, true);
+  subdivide(x1, y1, x2, y2, depthInit, dist * dispScale, true);
 
   return {
-    segments,
+    trunk, forks, length, width: baseWidth,
     life: 0,
     maxLife: options?.maxLife ?? (0.28 + Math.random() * 0.24),
     color,
@@ -242,56 +222,31 @@ function drawBolt(ctx: CanvasRenderingContext2D, bolt: ActiveBolt) {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  // Pass 1: Wide atmospheric plasma bloom (only main & prominent segments for crisp speed)
+  // Grow a leader down the cached channel, then light its branches on contact.
+  const reveal = clamp01(p / 0.115);
+  const w = bolt.width;
+  const stroke = (path: Path2D, width: number, opacity: number) => {
+    ctx.lineWidth = width;
+    ctx.globalAlpha = clamp01(intensity * opacity);
+    ctx.stroke(path);
+  };
   ctx.strokeStyle = bolt.color;
-  for (let i = 0; i < bolt.segments.length; i++) {
-    const s = bolt.segments[i];
-    if (!s.isMain && s.width < 1.2) continue;
-    ctx.globalAlpha = Math.min(1, intensity * s.alpha * (bolt.isMega ? 0.24 : 0.17));
-    ctx.lineWidth = s.width * (bolt.isMega ? 9.5 : 7.2);
-    ctx.beginPath();
-    ctx.moveTo(s.x1, s.y1);
-    ctx.lineTo(s.x2, s.y2);
-    ctx.stroke();
-  }
-
-  // Pass 2: Intense electric plasma aura
-  for (let i = 0; i < bolt.segments.length; i++) {
-    const s = bolt.segments[i];
-    ctx.globalAlpha = Math.min(1, intensity * s.alpha * 0.44);
-    ctx.lineWidth = s.width * 3.6;
-    ctx.beginPath();
-    ctx.moveTo(s.x1, s.y1);
-    ctx.lineTo(s.x2, s.y2);
-    ctx.stroke();
-  }
-
-  // Pass 3: Razor-bright core sheath
-  for (let i = 0; i < bolt.segments.length; i++) {
-    const s = bolt.segments[i];
-    ctx.globalAlpha = Math.min(1, intensity * s.alpha * 0.82);
-    ctx.lineWidth = s.width * 1.65;
-    ctx.beginPath();
-    ctx.moveTo(s.x1, s.y1);
-    ctx.lineTo(s.x2, s.y2);
-    ctx.stroke();
-  }
-
-  // Pass 4: Blinding pure-white incandescent filament
-  ctx.strokeStyle = bolt.coreColor || "#ffffff";
-  for (let i = 0; i < bolt.segments.length; i++) {
-    const s = bolt.segments[i];
-    ctx.globalAlpha = Math.min(1, intensity * s.alpha * 0.98);
-    ctx.lineWidth = Math.max(0.75, s.width * 0.68);
-    ctx.beginPath();
-    ctx.moveTo(s.x1, s.y1);
-    ctx.lineTo(s.x2, s.y2);
-    ctx.stroke();
+  if (reveal < 1) ctx.setLineDash([bolt.length * reveal, bolt.length + 1]);
+  stroke(bolt.trunk, w * 8, 0.08);
+  stroke(bolt.trunk, w * 3.4, 0.24);
+  stroke(bolt.trunk, w * 1.45, 0.7);
+  ctx.strokeStyle = bolt.coreColor || "#fff";
+  stroke(bolt.trunk, Math.max(0.8, w * 0.56), 0.98);
+  if (reveal === 1) {
+    ctx.strokeStyle = bolt.color;
+    stroke(bolt.forks, w * 0.94, 0.33);
+    ctx.strokeStyle = "#eefaff";
+    stroke(bolt.forks, Math.max(0.65, w * 0.19), 0.76);
   }
 
   // Impact contact plasma flare right where the lightning strikes
-  if (bolt.hasImpactFlash && p < 0.42) {
-    const flareP = 1 - p / 0.42;
+  if (bolt.hasImpactFlash && reveal === 1 && p < 0.42) {
+    const flareP = (0.42 - p) / 0.305;
     const flareR = (bolt.isMega ? 150 : 54) * (0.45 + 0.65 * flareP);
     const fGrad = ctx.createRadialGradient(
       bolt.endX,
@@ -702,96 +657,6 @@ function drawImmortalSword(
   ctx.restore();
 }
 
-/** Draw a rotating multi-layered Sacred Golden Lotus Mandala for Success Ascension */
-function drawSacredLotusMandala(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  radius: number,
-  bloom: number,
-  t: number
-) {
-  if (bloom <= 0.01) return;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.globalCompositeOperation = "lighter";
-
-  // Soft celestial aureole glow
-  const glowR = radius * (1.25 + 0.08 * Math.sin(t * 2.4));
-  const bgGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, glowR);
-  bgGrad.addColorStop(0, `rgba(255, 248, 214, ${(0.34 * bloom).toFixed(3)})`);
-  bgGrad.addColorStop(0.45, `rgba(244, 198, 92, ${(0.18 * bloom).toFixed(3)})`);
-  bgGrad.addColorStop(0.78, `rgba(126, 224, 212, ${(0.08 * bloom).toFixed(3)})`);
-  bgGrad.addColorStop(1, "rgba(244, 198, 92, 0)");
-  ctx.fillStyle = bgGrad;
-  ctx.beginPath();
-  ctx.arc(0, 0, glowR, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Outer rotating celestial formation rings
-  ctx.save();
-  ctx.rotate(t * 0.22);
-  ctx.strokeStyle = `rgba(246, 214, 130, ${(0.42 * bloom).toFixed(3)})`;
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.96 * bloom, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([5, 9]);
-  ctx.beginPath();
-  ctx.arc(0, 0, radius * 1.06 * bloom, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
-
-  // Outer 12 Golden-Rose Petals
-  ctx.save();
-  ctx.rotate(t * 0.14);
-  const outerCount = 12;
-  const pLen = radius * 0.88 * bloom;
-  const pW = radius * 0.23 * bloom;
-  for (let i = 0; i < outerCount; i++) {
-    ctx.rotate((Math.PI * 2) / outerCount);
-    const pGrad = ctx.createLinearGradient(0, 0, 0, -pLen);
-    pGrad.addColorStop(0, `rgba(255, 240, 186, ${(0.28 * bloom).toFixed(3)})`);
-    pGrad.addColorStop(0.65, `rgba(246, 178, 192, ${(0.22 * bloom).toFixed(3)})`);
-    pGrad.addColorStop(1, `rgba(255, 232, 162, ${(0.48 * bloom).toFixed(3)})`);
-    ctx.fillStyle = pGrad;
-    ctx.strokeStyle = `rgba(255, 228, 152, ${(0.46 * bloom).toFixed(3)})`;
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(0, -radius * 0.14 * bloom);
-    ctx.bezierCurveTo(pW, -pLen * 0.45, pW * 0.72, -pLen * 0.85, 0, -pLen);
-    ctx.bezierCurveTo(-pW * 0.72, -pLen * 0.85, -pW, -pLen * 0.45, 0, -radius * 0.14 * bloom);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Inner 8 Counter-Rotating Jade-Gold Petals
-  ctx.save();
-  ctx.rotate(-t * 0.2);
-  const innerCount = 8;
-  const iLen = radius * 0.58 * bloom;
-  const iW = radius * 0.18 * bloom;
-  for (let i = 0; i < innerCount; i++) {
-    ctx.rotate((Math.PI * 2) / innerCount);
-    ctx.fillStyle = `rgba(255, 238, 182, ${(0.24 * bloom).toFixed(3)})`;
-    ctx.strokeStyle = `rgba(176, 246, 238, ${(0.42 * bloom).toFixed(3)})`;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, -radius * 0.08 * bloom);
-    ctx.bezierCurveTo(iW, -iLen * 0.45, iW * 0.65, -iLen * 0.85, 0, -iLen);
-    ctx.bezierCurveTo(-iW * 0.65, -iLen * 0.85, -iW, -iLen * 0.45, 0, -radius * 0.08 * bloom);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  ctx.restore();
-}
-
 const BAGUA_TRIGRAMS = ["☰", "☱", "☲", "☳", "☴", "☵", "☶", "☷"];
 
 /** Render ominous rolling Nine-Heavens Thunderclouds (Kiếp Vân) & overhead swirling Tribulation Sky Eye (Lôi Nhãn) */
@@ -1052,8 +917,14 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
   runKey,
   targetMajorIndex = 10,
   targetRealmLevel = 46,
+  covered = false,
 }: BreakthroughVfxCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const coveredRef = useRef(false);
+  useEffect(() => {
+    coveredRef.current = covered && phase === "success";
+  }, [covered, phase]);
 
   useEffect(() => {
     if (phase === "confirm") return;
@@ -1073,10 +944,14 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
     const motes: SparkMote[] = [];
     const shockwaves: ShockwaveRing[] = [];
 
+    const lite = document.documentElement.classList.contains("perf-lite");
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let budget = lite ? 920000 : 2200000;
+    let slowFrames = 0;
     const resize = () => {
       width = window.innerWidth || canvas.clientWidth || 1024;
       height = window.innerHeight || canvas.clientHeight || 768;
-      dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(budget / (width * height)));
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1092,7 +967,9 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
     if (phase === "fail") {
       shatter = buildShatterSystem(width, height, cx(), cy(), "crimson");
     } else if (phase === "success") {
-      shatter = buildShatterSystem(width, height, cx(), cy() * 0.88, "celestial");
+      if ([4, 6, 9].includes(targetMajorIndex)) {
+        shatter = buildShatterSystem(width, height, cx(), cy(), "celestial");
+      }
       realmScene = createRealmSceneState(targetMajorIndex, targetRealmLevel, width, height);
     }
 
@@ -1107,7 +984,8 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       isStar: boolean,
       isStreak = false
     ) => {
-      if (motes.length > 180) motes.shift();
+      if (phase === "success" && calm) return;
+      if (motes.length >= (lite ? 64 : 140)) motes.shift();
       motes.push({
         x,
         y,
@@ -1154,9 +1032,19 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         return;
       }
 
+      const elapsed = now - prevMs;
+      const behindCard = coveredRef.current;
+      if (elapsed < (behindCard ? 40 : lite || calm ? 31 : 15)) return;
+      if (elapsed > 26 && !lite && !calm && !behindCard) slowFrames++;
+      else slowFrames = Math.max(0, slowFrames - 1);
+      if (slowFrames >= 10 && width * height * dpr * dpr > 1100000) {
+        budget = 1050000;
+        resize();
+        slowFrames = 0;
+      }
       const dt = Math.min(0.05, Math.max(0.001, (now - prevMs) / 1000));
       prevMs = now;
-      const t = (now - startMs) / 1000;
+      const t = calm && phase === "success" ? 2.85 : (now - startMs) / 1000;
       const midX = cx();
       const midY = cy();
 
@@ -1185,7 +1073,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
       ctx.save();
-      ctx.translate(shakeX, shakeY);
+      if (!calm) ctx.translate(shakeX * 0.45, shakeY * 0.45);
 
       // =====================================================================
       // PHASE 1: CỬU THIÊN LÔI KIẾP — 3-ACT HEAVENLY LIGHTNING TRIBULATION!
@@ -1197,10 +1085,10 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         const chargeRatio = clamp01(t / 1.55);
 
         // 1. Storm clouds & swirling Celestial Tribulation Eye reacting dynamically to every flash
-        drawTribulationSkyVortex(ctx, width, height, midX, eyeY, t, skyFlash);
+        drawTribulationSkyVortex(ctx, width, height, midX, eyeY, t, calm ? 0 : skyFlash);
 
         // 2. Rotating 3-Tier Bagua Thunder Dao Array with live perimeter plasma arcs
-        drawTribulationArray(ctx, midX, arrayY, arrayR, t, chargeRatio, skyFlash);
+        drawTribulationArray(ctx, midX, arrayY, arrayR, t, chargeRatio, calm ? 0 : skyFlash);
 
         // Horizontal cloud-to-cloud sheet lightning tearing across the upper storm sky
         sheetAccum += dt * (2.6 + chargeRatio * 3.8);
@@ -1418,9 +1306,9 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         }
 
         // Blinding chromatic lightning impact flash at Act III Mega-Strike (t = 1.48s)
-        if (t >= 1.48 && t < 1.92) {
+        if (!calm && t >= 1.48 && t < 1.92) {
           const fp = (t - 1.48) / 0.44;
-          const fa = Math.pow(1 - fp, 2.2) * 0.84;
+          const fa = Math.pow(1 - fp, 2.2) * 0.38;
           const flashGrad = ctx.createRadialGradient(
             midX,
             arrayY,
@@ -1445,11 +1333,10 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       // =====================================================================
       if (phase === "success" && realmScene) {
         renderRealmSuccessStage(ctx, width, height, dpr, midX, midY, t, dt, realmScene, shatter, {
-          drawImmortalSword,
-          drawSacredLotusMandala,
           drawFourPointStar,
           spawnMote,
           spawnBolt: (x1, y1, x2, y2, color, boltW) => {
+            if (calm) return;
             if (bolts.length > 24) bolts.shift();
             bolts.push(
               buildLightningBolt(x1, y1, x2, y2, color, boltW, 0.44, {
@@ -1732,9 +1619,10 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
           bolts.splice(i, 1);
           continue;
         }
-        drawBolt(ctx, b);
+        if (!calm || b.isMega) drawBolt(ctx, b);
       }
 
+      if (phase === "success" && targetMajorIndex === 2) drawSpiritKoi(ctx, width, height, t, calm);
       const drag = Math.exp(-1.6 * dt);
       for (let i = motes.length - 1; i >= 0; i--) {
         const m = motes[i];

@@ -547,8 +547,8 @@ export function drawWanJianSkyPortalAndRain(
   ctx.restore();
   ctx.restore();
 
-  // 2. 28 Ornate Forged Immortal Swords HOVERING VERTICALLY IN A 3D SKY RING (ready to descend!)
-  const ringCount = 28;
+  // 2. Ornate Forged Immortal Swords HOVERING VERTICALLY IN A 3D SKY RING (ready to descend!)
+  const ringCount = width < 650 ? 8 : 14;
   const hoverItems: Array<{ x: number; y: number; depth: number; idx: number }> = [];
   for (let i = 0; i < ringCount; i++) {
     const a = (i / ringCount) * Math.PI * 2 + t * 0.32;
@@ -592,6 +592,7 @@ export function drawWanJianSkyPortalAndRain(
       const curX = baseX - Math.sin(angle) * dist;
       const curY = -120 + Math.cos(angle) * dist;
       const sLen = minDim * 0.25 * item.lengthScale * item.depth;
+      if (curY < 0 || curY > height + 2 * sLen || curX < -sLen || curX > width + sLen) continue;
 
       // Blazing Sword-Qi Comet Tail behind each descending sword
       const trailLen = sLen * 1.45;

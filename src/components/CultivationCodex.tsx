@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { getRealmBreakthroughTheme } from "@/lib/realmBreakthroughThemes";
 import { REALMS, type RealmStage, type RealmTier } from "@/lib/realms";
 import type { UserProfile } from "@/lib/types";
 import { BookOpen, Sparkles } from "lucide-react";
@@ -56,7 +57,7 @@ export function CultivationCodex({ user, onBreakthrough }: CultivationCodexProps
       <section className="surface">
         <div className="row-wrap" style={{ justifyContent: "space-between" }}>
           <div>
-            <h2 style={{ fontSize: "1.3rem" }}>Cửu Trọng Tiên Lộ — Bản Đồ 9 Đại Cảnh Giới</h2>
+            <h2 style={{ fontSize: "1.3rem" }}>Thập Cảnh Tiên Lộ — Bản Đồ 10 Đại Cảnh Giới</h2>
             <p className="surface-subtitle">
               Bạn đang ở <strong>{user.realm.fullName}</strong> ({user.realm.tier}) ·
               Linh Căn: <strong>{user.elementInfo.name}</strong> ({user.elementInfo.technique}) ·
@@ -97,6 +98,9 @@ export function CultivationCodex({ user, onBreakthrough }: CultivationCodexProps
                   key={major.majorName}
                   className={`realm-card ${isCurrentMajor ? "current" : ""}`}
                 >
+                  <div className="realm-painting" style={{backgroundImage: `linear-gradient(transparent 20%,#031324e0),url("/images/realms/realm-${major.stages[0].majorIndex}.webp")`}}>
+                    {getRealmBreakthroughTheme(major.stages[0].majorIndex).effectTitle}
+                  </div>
                   <div className="row-wrap" style={{ justifyContent: "space-between" }}>
                     <div className="row-wrap">
                       <BookOpen

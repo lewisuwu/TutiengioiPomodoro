@@ -1,3 +1,4 @@
+import { drawRealmArt } from "./realmArt";
 import { getRealmBreakthroughTheme } from "@/lib/realmBreakthroughThemes";
 import {
   drawFlappingMythicBird,
@@ -97,21 +98,6 @@ export interface RealmSceneState {
 }
 
 export interface RealmRenderCallbacks {
-  drawImmortalSword: (
-    ctx: CanvasRenderingContext2D,
-    length: number,
-    theme: "celestial" | "crimson",
-    alpha: number,
-    t: number
-  ) => void;
-  drawSacredLotusMandala: (
-    ctx: CanvasRenderingContext2D,
-    cx: number,
-    cy: number,
-    radius: number,
-    bloom: number,
-    t: number
-  ) => void;
   drawFourPointStar: (
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -170,7 +156,7 @@ export function createRealmSceneState(
   const subSeed = ((targetRealmLevel || 1) * 1.6180339) % 1;
 
   const stars: RealmStar[] = [];
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < (clampedMajor === 8 ? 48 : 0); i++) {
     stars.push({
       arm: i % 4,
       dist: 0.08 + Math.pow(Math.random(), 0.78) * 0.92,
@@ -196,7 +182,7 @@ export function createRealmSceneState(
     10: ["#ffe4ec", "#f7c978", "#ffc4d6", "#f472b6"],
   };
   const pal = petalPalettes[clampedMajor] || petalPalettes[10];
-  const count = clampedMajor === 10 || clampedMajor === 3 || clampedMajor === 1 ? 38 : 28;
+  const count = width < 650 ? 12 : 22;
   for (let i = 0; i < count; i++) {
     const upward = clampedMajor === 3 || clampedMajor === 2 || clampedMajor === 6;
     petals.push({
@@ -217,7 +203,7 @@ export function createRealmSceneState(
   }
 
   const meteors: RealmMeteor[] = [];
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < (clampedMajor === 8 ? 8 : 0); i++) {
     meteors.push({
       phase: i * 0.48,
       period: 2.0 + (i % 4) * 0.55,
@@ -232,11 +218,8 @@ export function createRealmSceneState(
   // Pre-seed Sky Sword Armadas for Sword-focused realms (4, 8, 9)
   let skySwords: SkySwordRainItem[] = [];
   if (clampedMajor === 4) {
-    skySwords = createSkySwordArmada(42, ["azure_immortal", "imperial_gold", "azure_immortal", "violet_thunder"]);
-  } else if (clampedMajor === 9) {
-    skySwords = createSkySwordArmada(28, ["violet_thunder", "imperial_gold", "violet_thunder"]);
-  } else if (clampedMajor === 8) {
-    skySwords = createSkySwordArmada(18, ["azure_immortal", "imperial_gold"]);
+    skySwords = createSkySwordArmada(width < 650 ? 10 : 18, ["azure_immortal", "imperial_gold", "azure_immortal", "violet_thunder"]);
+
   }
 
   return {
@@ -515,7 +498,7 @@ function updateAndDrawShards(
   crackColor: string,
   crackAlphaMult = 0.78
 ) {
-  if (!shatter || dtImpact < 0) return;
+  if (!shatter || dtImpact < 0 || dtImpact >= 1.25) return;
 
   const crackAlpha = Math.max(0, 1 - dtImpact / 1.25) * crackAlphaMult;
   if (crackAlpha > 0.01) {
@@ -536,7 +519,8 @@ function updateAndDrawShards(
     ctx.restore();
   }
 
-  for (const s of shatter.shards) {
+  for (let i = 0; i < shatter.shards.length; i += 4) {
+    const s = shatter.shards[i];
     s.life += dt;
     if (s.life >= s.maxLife) continue;
     s.vy += s.gravity * dt;
@@ -554,8 +538,8 @@ function updateAndDrawShards(
     ctx.save();
     ctx.translate(s.x, s.y);
     ctx.rotate(s.rot);
-    ctx.scale(sx, sy);
-    ctx.globalAlpha = fade;
+    ctx.scale(sx * .38, sy * .38);
+    ctx.globalAlpha = fade * clamp01(1.25 - dtImpact) * .74;
 
     ctx.beginPath();
     ctx.moveTo(s.pts[0].x, s.pts[0].y);
@@ -639,16 +623,8 @@ export function renderRealmSuccessStage(
   const theme = getRealmBreakthroughTheme(major);
   const minDim = Math.min(width, height);
   const diag = Math.hypot(width, height);
-  const stageY = midY * 0.94;
+  const stageY = midY * (width < height ? 1.02 : 1.04);
   const subAngleOffset = state.subSeed * Math.PI * 2;
-
-  // 0. Fallback Deep Atmosphere + Bespoke Painted Realm Cinema Backdrop
-  const skyGrad = ctx.createRadialGradient(midX, stageY, 12, midX, midY, Math.max(width, height) * 0.82);
-  skyGrad.addColorStop(0, theme.bgCenterRgba);
-  skyGrad.addColorStop(0.55, theme.bgMidRgba);
-  skyGrad.addColorStop(1, theme.bgEdgeRgba);
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(-36, -36, width + 72, height + 72);
 
   const zoomMode: "in" | "out" | "panUp" =
     major === 1 || major === 2 || major === 10
@@ -657,28 +633,17 @@ export function renderRealmSuccessStage(
         ? "out"
         : "in";
 
-  drawRealmBackdropCinema(ctx, major, width, height, t, zoomMode, theme.accentHex, theme.secondaryHex);
+  drawRealmBackdropCinema(ctx, major, width, height, t, zoomMode, theme.bgMidRgba);
+  drawRealmArt(ctx, major, width, height, t);
 
   // =========================================================================
-  // REALM 1: LUYỆN KHÍ KỲ — THANH LONG TỤ LINH & THANH TRÚC KIẾM TRẬN
+  // REALM 1: LUYỆN KHÍ KỲ — THANH LONG TỤ LINH & TRÚC NGỌC
   // =========================================================================
   if (major === 1) {
     const enterP = easeOutQuint(t / 1.1);
-    drawHeavenlySunbeams(ctx, width * 0.34, -40, height, t, "rgba(167, 243, 208, 0.34)", "rgba(52, 211, 153, 0.12)", 0.78 * enterP, 6);
-    drawDaoSealRing(ctx, midX, stageY, minDim * 0.36 * enterP, t * 0.42 + subAngleOffset, "#6ee7b7", "#67e8f9", 0.56, 12);
-
-    // 12 Ornate Emerald Jade Bamboo Swords (Thanh Trúc Phong Vân Kiếm) orbiting gracefully!
-    const ringR = minDim * 0.34 * enterP;
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + t * 0.65 + subAngleOffset;
-      const sx = midX + Math.cos(a) * ringR;
-      const sy = stageY + Math.sin(a) * ringR * 0.72;
-      drawOrnateSword(ctx, "jade_bamboo", sx, sy, minDim * 0.21, a + Math.PI * 0.5, 0.85 * enterP, "center", 0.25);
-    }
-
     // Articulated Emerald-Cyan AZURE DRAGON (Thanh Long) soaring gracefully!
     const dragonAlpha = clamp01(t / 0.55);
-    const orbitHead = t * 0.88 - 0.6;
+    const orbitHead = t * 0.88 - 0.48;
     const dragonBodyH = Math.max(54, Math.min(118, minDim * 0.145));
     const dragonPos = drawMythicRealmDragon(ctx, {
       width,
@@ -695,7 +660,7 @@ export function renderRealmSuccessStage(
         const s = orbitHead - u * 2.15;
         return {
           x: midX + Math.sin(s) * width * 0.36,
-          y: stageY + Math.sin(s * 2) * height * 0.14 - Math.cos(s) * height * 0.1,
+          y: stageY + Math.sin(s * 2) * height * 0.112 - Math.cos(s) * height * 0.06,
           scale: (0.88 + 0.18 * Math.cos(s)) * (0.5 + 0.5 * enterP),
         };
       },
@@ -724,43 +689,17 @@ export function renderRealmSuccessStage(
   else if (major === 2) {
     const enterP = easeOutQuint(t / 1.0);
 
-    // Ascending Turquoise-Gold Heavenly Foundation Pillar
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    const pillarW = Math.min(width * 0.28, 300);
-    const pGrad = ctx.createLinearGradient(midX - pillarW * 0.5, 0, midX + pillarW * 0.5, 0);
-    pGrad.addColorStop(0, "rgba(34, 211, 238, 0)");
-    pGrad.addColorStop(0.32, `rgba(103, 232, 249, ${(0.18 * enterP).toFixed(3)})`);
-    pGrad.addColorStop(0.5, `rgba(254, 249, 195, ${(0.32 * enterP).toFixed(3)})`);
-    pGrad.addColorStop(0.68, `rgba(94, 234, 212, ${(0.18 * enterP).toFixed(3)})`);
-    pGrad.addColorStop(1, "rgba(94, 234, 212, 0)");
-    ctx.fillStyle = pGrad;
-    ctx.fillRect(midX - pillarW * 0.5, 0, pillarW, height);
-
-    for (let rIdx = 0; rIdx < 4; rIdx++) {
-      const cyc = (t * 0.44 + rIdx * 0.25) % 1;
-      const ryPos = height * 0.74 - cyc * height * 0.64;
-      const rx = pillarW * (0.48 + Math.sin(cyc * Math.PI) * 0.42);
-      const ra = Math.sin(cyc * Math.PI) * 0.68 * enterP;
-      ctx.strokeStyle = rIdx % 2 === 0 ? `rgba(165, 243, 252, ${ra.toFixed(3)})` : `rgba(253, 230, 138, ${ra.toFixed(3)})`;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.ellipse(midX, ryPos, rx, rx * 0.24, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
-
     // Floating Glowing Golden Dao Talismans (Phù Lục) rising from the Jade Altar!
     drawRisingDaoTalismans(ctx, midX, width, height, t, enterP);
 
-    // 4 Companion Seamless WebGL-Warped White Immortal Cranes
+    // Keep the centre clear on portrait displays.
     const wingFlock = [
       { radX: width * 0.36, radY: height * 0.2, spd: 0.72, ph: 0.2, size: minDim * 0.22 },
       { radX: width * 0.41, radY: height * 0.25, spd: 0.64, ph: 1.9, size: minDim * 0.19 },
       { radX: width * 0.32, radY: height * 0.18, spd: -0.68, ph: 3.4, size: minDim * 0.21 },
       { radX: width * 0.39, radY: height * 0.23, spd: -0.58, ph: 5.0, size: minDim * 0.18 },
     ];
-    for (let i = 0; i < wingFlock.length; i++) {
+    for (let i = 0; i < (width < 650 ? 0 : 2); i++) {
       const cr = wingFlock[i];
       const a = t * cr.spd + cr.ph + subAngleOffset;
       const cx = midX + Math.cos(a) * cr.radX;
@@ -771,7 +710,7 @@ export function renderRealmSuccessStage(
         x: cx,
         y: cy,
         wingspanPx: cr.size * (0.85 + 0.15 * Math.sin(a)),
-        angleRad: heading,
+        angleRad: .35 * Math.sin(heading),
         t,
         flapSpeed: 5.2,
         flapPhaseOffset: i * 1.4,
@@ -788,8 +727,8 @@ export function renderRealmSuccessStage(
     drawFlappingMythicBird(ctx, {
       kind: "crane-jade",
       x: midX + Math.sin(t * 1.15) * width * 0.08,
-      y: height * 0.82 - heroP * height * 0.38 + Math.sin(t * 2.1) * 14,
-      wingspanPx: Math.min(width * 0.64, minDim * 0.78) * (0.45 + 0.55 * heroP),
+      y: height * 0.74 - heroP * height * 0.29 + Math.sin(t * 2.1) * 14,
+      wingspanPx: Math.min(width * 0.64, minDim * 0.65) * (0.45 + 0.55 * heroP),
       angleRad: Math.cos(t * 1.15) * 0.14,
       t,
       flapSpeed: 4.4,
@@ -815,28 +754,17 @@ export function renderRealmSuccessStage(
   }
 
   // =========================================================================
-  // REALM 3: KẾT ĐAN KỲ — PHƯỢNG HOÀNG NIẾT BÀN (FIXED SEAMLESS WEBGL PHOENIX + FLAME SWORDS!)
+  // REALM 3: KẾT ĐAN KỲ — PHƯỢNG HOÀNG NIẾT BÀN
   // =========================================================================
   else if (major === 3) {
     const igniteT = 0.55;
     const riseP = easeOutQuint(clamp01(t / 1.65));
 
-    drawDaoSealRing(ctx, midX, stageY * 0.94, minDim * 0.37 * riseP, t * 0.46 + subAngleOffset, "#fde047", "#fb923c", 0.68, 12);
-
-    // 12 Ornate Blazing Flame Swords (Phần Thiên Hỏa Kiếm) radiating outward behind the Phoenix!
-    const swordHaloR = minDim * 0.35 * riseP;
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 - t * 0.38;
-      const sx = midX + Math.cos(a) * swordHaloR;
-      const sy = stageY * 0.94 + Math.sin(a) * swordHaloR;
-      drawOrnateSword(ctx, "crimson_sun", sx, sy, minDim * 0.22, a - Math.PI * 0.5, 0.78 * riseP, "center", 0.32);
-    }
-
     // 9 Orbiting Cửu Chuyển Alchemy Fire Orbs
     ctx.save();
-    ctx.translate(midX, stageY * 0.94);
+    ctx.translate(midX, stageY);
     ctx.globalCompositeOperation = "lighter";
-    const orbRx = minDim * 0.4 * riseP;
+    const orbRx = minDim * 0.42 * riseP;
     const orbRy = orbRx * 0.36;
     for (let j = 0; j < 9; j++) {
       const a = (j / 9) * Math.PI * 2 + t * 1.45;
@@ -857,8 +785,8 @@ export function renderRealmSuccessStage(
     // SEAMLESS WEBGL WING-WARPED IMPERIAL FIRE PHOENIX (Zero vertical seams, organic undulating feathers!)
     const spreadScale = 0.34 + 0.66 * easeOutQuint(clamp01(t / 1.45));
     const phoenixX = midX + Math.sin(t * 1.1) * width * 0.055;
-    const phoenixY = height * 0.84 - riseP * height * 0.39 + Math.sin(t * 2.2) * 11;
-    const wingspan = Math.min(width * 0.86, minDim * 1.04) * spreadScale;
+    const phoenixY = height * 0.84 - riseP * height * 0.33 + Math.sin(t * 2.2) * 11;
+    const wingspan = Math.min(width * 0.72, minDim * 0.73) * spreadScale;
 
     drawFlappingMythicBird(ctx, {
       kind: "phoenix-fire",
@@ -905,7 +833,7 @@ export function renderRealmSuccessStage(
     const arrayP = easeOutQuint(clamp01(t / 1.15));
     const fanR = minDim * 0.36 * arrayP;
 
-    // 1. GRAND SKY PORTAL + 28 SUSPENDED SKY SWORDS + 42 RAINING COMET-TRAIL ORNATE IMMORTAL SWORDS!
+    // Sky portal and passing trails
     drawWanJianSkyPortalAndRain(
       ctx,
       width,
@@ -919,9 +847,9 @@ export function renderRealmSuccessStage(
       "imperial_gold"
     );
 
-    // 2. Majestic 18-Sword Peacock-Fan Immortal Halo opening behind the center!
+    // 2. Majestic Peacock-Fan Immortal Halo opening behind the center!
     drawDaoSealRing(ctx, midX, stageY * 0.95, fanR * 0.96, t * 0.35, "#7dd3fc", "#fde047", 0.58 * arrayP, 16);
-    const fanCount = 18;
+    const fanCount = width < 650 ? 8 : 12;
     for (let i = 0; i < fanCount; i++) {
       const a = (i / fanCount) * Math.PI * 2 + t * 0.34 + subAngleOffset;
       const pulse = Math.sin(t * 3.6 + i * 0.65) * 8;
@@ -1009,31 +937,16 @@ export function renderRealmSuccessStage(
   // =========================================================================
   else if (major === 5) {
     const unfold = easeOutQuint(t / 1.15);
-    const taijiR = minDim * 0.24 * unfold;
+    const taijiR = minDim * 0.194 * unfold;
 
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    for (let w = 0; w < 4; w++) {
-      const wp = (t * 0.38 + w * 0.25) % 1;
-      const wr = taijiR * 0.9 + wp * diag * 0.48;
-      const wa = (1 - wp) * 0.34 * unfold;
-      ctx.strokeStyle = w % 2 === 0 ? `rgba(192, 132, 252, ${wa.toFixed(3)})` : `rgba(253, 224, 71, ${wa.toFixed(3)})`;
-      ctx.lineWidth = 2.4 * (1 - wp) + 0.6;
-      ctx.beginPath();
-      ctx.arc(midX, stageY * 0.94, wr, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    drawDaoSealRing(ctx, midX, stageY * 0.94, taijiR * 1.44, -t * 0.34, "#d8b4fe", "#fde047", 0.64 * unfold, 8);
     // Ancient Glowing 8-Trigram Bagua Ring orbiting the Taiji Core!
-    drawBaguaTrigramRing(ctx, midX, stageY * 0.94, taijiR * 1.56, t * 0.24, "#fef08a", 0.78 * unfold);
+    drawBaguaTrigramRing(ctx, midX, stageY, taijiR * 1.42, t * 0.24, "#fef08a", 0.78 * unfold);
 
     if (taijiR > 6) {
       ctx.save();
-      ctx.translate(midX, stageY * 0.94);
+      ctx.translate(midX, stageY);
       ctx.rotate(t * 0.48 + subAngleOffset);
-      ctx.globalAlpha = 0.74 * unfold;
+      ctx.globalAlpha = 0.97 * unfold;
 
       const yangGrad = ctx.createLinearGradient(-taijiR, -taijiR, taijiR, taijiR);
       yangGrad.addColorStop(0, "rgba(255, 252, 232, 0.85)");
@@ -1057,6 +970,12 @@ export function renderRealmSuccessStage(
       ctx.closePath();
       ctx.fill();
 
+      for (const sign of [-1, 1]) {
+        ctx.fillStyle = sign < 0 ? "#40185a" : "#fff4be";
+        ctx.beginPath();
+        ctx.arc(0, sign * taijiR * 0.5, taijiR * 0.147, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.strokeStyle = "rgba(254, 240, 138, 0.9)";
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -1083,7 +1002,7 @@ export function renderRealmSuccessStage(
       phaseOffset: 0,
       samplePath: (u) => {
         const a = baseHead - u * 2.35;
-        return { x: midX + Math.cos(a) * orbitRx, y: stageY * 0.94 + Math.sin(a) * orbitRy, scale: (0.88 + 0.16 * Math.sin(a)) * (0.45 + 0.55 * unfold) };
+        return { x: midX + Math.cos(a) * orbitRx, y: stageY + Math.sin(a) * orbitRy, scale: (0.88 + 0.16 * Math.sin(a)) * (0.45 + 0.55 * unfold) };
       },
     });
     const violetDragon = drawMythicRealmDragon(ctx, {
@@ -1097,7 +1016,7 @@ export function renderRealmSuccessStage(
       phaseOffset: Math.PI,
       samplePath: (u) => {
         const a = baseHead + Math.PI - u * 2.35;
-        return { x: midX + Math.cos(a) * orbitRx, y: stageY * 0.94 + Math.sin(a) * orbitRy, scale: (0.88 + 0.16 * Math.sin(a)) * (0.45 + 0.55 * unfold) };
+        return { x: midX + Math.cos(a) * orbitRx, y: stageY + Math.sin(a) * orbitRy, scale: (0.88 + 0.16 * Math.sin(a)) * (0.45 + 0.55 * unfold) };
       },
     });
 
@@ -1138,20 +1057,20 @@ export function renderRealmSuccessStage(
     const swordDist = t < riftT ? minDim * 0.46 * (1 - convergeP * 0.78) : minDim * (0.1 + 0.3 * expandP);
 
     for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2 - Math.PI * 0.5 + (t >= riftT ? (t - riftT) * 0.52 : convergeP * 0.6);
+      const a = (i / 5) * Math.PI * 2 - Math.PI * 0.5 + (t >= riftT ? (t - riftT) * 0.52 : (convergeP - 1) * 0.6);
       const sx = midX + Math.cos(a) * swordDist;
-      const sy = stageY * 0.92 + Math.sin(a) * swordDist;
+      const sy = stageY + Math.sin(a) * swordDist;
       // Tips point INWARD while converging to pierce the void, then point OUTWARD in glorious formation!
-      const rot = t < riftT ? a + Math.PI * 0.5 : a - Math.PI * 0.5;
-      drawOrnateSword(ctx, elemSwordStyles[i], sx, sy, minDim * 0.3, rot, 0.94, "center", 0.34);
+      const rot = a + Math.PI * (.5 - easeInOutCubic((t - riftT) / .52));
+      drawOrnateSword(ctx, elemSwordStyles[i], sx, sy, minDim * 0.2, rot, 0.94, "center", 0.34);
     }
 
     // Seamless WebGL Wing-Warped FIVE-COLOR CELESTIAL PHOENIX bursting out of the Void Rift!
     if (t >= riftT - 0.08) {
       const burstP = easeOutQuint(clamp01((t - (riftT - 0.08)) / 1.4));
       const px = midX + Math.sin(t * 1.2) * width * 0.06;
-      const py = stageY * 0.94 - burstP * height * 0.06 + Math.cos(t * 2.2) * 10;
-      const wingW = Math.min(width * 0.84, minDim * 1.0) * (0.3 + 0.7 * burstP);
+      const py = stageY - burstP * height * 0.012 + Math.cos(t * 2.2) * 10;
+      const wingW = Math.min(width * 0.67, minDim * 0.69) * (0.3 + 0.7 * burstP);
 
       drawFlappingMythicBird(ctx, {
         kind: "phoenix-prism",
@@ -1189,36 +1108,22 @@ export function renderRealmSuccessStage(
   }
 
   // =========================================================================
-  // REALM 7: HỢP THỂ KỲ — NHẬT NGUYỆT SONG PHƯỢNG & NHẬT NGUYỆT KIẾM VÒNG
+  // REALM 7: HỢP THỂ KỲ — NHẬT NGUYỆT SONG PHƯỢNG & NHẬT THỰC
   // =========================================================================
   else if (major === 7) {
     const convergeT = 1.45;
     const enterP = easeOutQuint(t / 1.25);
 
-    drawDaoSealRing(ctx, midX, stageY * 0.9, minDim * 0.35 * enterP, t * 0.34, "#fb923c", "#38bdf8", 0.58, 12);
-
-    // 10 Alternating Solar Fire & Lunar Frost Ornate Swords framing the Eclipse Halo
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + t * 0.42;
-      const sx = midX + Math.cos(a) * minDim * 0.36 * enterP;
-      const sy = stageY * 0.9 + Math.sin(a) * minDim * 0.24 * enterP;
-      drawOrnateSword(ctx, i % 2 === 0 ? "crimson_sun" : "azure_immortal", sx, sy, minDim * 0.2, a - Math.PI * 0.5, 0.76 * enterP, "center", 0.28);
-    }
-
-    // Twin Seamless WebGL Wing-Warped Sun & Moon Phoenixes dancing in harmony!
-    const danceAng = t * 0.96 - 0.55;
-    const spreadRx = width * (0.34 - 0.11 * easeOutCubic(t / 2.2));
-    const spreadRy = height * 0.15;
-
-    const sunX = midX - Math.cos(danceAng) * spreadRx;
-    const sunY = stageY * 0.88 - Math.sin(danceAng) * spreadRy;
-    const sunHeading = Math.atan2(-Math.cos(danceAng) * spreadRy, Math.sin(danceAng) * spreadRx) + Math.PI * 0.5;
-
-    const moonX = midX + Math.cos(danceAng) * spreadRx;
-    const moonY = stageY * 0.88 + Math.sin(danceAng) * spreadRy;
-    const moonHeading = Math.atan2(Math.cos(danceAng) * spreadRy, -Math.sin(danceAng) * spreadRx) + Math.PI * 0.5;
-
-    const twinWingW = Math.min(width * 0.46, minDim * 0.58) * (0.55 + 0.45 * enterP);
+    // Bank toward each other at totality without turning the birds upside down.
+    const spread = width * (0.31 - 0.104 * Math.exp(-((t - convergeT) ** 2) * 3));
+    const sunX = midX - spread;
+    const moonX = midX + spread;
+    const sway = minDim * .097 * Math.sin((t - convergeT) * 1.56);
+    const sunY = stageY - sway;
+    const moonY = stageY + sway;
+    const sunHeading = .18 + .12 * Math.sin(t * 1.62);
+    const moonHeading = -sunHeading;
+    const twinWingW = Math.min(width * .34, minDim * .52) * (.55 + .45 * enterP);
 
     drawFlappingMythicBird(ctx, {
       kind: "phoenix-fire",
@@ -1282,7 +1187,7 @@ export function renderRealmSuccessStage(
 
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    for (let i = 0; i < 72; i++) {
+    for (let i = 0; i < state.stars.length; i++) {
       const st = state.stars[i];
       const armOffset = (st.arm / 4) * Math.PI * 2;
       const swirlA = armOffset + st.dist * 3.1 + t * st.speed + subAngleOffset;
@@ -1358,7 +1263,7 @@ export function renderRealmSuccessStage(
         const s = headS - u * 2.25;
         return {
           x: midX + Math.sin(s) * width * 0.38,
-          y: stageY * 0.9 + Math.cos(s * 1.5) * height * 0.22,
+          y: stageY + Math.cos(s * 1.5) * height * 0.18,
           scale: (0.86 + 0.2 * Math.cos(s)) * (0.45 + 0.55 * expand),
         };
       },
@@ -1381,26 +1286,12 @@ export function renderRealmSuccessStage(
   }
 
   // =========================================================================
-  // REALM 9: ĐỘ KIẾP KỲ — CỬU THIÊN LÔI LONG & VẠN LÔI KIẾM VŨ!
+  // REALM 9: ĐỘ KIẾP KỲ — CỬU THIÊN LÔI LONG & THIÊN QUANG
   // =========================================================================
   else if (major === 9) {
     const swordStartT = 1.45;
     const swordImpactT = 1.72;
     const enterP = easeOutQuint(t / 1.0);
-
-    // 1. Overhead Purple-Gold Thunder Sword Portal + Raining Violet Thunder Swords!
-    drawWanJianSkyPortalAndRain(
-      ctx,
-      width,
-      height,
-      t,
-      state.skySwords,
-      "rgba(192, 132, 252, 0.58)",
-      "rgba(253, 224, 71, 0.46)",
-      "rgba(216, 180, 254, 0.72)",
-      "violet_thunder",
-      "imperial_gold"
-    );
 
     // 2. Nine-Heavens Sovereign Violet-Gold THUNDER DRAGON spiraling through lightning storm
     const dragonBodyH = Math.max(58, Math.min(124, minDim * 0.15));
@@ -1420,13 +1311,13 @@ export function renderRealmSuccessStage(
         const s = headS - u * 2.3;
         return {
           x: midX + Math.cos(s) * width * 0.36,
-          y: stageY * 0.88 + Math.sin(s * 2) * height * 0.15,
+          y: stageY + Math.sin(s * 2) * height * 0.14,
           scale: (0.88 + 0.18 * Math.sin(s)) * (0.45 + 0.55 * enterP),
         };
       },
     });
 
-    if (Math.random() < dt * (t < swordImpactT ? 14 : 8.5)) {
+    if (Math.random() < dt * (t < swordImpactT ? 9 : 2.5)) {
       const x1 = thunderDragon ? thunderDragon.headX : midX + (Math.random() - 0.5) * width * 0.6;
       const y1 = thunderDragon ? thunderDragon.headY : stageY * 0.5;
       const roll = Math.random();
@@ -1511,28 +1402,14 @@ export function renderRealmSuccessStage(
   }
 
   // =========================================================================
-  // REALM 10: PHI THĂNG TIÊN GIỚI — LONG PHƯỢNG PHI THĂNG & HOÀNG KIM KIẾM NGHÊNH TIÊN!
+  // REALM 10: PHI THĂNG TIÊN GIỚI — LONG PHƯỢNG PHI THĂNG & NAM THIÊN MÔN
   // =========================================================================
   else {
     const ascendP = easeOutQuint(t / 1.2);
 
-    drawHeavenlySunbeams(ctx, midX, -40, height, t, "rgba(255, 252, 224, 0.38)", "rgba(253, 224, 71, 0.14)", 0.92 * ascendP, 9);
-    cb.drawSacredLotusMandala(ctx, midX, stageY * 0.88, minDim * 0.36, ascendP * 0.82, t);
-
-    // 16 Ornate Imperial Gold Guard Swords forming a majestic Heavenly Arch around Nam Thiên Môn!
-    const archCount = 16;
-    for (let i = 0; i < archCount; i++) {
-      const frac = i / (archCount - 1);
-      const a = Math.PI * (0.94 + frac * 1.12); // majestic upper arch spanning left -> zenith -> right
-      const archR = minDim * 0.44 * ascendP;
-      const sx = midX + Math.cos(a) * archR * 1.18;
-      const sy = stageY * 0.96 + Math.sin(a) * archR * 0.88 + Math.sin(t * 2.6 + i) * 5;
-      drawOrnateSword(ctx, "imperial_gold", sx, sy, minDim * 0.22 * ascendP, a - Math.PI * 0.5, 0.84 * ascendP, "center", 0.34);
-    }
-
     // IMPERIAL GOLDEN SOVEREIGN DRAGON soaring around Nam Thiên Môn
     const dragonBodyH = Math.max(54, Math.min(112, minDim * 0.14));
-    const dHead = t * 0.96 - 0.55;
+    const dHead = t * 0.82 - 0.44;
     const goldenDragon = drawMythicRealmDragon(ctx, {
       width,
       height,
@@ -1546,20 +1423,20 @@ export function renderRealmSuccessStage(
       samplePath: (u) => {
         const a = dHead - u * 2.25;
         return {
-          x: midX + Math.cos(a) * width * 0.37,
-          y: stageY * 0.86 + Math.sin(a) * height * 0.24,
+          x: midX + Math.cos(a) * Math.min(width * 0.379, minDim * 0.54),
+          y: stageY + Math.sin(a) * Math.min(height * 0.235, minDim * .354),
           scale: (0.88 + 0.16 * Math.sin(a)) * (0.45 + 0.55 * ascendP),
         };
       },
     });
 
     // SEAMLESS WEBGL WING-WARPED IMPERIAL GOLDEN PHOENIX spreading its radiant wings in front of Nam Thiên Môn!
-    const phP = easeOutQuint(clamp01((t - 0.22) / 1.55));
-    const px = midX + Math.sin(t * 1.05 + 0.4) * width * 0.14;
-    const py = height * 0.78 - phP * height * 0.35 + Math.sin(t * 2.1) * 11;
-    const wingspan = Math.min(width * 0.78, minDim * 0.94) * (0.36 + 0.64 * phP);
+    const phP = easeInOutCubic(clamp01((t - 1.1) / 1.62));
+    const px = midX + Math.sin(t * 1.05 + 0.4) * minDim * 0.036;
+    const py = stageY + minDim * (.115 - .084 * phP) + Math.sin(t * 2.1) * 8;
+    const wingspan = minDim * (.115 + .65 * phP);
 
-    if (t >= 0.2) {
+    if (t >= 1.1) {
       drawFlappingMythicBird(ctx, {
         kind: "phoenix-gold",
         x: px,
@@ -1568,8 +1445,8 @@ export function renderRealmSuccessStage(
         angleRad: Math.cos(t * 1.05 + 0.4) * 0.14,
         t,
         flapSpeed: 4.3,
-        flapAmp: t < 2.6 ? 0.98 : 0.65,
-        alpha: clamp01((t - 0.2) / 0.42),
+        flapAmp: .93 - .29 * phP,
+        alpha: clamp01((t - 1.1) / 0.51),
         glowColor: "rgba(253, 224, 71, 0.58)",
         trailColorA: "rgba(250, 204, 21, 0.78)",
         trailColorB: "rgba(255, 250, 220, 0.9)",
@@ -1579,7 +1456,7 @@ export function renderRealmSuccessStage(
     if (goldenDragon && Math.random() < dt * 42) {
       cb.spawnMote(goldenDragon.headX, goldenDragon.headY, (Math.random() - 0.5) * 90, -(35 + Math.random() * 90), Math.random() < 0.6 ? "#fef08a" : "#fbcfe8", 3.2 + Math.random() * 4.5, 1.15, true);
     }
-    if (t >= 0.35) {
+    if (t >= 1.6) {
       if (!state.burstFired) {
         state.burstFired = true;
         for (let k = 0; k < 60; k++) {
@@ -1588,11 +1465,11 @@ export function renderRealmSuccessStage(
           cb.spawnMote(midX, stageY * 0.86, Math.cos(ang) * spd, Math.sin(ang) * spd, k % 2 === 0 ? "#fef08a" : "#fbcfe8", 3.4 + Math.random() * 4.8, 1.2, true);
         }
       }
-      drawDualShockwaves(ctx, midX, stageY * 0.86, diag * 0.62, t - 0.35, "#fde047", "#f9a8d4");
-      updateAndDrawShards(ctx, shatter, dt, t - 0.35, "rgba(254, 240, 138, 0.8)", 0.62);
+      drawDualShockwaves(ctx, midX, stageY, diag * 0.62, t - 1.6, "#fde047", "#f9a8d4");
+
     }
-    if (t >= 1.95) {
-      drawDualShockwaves(ctx, px, py, diag * 0.58, t - 1.95, "#fef08a", "#f9a8d4");
+    if (t >= 2.65) {
+      drawDualShockwaves(ctx, px, py, diag * 0.58, t - 2.65, "#fef08a", "#f9a8d4");
     }
     updateAndDrawPetals(ctx, state.petals, width, height, dt, t, ascendP, "petal");
   }
@@ -1613,7 +1490,7 @@ export function renderRealmSuccessStage(
 
   // Crisp scene-cut transition flash when entering the new Realm!
   if (t < 0.46) {
-    const flashA = Math.pow(1 - t / 0.46, 2.1) * 0.86;
+    const flashA = Math.pow(1 - t / 0.46, 2.1) * 0.42;
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
     const fGrad = ctx.createRadialGradient(midX, stageY, 10, midX, stageY, diag * 0.72);

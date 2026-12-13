@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
+  getVietnamDateKey,
   getElementInfo,
   getNextRealm,
   getRealmByLevel,
@@ -24,7 +25,7 @@ export async function buildUserSessionPayload(user: UserWithSect) {
     }),
     prisma.focusSession.findMany({
       where: { userId: user.id, status: "COMPLETED", mode: "FOCUS" },
-      select: { plannedMinutes: true, startedAt: true },
+      select: { plannedMinutes: true, startedAt: true, endedAt: true },
     }),
   ]);
 
@@ -34,18 +35,16 @@ export async function buildUserSessionPayload(user: UserWithSect) {
   );
 
   // Build 7-day focus minutes summary
-  const today = new Date();
-  const dailyStats: Array<{ date: string; label: string; minutes: number }> = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(today.getDate() - i);
-    const iso = d.toISOString().slice(0, 10);
-    const label = `${d.getDate()}/${d.getMonth() + 1}`;
-    const minutes = completedSessions
-      .filter((s) => s.startedAt.toISOString().slice(0, 10) === iso)
-      .reduce((acc, s) => acc + s.plannedMinutes, 0);
-    dailyStats.push({ date: iso, label, minutes });
+  const byDay = new Map<string, number>();
+  for (const session of completedSessions) {
+    const day = getVietnamDateKey(session.endedAt ?? session.startedAt);
+    byDay.set(day, (byDay.get(day) ?? 0) + session.plannedMinutes);
   }
+  const now = Date.now();
+  const dailyStats = Array.from({ length: 7 }, (_, i) => {
+    const date = getVietnamDateKey(new Date(now - (6 - i) * 86400000));
+    return { date, label: Number(date.slice(8)) + "/" + Number(date.slice(5,7)), minutes: byDay.get(date) ?? 0 };
+  });
 
   const realm = getRealmByLevel(user.realmLevel);
   const nextRealm = getNextRealm(user.realmLevel);

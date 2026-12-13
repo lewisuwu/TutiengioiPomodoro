@@ -4,7 +4,7 @@
 
 ## Các Tính Năng Chính
 - **Tạo tài khoản chủ động không cần Gmail / xác thực email:** Chỉ cần `Tên đăng nhập + Mật khẩu + Đạo Hiệu`, tặng kèm **Ngọc Bài Khôi Phục** dùng đặt lại mật khẩu khi cần.
-- **9 Đại Cảnh Giới (46 tiểu bậc):**
+- **10 Đại Cảnh Giới (46 tiểu bậc):**
   - *Hạ Cảnh Giới:* Luyện Khí (13 tầng + công pháp Ngũ Hành), Trúc Cơ, Kết Đan (Kim Đan), Nguyên Anh (tùy chọn Đạo Anh / Kiếm Anh / Thái Dương / Bảo Tháp / Long Anh), Hóa Thần.
   - *Trung Cảnh Giới:* Luyện Hư, Hợp Thể, Đại Thừa.
   - *Thượng Cảnh Giới:* Độ Kiếp → Phi Thăng Tiên Giới (Chân Tiên).
@@ -18,13 +18,32 @@
 - `src/lib/**` — **[BE/Core]** Kết nối Prisma, mã hóa mật khẩu & JWT Cookie, 46 cảnh giới, thuật toán mô phỏng Bot (`botSimulator.ts`), Web Audio (`audio.ts`).
 - `src/components/**` & `src/app/globals.css` — **[FE]** Toàn bộ giao diện và 4 chủ đề Vanilla CSS.
 
-## Chạy Thử Trên Máy
-```bash
-npm install
-npx prisma db push
+## Bản V3 · Động Thiên
+
+- Dùng mũi tên dưới đồng hồ để chọn một trong mười phong cảnh. Nhấn vào tên để trở lại chế độ tự đổi theo cảnh giới.
+- Phím F bật Tĩnh Tâm, Esc để thoát. Khi chưa chạy đồng hồ, dùng 1, 2, 3 để chọn bế quan, điều tức hoặc tĩnh dưỡng.
+- Đặt mục tiêu từ 1 đến 720 phút mỗi ngày. Mặc định là 60 phút. Mục tiêu và cảnh nền được lưu theo tài khoản trên trình duyệt hiện tại.
+- Sổ bảy ngày tính phút của các phiên bế quan đã hoàn tất theo ngày kết thúc tại Việt Nam. Các phiên cũ không có giờ kết thúc dùng giờ bắt đầu. Dữ liệu chuỗi ngày cũ không được tính lại.
+- Chọn Tiên Lộ để xem các bậc tu luyện. Việc đổi hình nền không ảnh hưởng đến cấp hay phần thưởng.
+
+## Chạy trên Windows
+
+Cài Node.js 22.12 trở lên. Mở PowerShell trong thư mục có package.json. Với dự án cũ, giữ nguyên .env và cơ sở dữ liệu, sao lưu trước khi thay mã nguồn. Bản này không thay đổi schema Prisma. Nếu chạy từ thư mục mới, hãy kiểm tra đường dẫn DATABASE_URL để tránh mở nhầm một cơ sở dữ liệu trống.
+
+Lệnh dưới tạo cấu hình SQLite cho lần cài mới nếu chưa có .env.
+
+```powershell
+if (!(Test-Path .env)) {
+  $secret = node -p "require('crypto').randomBytes(32).toString('hex')"
+  @('DATABASE_URL="file:./dev.db"', "JWT_SECRET=$secret") | Set-Content -Encoding ascii .env
+}
+npm ci
+npx prisma generate
+npx prisma db push --skip-generate
 npm run dev
 ```
-Mở `http://localhost:3000`.
+
+Mở http://localhost:3000 trong trình duyệt. Lần đầu cần mạng để tải các gói và phông chữ. Giữ riêng tệp .env và dữ liệu của bạn.
 
 ## Chuyển Sang Dùng Cloud Miễn Phí Lâu Dài (Vercel + Neon PostgreSQL)
 1. Tạo database PostgreSQL miễn phí tại `https://neon.tech` và copy `DATABASE_URL`.

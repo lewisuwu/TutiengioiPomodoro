@@ -79,8 +79,15 @@ export function getCachedAsset(url: string): CachedImage {
 /** Preload realm painting, mythic sprites & forged ornate sword bitmaps ahead of time so scene cut is instant */
 export function preloadRealmCinemaAssets(majorIndex?: number | null, preloadAll = false) {
   if (typeof window === "undefined") return;
-  getDragonBaseRig();
-  for (const style of ALL_SWORD_STYLES) {
+  const idx = Math.max(1, Math.min(10, Math.round(majorIndex || 10)));
+  if (preloadAll || [1,5,8,9,10].includes(idx)) getDragonBaseRig();
+  const blades: Partial<Record<number, OrnateSwordStyle[]>> = {
+    4: ["azure_immortal", "imperial_gold", "violet_thunder"],
+    6: ALL_SWORD_STYLES,
+    8: ["azure_immortal", "imperial_gold"],
+    9: ["violet_thunder"],
+  };
+  for (const style of preloadAll ? ALL_SWORD_STYLES : blades[idx] ?? []) {
     getOrnateSwordBitmap(style);
   }
   if (preloadAll) {
@@ -92,7 +99,6 @@ export function preloadRealmCinemaAssets(majorIndex?: number | null, preloadAll 
     });
     return;
   }
-  const idx = Math.max(1, Math.min(10, Math.round(majorIndex || 10)));
   getCachedAsset(`/images/realms/realm-${idx}.webp`);
   for (const bird of REALM_REQUIRED_BIRDS[idx] || []) {
     getCachedAsset(BIRD_URLS[bird]);
@@ -109,12 +115,16 @@ export function drawRealmBackdropCinema(
   height: number,
   t: number,
   zoomMode: "in" | "out" | "panUp",
-  accentRgba: string,
-  secondaryRgba: string
+  fallback: string
 ) {
   const url = `/images/realms/realm-${Math.max(1, Math.min(10, majorIndex))}.webp`;
   const asset = getCachedAsset(url);
-  if (!asset.ready || asset.img.naturalWidth === 0) return;
+  const ready = asset.ready && asset.img.naturalWidth > 0;
+  if (!ready || t < .38) {
+    ctx.fillStyle = fallback;
+    ctx.fillRect(-36, -36, width + 72, height + 72);
+    if (!ready) return;
+  }
 
   const iw = asset.img.naturalWidth;
   const ih = asset.img.naturalHeight;
@@ -123,7 +133,7 @@ export function drawRealmBackdropCinema(
   // Smooth slow 4.5s cinematic camera dolly motion (no abrupt stops)
   const motionP = 1 - Math.exp(-t * 0.36);
   let zoom = 1.06;
-  let panX = Math.sin(t * 0.35) * 10;
+  const panX = Math.sin(t * 0.35) * 10;
   let panY = 0;
 
   if (zoomMode === "in") {
@@ -147,54 +157,10 @@ export function drawRealmBackdropCinema(
   ctx.globalAlpha = fadeIn;
   ctx.drawImage(asset.img, dx, dy, dw, dh);
 
-  // Soft animated atmospheric light glow pulsing over the painting
-  const breathe = 0.18 + 0.08 * Math.sin(t * 2.1);
-  ctx.globalCompositeOperation = "lighter";
-  const glowGrad = ctx.createRadialGradient(
-    width * 0.5,
-    height * 0.42,
-    10,
-    width * 0.5,
-    height * 0.45,
-    Math.max(width, height) * 0.62
-  );
-  glowGrad.addColorStop(0, accentRgba);
-  glowGrad.addColorStop(0.55, secondaryRgba);
-  glowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-  ctx.globalAlpha = breathe * fadeIn;
-  ctx.fillStyle = glowGrad;
-  ctx.fillRect(-36, -36, width + 72, height + 72);
   ctx.restore();
-
-  // Theatrical vignette + subtle top/bottom contrast scrims so calligraphy & UI always pop crisply
-  ctx.save();
-  const topScrim = ctx.createLinearGradient(0, 0, 0, height * 0.28);
-  topScrim.addColorStop(0, "rgba(4, 6, 14, 0.72)");
-  topScrim.addColorStop(0.55, "rgba(4, 6, 14, 0.24)");
-  topScrim.addColorStop(1, "rgba(4, 6, 14, 0)");
-  ctx.fillStyle = topScrim;
-  ctx.fillRect(-36, -36, width + 72, height * 0.32 + 36);
-
-  const botScrim = ctx.createLinearGradient(0, height * 0.66, 0, height);
-  botScrim.addColorStop(0, "rgba(4, 6, 14, 0)");
-  botScrim.addColorStop(0.65, "rgba(4, 6, 14, 0.38)");
-  botScrim.addColorStop(1, "rgba(4, 6, 14, 0.76)");
-  ctx.fillStyle = botScrim;
-  ctx.fillRect(-36, height * 0.64, width + 72, height * 0.4 + 36);
-
-  const vig = ctx.createRadialGradient(
-    width * 0.5,
-    height * 0.48,
-    Math.min(width, height) * 0.32,
-    width * 0.5,
-    height * 0.48,
-    Math.hypot(width, height) * 0.62
-  );
-  vig.addColorStop(0, "rgba(0, 0, 0, 0)");
-  vig.addColorStop(1, "rgba(3, 5, 12, 0.54)");
-  ctx.fillStyle = vig;
-  ctx.fillRect(-36, -36, width + 72, height + 72);
-  ctx.restore();
+  // Single low-cost shade keeps fine gold lines distinct against the painting.
+  ctx.fillStyle = majorIndex === 10 ? "rgba(26,12,37,.47)" : "rgba(4,10,31,.31)";
+  ctx.fillRect(-36,-36,width+72,height+72);
 }
 
 // ============================================================================
@@ -480,7 +446,7 @@ export function drawFlappingMythicBird(
   // 1. Radiant Mythic Aureole Halo behind the bird
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
-  ctx.globalAlpha = alpha * (0.7 + 0.16 * Math.sin(flapPhase));
+  ctx.globalAlpha = alpha * (0.34 + 0.09 * Math.sin(flapPhase));
   const haloR = drawW * 0.46;
   const hGrad = ctx.createRadialGradient(0, -drawH * 0.04, drawW * 0.04, 0, 0, haloR);
   hGrad.addColorStop(0, "rgba(255, 254, 242, 0.58)");
@@ -556,13 +522,13 @@ export function drawFlappingMythicBird(
       // Generous local bounding box so flapping wingtips never clip!
       const boxW = drawW * 1.24;
       const boxH = drawH * 1.62;
-      const renderScale = Math.min(window.devicePixelRatio || 1, 1.5);
+      const renderScale = Math.min(ctx.canvas.width / Math.max(1, window.innerWidth), 1.5, Math.sqrt(720000 / (boxW * boxH)));
       const pw = Math.min(1280, Math.max(128, Math.ceil(boxW * renderScale)));
       const ph = Math.min(1024, Math.max(128, Math.ceil(boxH * renderScale)));
 
       if (pw > canvas.width || ph > canvas.height) {
-        canvas.width = Math.max(canvas.width, pw);
-        canvas.height = Math.max(canvas.height, ph);
+        canvas.width = Math.max(canvas.width, Math.ceil(pw / 128) * 128);
+        canvas.height = Math.max(canvas.height, Math.ceil(ph / 128) * 128);
       }
 
       const vpY = canvas.height - ph;
@@ -597,13 +563,6 @@ export function drawFlappingMythicBird(
 
       // Composite crisp deformed mythic bird onto the 2D canvas
       ctx.drawImage(canvas, 0, 0, pw, ph, -boxW * 0.5, -boxH * 0.5, boxW, boxH);
-
-      // Subtle glowing rim pass
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = 0.16 + 0.08 * Math.sin(flapPhase + 0.6);
-      ctx.drawImage(canvas, 0, 0, pw, ph, -boxW * 0.5, -boxH * 0.5, boxW, boxH);
-      ctx.restore();
 
       drewGL = true;
     }
@@ -1090,11 +1049,25 @@ export function drawMythicRealmDragon(
   const glCtx = getMythicDragonGL();
   if (glCtx && !glCtx.gl.isContextLost()) {
     const { gl, canvas } = glCtx;
-    const pw = Math.max(1, Math.round(opts.width * opts.dpr));
-    const ph = Math.max(1, Math.round(opts.height * opts.dpr));
+    // Limit the WebGL copy to the visible spine plus the widest scale.
+    let left = opts.width, top = opts.height, right = 0, bottom = 0;
+    for (let i = 0; i < SPINE_COUNT; i++) {
+      const { x, y } = scratchNodes[i];
+      const r = opts.bodyHeightPx * scratchScales[i] * 0.5 + 2;
+      left = Math.min(left, x - r);
+      right = Math.max(right, x + r);
+      top = Math.min(top, y - r);
+      bottom = Math.max(bottom, y + r);
+    }
+    left = Math.max(0, Math.floor(left));
+    top = Math.max(0, Math.floor(top));
+    const boxW = Math.max(1, Math.ceil(Math.min(right, opts.width) - left));
+    const boxH = Math.max(1, Math.ceil(Math.min(bottom, opts.height) - top));
+    const pw = Math.max(1, Math.round(boxW * opts.dpr));
+    const ph = Math.max(1, Math.round(boxH * opts.dpr));
     if (pw > canvas.width || ph > canvas.height) {
-      canvas.width = Math.max(canvas.width, pw);
-      canvas.height = Math.max(canvas.height, ph);
+      canvas.width = Math.max(canvas.width, Math.ceil(pw / 128) * 128);
+      canvas.height = Math.max(canvas.height, Math.ceil(ph / 128) * 128);
     }
     if (!glCtx.texUploaded) {
       gl.bindTexture(gl.TEXTURE_2D, glCtx.tex);
@@ -1118,13 +1091,13 @@ export function drawMythicRealmDragon(
       const dorsalH = bodyHalfH * ls * Math.max(0.74, 1 - outwardBend * 0.42);
       const bellyH = bodyHalfH * ls * Math.max(0.68, 1 - inwardBend * 0.56);
 
-      verts[ptr++] = n.x + n.ty * dorsalH;
-      verts[ptr++] = n.y - n.tx * dorsalH;
+      verts[ptr++] = n.x - left + n.ty * dorsalH;
+      verts[ptr++] = n.y - top - n.tx * dorsalH;
       verts[ptr++] = u;
       verts[ptr++] = 0.0;
 
-      verts[ptr++] = n.x - n.ty * bellyH;
-      verts[ptr++] = n.y + n.tx * bellyH;
+      verts[ptr++] = n.x - left - n.ty * bellyH;
+      verts[ptr++] = n.y - top + n.tx * bellyH;
       verts[ptr++] = u;
       verts[ptr++] = 1.0;
     }
@@ -1150,7 +1123,7 @@ export function drawMythicRealmDragon(
     gl.enableVertexAttribArray(glCtx.aUv);
     gl.vertexAttribPointer(glCtx.aUv, 2, gl.FLOAT, false, 16, 8);
 
-    if (glCtx.uRes) gl.uniform2f(glCtx.uRes, opts.width, opts.height);
+    if (glCtx.uRes) gl.uniform2f(glCtx.uRes, boxW, boxH);
     if (glCtx.uTime) gl.uniform1f(glCtx.uTime, opts.t + phase);
     if (glCtx.uAlpha) gl.uniform1f(glCtx.uAlpha, opts.alpha);
     if (glCtx.uTint) gl.uniform3f(glCtx.uTint, spec.tintRgb[0], spec.tintRgb[1], spec.tintRgb[2]);
@@ -1158,7 +1131,7 @@ export function drawMythicRealmDragon(
     if (glCtx.uMix) gl.uniform1f(glCtx.uMix, spec.blendStrength);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, SPINE_COUNT * 2);
-    ctx.drawImage(canvas, 0, 0, pw, ph, 0, 0, opts.width, opts.height);
+    ctx.drawImage(canvas, 0, 0, pw, ph, left, top, boxW, boxH);
     drewGL = true;
   }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { Garden, DailyVow } from "./DaoGarden";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { audioEngine, extractYouTubeId } from "@/lib/audio";
 import { pipTimer } from "@/lib/pipTimer";
@@ -97,6 +98,7 @@ export function PomodoroAltar({
   const [remainingSeconds, setRemainingSeconds] = useState<number>(
     plannedMinutes * 60
   );
+  const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sideTab, setSideTab] = useState<"tasks" | "fellows" | "leaderboard">("tasks");
   const [taskPickerOpen, setTaskPickerOpen] = useState(false);
@@ -284,16 +286,17 @@ export function PomodoroAltar({
             "Notification" in window &&
             Notification.permission === "granted"
           ) {
-            new Notification("Tĩnh Tâm Tiên Lộ — Hết giờ bế quan!", {
+            try { new Notification("Tĩnh Tâm Tiên Lộ — Hết giờ bế quan!", {
               body:
                 data.mode === "FOCUS"
                   ? `Đạo hữu vừa nhận +${data.expEarned} Linh Khí.`
                   : "Đã hết giờ điều tức!",
-            });
+            }); } catch { /* Some mobile browsers only support service worker notifications. */ }
           }
           await onRefreshAll();
         } else {
-          onNotify(data.error || "Chưa thể hoàn thành phiên.");
+          if (res.status === 409) await onRefreshAll();
+          else onNotify(data.error || "Chưa thể hoàn thành phiên.");
         }
       } catch {
         onNotify("Lỗi kết nối khi ghi nhận phiên bế quan.");
@@ -393,6 +396,8 @@ export function PomodoroAltar({
   ]);
 
   async function handleStart() {
+    if (busy || activeSession) return;
+    setBusy(true);
     if (
       typeof window !== "undefined" &&
       "Notification" in window &&
@@ -408,7 +413,7 @@ export function PomodoroAltar({
         ? user.preferences.shortBreakMinutes
         : user.preferences.longBreakMinutes;
 
-    const chosenTask = tasks.find((t) => t.id === selectedTaskId) || null;
+    const chosenTask = mode === "FOCUS" ? tasks.find((t) => t.id === selectedTaskId && t.status === "TODO") : null;
     const tempId = `temp_${Date.now()}`;
 
     // 0ms Optimistic timer start + defer bell slightly so first-time AudioContext init never hitches click paint
@@ -425,7 +430,7 @@ export function PomodoroAltar({
       expEarned: 0,
       stonesEarned: 0,
       contributionEarned: 0,
-      taskId: mode === "FOCUS" && selectedTaskId ? selectedTaskId : null,
+      taskId: chosenTask?.id ?? null,
       task: chosenTask ? { id: chosenTask.id, title: chosenTask.title } : null,
     });
 
@@ -436,7 +441,7 @@ export function PomodoroAltar({
         body: JSON.stringify({
           mode,
           plannedMinutes: mins,
-          taskId: mode === "FOCUS" && selectedTaskId ? selectedTaskId : null,
+          taskId: chosenTask?.id ?? null,
         }),
       });
       const data = await res.json();
@@ -451,6 +456,8 @@ export function PomodoroAltar({
     } catch {
       setActiveSession(null);
       onNotify("Lỗi kết nối khi bắt đầu bế quan.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -573,6 +580,7 @@ export function PomodoroAltar({
         setTasks((prev) =>
           prev.map((t) => (t.id === tempTask.id ? data.task : t))
         );
+        setSelectedTaskId(id=>id===tempTask.id?data.task.id:id);
       } else {
         setTasks((prev) => prev.filter((t) => t.id !== tempTask.id));
       }
@@ -671,6 +679,7 @@ export function PomodoroAltar({
       <div className={`grid-meditation ${zenMode ? "is-zen" : ""}`}>
         {/* Left: Sculpted Celestial Pomodoro Altar */}
         <section className={`surface altar-panel ${zenMode ? "is-zen-altar" : ""}`}>
+          <Garden key={user.id} user={user} progress={clampedProgress} running={isRunning && mode === "FOCUS"} />
           <div className="altar-topbar">
             <div className="mode-switch">
               <button
@@ -1003,12 +1012,17 @@ export function PomodoroAltar({
                 min={1}
                 max={180}
                 className="custom-min-input font-mono"
-                value={plannedMinutes}
-                onChange={(e) =>
-                  setPlannedMinutes(
-                    Math.max(1, Math.min(180, Number(e.target.value) || 25))
-                  )
-                }
+                value={draft ?? plannedMinutes}
+                onChange={(e) => {
+                  const value=e.target.value;
+                  setDraft(value);
+                  if(value && Number.isInteger(+value) && +value>=1 && +value<=180) setPlannedMinutes(+value);
+                }}
+                onBlur={() => {
+                  if (draft && Number.isFinite(+draft)) setPlannedMinutes(Math.min(180,Math.max(1,Math.round(+draft))));
+                  setDraft(null);
+                }}
+                onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur()}}
                 aria-label="Số phút tùy chỉnh"
                 title="Tự nhập số phút bế quan (1–180)"
               />
@@ -1088,7 +1102,7 @@ export function PomodoroAltar({
                 type="button"
                 className="btn btn-primary altar-start-btn"
                 onClick={handleStart}
-                disabled={busy}
+                disabled={busy || selectedTaskId.startsWith("temp_task_")}
                 id="btn-start-session"
               >
                 <Play size={18} />
@@ -1478,6 +1492,7 @@ export function PomodoroAltar({
         {/* Right: Unified 3-Tab Companion Sanctuary Panel (Hidden in Zen Focus Mode) */}
         {!zenMode && (
           <aside className="surface companion-panel" aria-label="Bảng Đồng Hành Tu Luyện">
+            <DailyVow key={user.id} user={user} today={todayVnKey}/>
             <div className="companion-tabs" role="tablist">
               <button
                 type="button"

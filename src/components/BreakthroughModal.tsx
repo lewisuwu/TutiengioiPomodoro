@@ -51,8 +51,9 @@ export function BreakthroughModal({
   onNotify,
 }: BreakthroughModalProps) {
   const initialMajor =
-    previewRealmMajor ?? user.nextRealm?.majorIndex ?? user.realm.majorIndex ?? 10;
-  const initialLevel = user.nextRealm?.level ?? user.realmLevel ?? 46;
+    previewRealmMajor ?? user.nextRealm?.majorIndex ?? (previewOutcome ? 3 : user.realm.majorIndex ?? 10);
+  const initialTheme = getRealmBreakthroughTheme(initialMajor);
+  const initialLevel = previewOutcome ? initialTheme.sampleLevel : user.nextRealm?.level ?? user.realmLevel ?? 46;
 
   const [phase, setPhase] = useState<ModalPhase>(
     previewOutcome ? "lightning" : "confirm"
@@ -61,8 +62,11 @@ export function BreakthroughModal({
   const [subText, setSubText] = useState("");
   const [boostSteps, setBoostSteps] = useState(0);
   const [vfxRunKey, setVfxRunKey] = useState(1);
-  const [cardRevealed, setCardRevealed] = useState(!previewOutcome);
-  const [cardMinimized, setCardMinimized] = useState(false);
+  // A fresh animation run starts with its own reveal timer.
+  const [revealedRun, setRevealedRun] = useState(0);
+  const [minimizedRun, setMinimizedRun] = useState(0);
+  const cardRevealed = phase === "confirm" || phase === "lightning" || revealedRun === vfxRunKey;
+  const cardMinimized = minimizedRun === vfxRunKey;
   const [activeMajorIndex, setActiveMajorIndex] = useState<number>(
     Math.max(1, Math.min(10, initialMajor || 1))
   );
@@ -70,7 +74,7 @@ export function BreakthroughModal({
     Math.max(1, initialLevel || 1)
   );
   const [achievedRealmName, setAchievedRealmName] = useState<string>(
-    user.nextRealm?.fullName || getRealmBreakthroughTheme(initialMajor).sampleFullName
+    previewOutcome ? initialTheme.sampleFullName : user.nextRealm?.fullName || initialTheme.sampleFullName
   );
 
   const realmTheme = getRealmBreakthroughTheme(activeMajorIndex);
@@ -80,17 +84,19 @@ export function BreakthroughModal({
     preloadRealmCinemaAssets(activeMajorIndex, previewOutcome === "success");
   }, [activeMajorIndex, previewOutcome]);
 
+  useEffect(() => {
+    if (phase !== "success" || !previewOutcome) return;
+    const active = document.querySelector<HTMLElement>(".realm-preview-pill.is-active");
+    if (active && active.parentElement) {
+      active.parentElement.scrollLeft = active.offsetLeft - (active.parentElement.clientWidth - active.offsetWidth) / 2;
+    }
+  }, [activeMajorIndex, phase, previewOutcome]);
+
   // Full 3.6-4.0s unobstructed cinema showcase when entering a new Realm Ascension Stage
   useEffect(() => {
-    if (phase === "confirm" || phase === "lightning") {
-      setCardRevealed(true);
-      setCardMinimized(false);
-      return;
-    }
-    setCardRevealed(false);
-    setCardMinimized(false);
+    if (phase === "confirm" || phase === "lightning") return;
     const delayMs = phase === "fail" ? 1100 : realmTheme.cinemaDurationMs;
-    const t = setTimeout(() => setCardRevealed(true), delayMs);
+    const t = setTimeout(() => setRevealedRun(vfxRunKey), delayMs);
     return () => clearTimeout(t);
   }, [phase, vfxRunKey, realmTheme.cinemaDurationMs]);
 
@@ -101,16 +107,13 @@ export function BreakthroughModal({
       Math.min(10, previewRealmMajor ?? user.nextRealm?.majorIndex ?? 3)
     );
     const theme = getRealmBreakthroughTheme(targetMajor);
-    preloadRealmCinemaAssets(targetMajor, true);
-    setActiveMajorIndex(targetMajor);
-    setActiveRealmLevel(theme.sampleLevel);
-    setAchievedRealmName(theme.sampleFullName);
-    setPhase("lightning");
-    setVfxRunKey((k) => k + 1);
     if (user.preferences.soundEnabled) {
       audioEngine.playThunder(true);
     }
     const t = setTimeout(() => {
+      setActiveMajorIndex(targetMajor);
+      setActiveRealmLevel(theme.sampleLevel);
+      setAchievedRealmName(theme.sampleFullName);
       if (previewOutcome === "success") {
         setPhase("success");
         setVfxRunKey((k) => k + 1);
@@ -278,6 +281,7 @@ export function BreakthroughModal({
       <BreakthroughVfxCanvas
         phase={phase}
         runKey={vfxRunKey}
+        covered={cardRevealed && !cardMinimized}
         targetMajorIndex={activeMajorIndex}
         targetRealmLevel={activeRealmLevel}
       />
@@ -306,8 +310,8 @@ export function BreakthroughModal({
           type="button"
           className="btn realm-restore-card-btn"
           onClick={() => {
-            setCardRevealed(true);
-            setCardMinimized(false);
+            setRevealedRun(vfxRunKey);
+            setMinimizedRun(0);
           }}
         >
           <Eye size={15} />
@@ -571,7 +575,7 @@ export function BreakthroughModal({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => setCardMinimized(true)}
+                onClick={() => setMinimizedRun(vfxRunKey)}
                 id="btn-breakthrough-hide-card"
                 title="Ẩn bảng để ngắm trọn hiệu ứng cảnh giới"
               >

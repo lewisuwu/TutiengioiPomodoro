@@ -1263,7 +1263,7 @@ export function TuTienApp() {
                     id="nav-tab-world"
                   >
                     <Compass size={15} />
-                    Tông Môn & Bot
+                    Tông Môn
                   </button>
                   <button
                     type="button"
@@ -1272,7 +1272,7 @@ export function TuTienApp() {
                     id="nav-tab-codex"
                   >
                     <BookOpen size={15} />
-                    9 Cảnh Giới
+                    Tiên Lộ
                   </button>
                   <button
                     type="button"
@@ -1281,7 +1281,7 @@ export function TuTienApp() {
                     id="nav-tab-settings"
                   >
                     <Sliders size={15} />
-                    Động Phủ & Sao Lưu
+                    Động Phủ
                   </button>
                   {user.isThienDao && (
                     <button

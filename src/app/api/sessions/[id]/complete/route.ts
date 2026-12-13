@@ -1,12 +1,17 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { calculateFocusExp, getNextRealm, parsePreferences } from "@/lib/realms";
+import {
+  getVietnamDateKey,
+  calculateFocusExp,
+  getNextRealm,
+  parsePreferences,
+} from "@/lib/realms";
 import { maybeAutoBackupToDrive } from "@/lib/driveBackup";
 
 export async function POST(
   _request: Request,
-  context: { params: Promise<{ id: string }> }
+  context: { params: Promise<{ id: string }> },
 ) {
   try {
     const user = await getCurrentUser();
@@ -22,20 +27,20 @@ export async function POST(
     if (!session) {
       return NextResponse.json(
         { error: "Không tìm thấy phiên bế quan." },
-        { status: 404 }
+        { status: 404 },
       );
     }
 
     if (session.status !== "IN_PROGRESS") {
       return NextResponse.json(
         { error: "Phiên bế quan này đã kết thúc trước đó." },
-        { status: 400 }
+        { status: 409 },
       );
     }
 
     const now = new Date();
     const elapsedSeconds = Math.floor(
-      (now.getTime() - session.startedAt.getTime()) / 1000
+      (now.getTime() - session.startedAt.getTime()) / 1000,
     );
     const requiredSeconds = Math.max(10, session.plannedMinutes * 60 - 10);
 
@@ -44,7 +49,7 @@ export async function POST(
         {
           error: `Chưa đủ thời gian bế quan (còn thiếu ${requiredSeconds - elapsedSeconds} giây).`,
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -55,10 +60,10 @@ export async function POST(
     let newLastFocusDate = user.lastFocusDate;
 
     if (session.mode === "FOCUS") {
-      const todayIso = now.toISOString().slice(0, 10);
-      const yesterday = new Date(now);
-      yesterday.setDate(now.getDate() - 1);
-      const yesterdayIso = yesterday.toISOString().slice(0, 10);
+      const todayIso = getVietnamDateKey(now);
+      const yesterdayIso = getVietnamDateKey(
+        new Date(now.getTime() - 86400000),
+      );
 
       if (user.lastFocusDate === todayIso) {
         newStreak = Math.max(1, user.streakDays);
@@ -76,109 +81,121 @@ export async function POST(
       for (let i = 0; i < thirtyMinBlocks; i++) {
         stonesEarned += Math.floor(Math.random() * 51);
       }
-      contributionEarned = Math.max(5, Math.round(session.plannedMinutes * 1.2));
+      contributionEarned = Math.max(
+        5,
+        Math.round(session.plannedMinutes * 1.2),
+      );
     }
 
-    await prisma.focusSession.update({
-      where: { id: session.id },
-      data: {
-        status: "COMPLETED",
-        endedAt: now,
-        expEarned,
-        stonesEarned,
-        contributionEarned,
-      },
-    });
+    const result = await prisma.$transaction(async (tx) => {
+      const claim = await tx.focusSession.updateMany({
+        where: { id: session.id, status: "IN_PROGRESS" },
+        data: {
+          status: "COMPLETED",
+          endedAt: now,
+          expEarned,
+          stonesEarned,
+          contributionEarned,
+        },
+      });
+      if (!claim.count)
+        return NextResponse.json(
+          { error: "Phiên đã được xử lý ở cửa sổ khác." },
+          { status: 409 },
+        );
 
-    if (session.mode === "FOCUS") {
-      const prefs = parsePreferences(user.preferences);
-      let nextRealmLevel = user.realmLevel;
-      let restoredFromMortal = false;
-      let nextMortalMinutes = prefs.mortalMinutesDone || 0;
+      if (session.mode === "FOCUS") {
+        const prefs = parsePreferences(user.preferences);
+        let nextRealmLevel = user.realmLevel;
+        let restoredFromMortal = false;
+        let nextMortalMinutes = prefs.mortalMinutesDone || 0;
 
-      if (user.realmLevel === 0) {
-        nextMortalMinutes += session.plannedMinutes;
-        if (nextMortalMinutes >= 30) {
-          nextRealmLevel = 1; // Re-enter Luyện Khí Tầng 1!
-          nextMortalMinutes = 0;
-          restoredFromMortal = true;
+        if (user.realmLevel === 0) {
+          nextMortalMinutes += session.plannedMinutes;
+          if (nextMortalMinutes >= 30) {
+            nextRealmLevel = 1; // Re-enter Luyện Khí Tầng 1!
+            nextMortalMinutes = 0;
+            restoredFromMortal = true;
+          }
         }
-      }
 
-      const updatedUser = await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          realmLevel: nextRealmLevel,
-          currentExp: { increment: expEarned },
-          spiritStones: { increment: stonesEarned },
+        const updatedUser = await tx.user.update({
+          where: { id: user.id },
+          data: {
+            realmLevel: nextRealmLevel,
+            currentExp: { increment: expEarned },
+            spiritStones: { increment: stonesEarned },
+            streakDays: newStreak,
+            lastFocusDate: newLastFocusDate,
+            preferences: JSON.stringify({
+              ...prefs,
+              mortalMinutesDone: nextMortalMinutes,
+            }),
+          },
+        });
+
+        if (session.taskId) {
+          await tx.task.update({
+            where: { id: session.taskId },
+            data: { completedSessions: { increment: 1 } },
+          });
+        }
+
+        if (user.sectId) {
+          await tx.sect.update({
+            where: { id: user.sectId },
+            data: { totalContribution: { increment: contributionEarned } },
+          });
+        }
+
+        await tx.worldLog.create({
+          data: {
+            userId: user.id,
+            sectName: user.sect?.name ?? null,
+            eventType: restoredFromMortal ? "BREAKTHROUGH" : "SESSION_DONE",
+            message: restoredFromMortal
+              ? `Đạo hữu ${user.daoHieu} đã hoàn thành đủ 30 phút tĩnh tâm, khôi phục linh căn tái nhập Luyện Khí Tầng 1!`
+              : `${user.daoHieu} (${user.sect?.name ?? "Tán Tu"}) hoàn thành ${session.plannedMinutes} phút bế quan, thu hoạch +${expEarned} Linh Khí và +${contributionEarned} Cống Hiến.`,
+          },
+        });
+
+        const nextRealm = getNextRealm(updatedUser.realmLevel);
+        const canBreakthrough =
+          updatedUser.realmLevel > 0 && nextRealm
+            ? updatedUser.currentExp >= nextRealm.requiredExp
+            : false;
+
+        return NextResponse.json({
+          ok: true,
+          mode: session.mode,
+          expEarned,
+          stonesEarned,
+          contributionEarned,
+          newExp: updatedUser.currentExp,
           streakDays: newStreak,
-          lastFocusDate: newLastFocusDate,
-          preferences: JSON.stringify({
-            ...prefs,
-            mortalMinutesDone: nextMortalMinutes,
-          }),
-        },
-      });
-
-      if (session.taskId) {
-        await prisma.task.update({
-          where: { id: session.taskId },
-          data: { completedSessions: { increment: 1 } },
+          canBreakthrough,
+          restoredFromMortal,
+          mortalMinutesDone: nextMortalMinutes,
         });
       }
-
-      if (user.sectId) {
-        await prisma.sect.update({
-          where: { id: user.sectId },
-          data: { totalContribution: { increment: contributionEarned } },
-        });
-      }
-
-      await prisma.worldLog.create({
-        data: {
-          userId: user.id,
-          sectName: user.sect?.name ?? null,
-          eventType: restoredFromMortal ? "BREAKTHROUGH" : "SESSION_DONE",
-          message: restoredFromMortal
-            ? `Đạo hữu ${user.daoHieu} đã hoàn thành đủ 30 phút tĩnh tâm, khôi phục linh căn tái nhập Luyện Khí Tầng 1!`
-            : `${user.daoHieu} (${user.sect?.name ?? "Tán Tu"}) hoàn thành ${session.plannedMinutes} phút bế quan, thu hoạch +${expEarned} Linh Khí và +${contributionEarned} Cống Hiến.`,
-        },
-      });
-
-      const nextRealm = getNextRealm(updatedUser.realmLevel);
-      const canBreakthrough =
-        updatedUser.realmLevel > 0 && nextRealm
-          ? updatedUser.currentExp >= nextRealm.requiredExp
-          : false;
-      void maybeAutoBackupToDrive(user.id);
 
       return NextResponse.json({
         ok: true,
         mode: session.mode,
-        expEarned,
-        stonesEarned,
-        contributionEarned,
-        newExp: updatedUser.currentExp,
-        streakDays: newStreak,
-        canBreakthrough,
-        restoredFromMortal,
-        mortalMinutesDone: nextMortalMinutes,
+        expEarned: 0,
+        stonesEarned: 0,
+        contributionEarned: 0,
+        canBreakthrough: false,
       });
-    }
-
-    return NextResponse.json({
-      ok: true,
-      mode: session.mode,
-      expEarned: 0,
-      stonesEarned: 0,
-      contributionEarned: 0,
-      canBreakthrough: false,
     });
+    if (result.ok && session.mode === "FOCUS")
+      void maybeAutoBackupToDrive(user.id);
+    return result;
   } catch (err) {
     console.error("Complete session error:", err);
     return NextResponse.json(
       { error: "Không thể hoàn thành phiên bế quan." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
