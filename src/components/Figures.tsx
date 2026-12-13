@@ -88,6 +88,8 @@ function pointer(color:string,kind:string){
  return 'url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
 }
 const cursors=jewelry.map(([id,label,color,kind])=>({id,label,color,url:kind?pointer(color,kind):""}));
+import {smallCursorFrames,largeCursorFrames} from "./cursorSizesV15";
+const readPointerPref=(key:string,fallback:string)=>{try{return localStorage.getItem(key)||fallback}catch{return fallback}};
 let cleanup=()=>{};
 export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
  cleanup();
@@ -102,7 +104,8 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
     const reduced=matchMedia("(prefers-reduced-motion:reduce)").matches;
     let alive=true;
     const host=()=>{const m=document.querySelectorAll("dialog[open]");return (m[m.length-1] as HTMLElement)||document.body};
-    const frames=companionCursorFrames[Number(id.slice(5))];
+    let size="64";try{size=localStorage.getItem("cursor-size."+owner)||"64"}catch{}
+    const frames=(size==="48"?smallCursorFrames:size==="80"?largeCursorFrames:companionCursorFrames)[Number(id.slice(5))];
     let timers:number[]=[];
     const hearts=new Set<HTMLElement>();
     const clearTimers=()=>{timers.forEach(t=>clearTimeout(t));timers=[]};
@@ -121,7 +124,7 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
       const steps:[number,number][]=[[2,65],[3,125],[0,190]];
       steps.forEach(([idx,ms])=>timers.push(window.setTimeout(()=>{if(alive&&activeFrames)root.style.setProperty("--pal-cursor",activeFrames[idx])},ms)));
       if(hearts.size>=8){const old=hearts.values().next().value;if(old){old.remove();hearts.delete(old)}}
-      const heart=document.createElement("i");heart.className="pal-love";heart.textContent="♥";heart.setAttribute("aria-hidden","true");
+      const heart=document.createElement("i");heart.className="pal-love";let fx="♥";try{fx=localStorage.getItem("cursor-fx."+owner)||"♥"}catch{} if(fx==="off")return;heart.textContent=fx;heart.setAttribute("aria-hidden","true");
       heart.style.left=e.clientX+"px";heart.style.top=e.clientY+"px";host().append(heart);hearts.add(heart);
       const animation=heart.animate([{transform:"translate(-6px,-18px) scale(.7)"},{transform:"translate(0px,-48px)",opacity:0}],420);
       animation.onfinish=()=>{heart.remove();hearts.delete(heart)};
@@ -152,12 +155,12 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
 export function PointerPicker({owner,minutes,master}:{owner:string;minutes:number;master:boolean}){
  const [chosen,choose]=useState(()=>{try{return localStorage.getItem("pointer."+owner)||"default"}catch{return "default"}});
  const [spark,toggle]=useState(()=>{try{return localStorage.getItem("spark."+owner)==="on"}catch{return false}});
- return <section className="surface"><h2>Pháp khí con trỏ</h2><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi pháp khí hoặc chấm kim quang giữa linh thú là điểm bấm.</p>
+ return <section className="surface"><h2>Pháp khí con trỏ</h2><label>Kích thước <select defaultValue={readPointerPref("cursor-size."+owner,"64")} onChange={e=>{try{localStorage.setItem("cursor-size."+owner,e.target.value)}catch{}applyPointer(owner,chosen,minutes,master)}}>{[48,64,80].map(n=><option key={n}>{n}</option>)}</select></label><label> Hiệu ứng click <select defaultValue={readPointerPref("cursor-fx."+owner,"♥")} onChange={e=>{try{localStorage.setItem("cursor-fx."+owner,e.target.value)}catch{}applyPointer(owner,chosen,minutes,master)}}>{["♥","✦","❀","off"].map(n=><option key={n}>{n}</option>)}</select></label><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi pháp khí hoặc chấm kim quang giữa linh thú là điểm bấm.</p>
  <div className="pointer-list">{cursors.map(c=><button type="button" key={c.id} aria-pressed={chosen===c.id} onClick={()=>{
  choose(c.id);applyPointer(owner,c.id,minutes,master);try{localStorage.setItem("pointer."+owner,c.id)}catch{}
  }}><i style={{backgroundImage:c.url||"none"}}>{!c.url?"↖":""}</i>{c.label}</button>)}</div>
  <details className="cursor-collection"><summary>Con trỏ bạn đồng hành · {gallery.filter(c=>master||minutes>=c.at).length}/{gallery.length}</summary>
- <p>Chọn một bạn đã mở để đồng hóa trực tiếp thành con trỏ chuột. Khung con trỏ 64 px · nhún và thả tim ngay khi nhấn chuột trái.</p>
+ <p>Chọn một bạn đã mở để đồng hóa trực tiếp thành con trỏ chuột. Khung con trỏ 48–80 px · nhún và thả tim ngay khi nhấn chuột trái.</p>
  <div className="pointer-list">{gallery.map(c=>{
    const ready=master||minutes>=c.at;
    return <button type="button" key={c.art} disabled={!ready} aria-pressed={chosen===c.art&&ready} onClick={()=>{

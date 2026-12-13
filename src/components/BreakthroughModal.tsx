@@ -58,6 +58,7 @@ export function BreakthroughModal({
   const [phase, setPhase] = useState<ModalPhase>(
     previewOutcome ? "lightning" : "confirm"
   );
+  const [skip, setSkip] = useState(false);
   const [resultText, setResultText] = useState("");
   const [subText, setSubText] = useState("");
   const [boostSteps, setBoostSteps] = useState(0);
@@ -65,7 +66,7 @@ export function BreakthroughModal({
   // A fresh animation run starts with its own reveal timer.
   const [revealedRun, setRevealedRun] = useState(0);
   const [minimizedRun, setMinimizedRun] = useState(0);
-  const cardRevealed = phase === "confirm" || phase === "lightning" || revealedRun === vfxRunKey;
+  const cardRevealed = skip || phase === "confirm" || phase === "lightning" || revealedRun === vfxRunKey;
   const cardMinimized = minimizedRun === vfxRunKey;
   const [activeMajorIndex, setActiveMajorIndex] = useState<number>(
     Math.max(1, Math.min(10, initialMajor || 1))
@@ -163,6 +164,7 @@ export function BreakthroughModal({
 
   function replayClimaxVfx() {
     if (phase !== "success" && phase !== "fail") return;
+    setSkip(false);
     setVfxRunKey((k) => k + 1);
     if (user.preferences.soundEnabled) {
       if (phase === "success") audioEngine.playSwordAscension(activeMajorIndex);
@@ -184,6 +186,7 @@ export function BreakthroughModal({
   }
 
   async function handleConfirmBreakthrough() {
+    setSkip(false);
     if (!canAttempt || !nextRealm) return;
 
     // Phase 1: Heavenly Lightning Tribulation strikes!
@@ -278,13 +281,15 @@ export function BreakthroughModal({
       aria-label="Đột phá cảnh giới"
     >
       {/* Full-Screen 60fps 10-Realm Ascension Stage, Lightning Tribulation & Sword Shatter VFX */}
-      <BreakthroughVfxCanvas
+      {!skip && <BreakthroughVfxCanvas
         phase={phase}
         runKey={vfxRunKey}
         covered={phase !== "lightning" && cardRevealed && !cardMinimized}
         targetMajorIndex={activeMajorIndex}
         targetRealmLevel={activeRealmLevel}
-      />
+      />}
+      {!skip && phase !== "confirm" && <button type="button" className="btn btn-secondary v15-skip" onClick={()=>setSkip(true)}>Bỏ qua hình ảnh</button>}
+      {!skip && phase === "success" && <div className="v15-heaven-gate" aria-hidden="true"><i/><i/><span>天門</span></div>}
 
       {/* Full-Screen Cinematic Realm Title Banner on Success Scene Cut */}
       {phase === "success" && (
@@ -335,7 +340,7 @@ export function BreakthroughModal({
 
       {phase === "lightning" && (
         <div role="status" style={{position:"absolute",bottom:"8%",left:0,width:"100%",textAlign:"center",zIndex:5,color:"#ffe3a2",textShadow:"0 2px 8px #000"}}>
-          <h2 className="font-serif" style={{letterSpacing:".1em"}}>Cửu Thiên Lôi Kiếp</h2>
+          <h2 className="font-serif" style={{letterSpacing:".1em"}}>{["Thanh Lôi Kiếp","Kim Lôi Kiếp","Hỏa Lôi Kiếp","Tâm Ma Kiếp","Tử Lôi Kiếp","Hư Không Kiếp","Vạn Kiếm Kiếp","Thần Long Kiếp","Cửu Thiên Lôi Kiếp","Phi Thăng Thiên Kiếp"][activeMajorIndex-1]}</h2>
           <div className="tribulation-v14-stage" style={{color:realmTheme.titleColor}}>{realmTheme.majorName} · {realmTheme.emblem}</div>
           <div className="tribulation-v14-progress" aria-hidden="true"><i /></div>
           <span>01 Tụ linh · 02 Lôi vân · 03 Thiên lôi · 04 Phá cảnh</span>

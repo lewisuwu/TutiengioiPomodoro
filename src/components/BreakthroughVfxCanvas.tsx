@@ -945,7 +945,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
     const motes: SparkMote[] = [];
     const shockwaves: ShockwaveRing[] = [];
 
-    const lite = document.documentElement.classList.contains("perf-lite");
+    const lite = document.documentElement.classList.contains("perf-lite") || ["low","medium"].includes(document.documentElement.dataset.v15Quality || "");
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const tier = Math.max(1,Math.min(10,targetMajorIndex));
     const power = .48 + tier * .052;

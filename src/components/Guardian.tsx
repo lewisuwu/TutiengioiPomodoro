@@ -53,7 +53,7 @@ export function Guardian({owner,minutes,running,master}:{master:boolean;owner:st
   return <>
     <button type="button" className="spirit-perch" aria-label={"Mở Bạn đồng hành, hộ pháp "+active.name}
       onClick={()=>{open(true);book.current?.showModal()}}>
-      <Portrait art={active.art}/><span>Bạn đồng hành</span>{running&&<Thoughts/>}
+      <Portrait art={active.art}/><span>{running?"Đang hộ pháp ✧":"Tĩnh dưỡng ☾"}</span>{running&&<Thoughts/>}
     </button>
     <dialog ref={book} className="spirit-book" aria-label="Bạn đồng hành" onKeyDown={e=>e.stopPropagation()}>
       <form method="dialog"><button aria-label="Đóng">×</button></form>

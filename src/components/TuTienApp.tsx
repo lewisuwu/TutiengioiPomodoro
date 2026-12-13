@@ -12,6 +12,7 @@ import type {
 } from "@/lib/types";
 import {applyPointer} from "./Figures";
 import { AuthGate, type AuthPayload } from "./AuthGate";
+import { ExpandedVisuals } from "./ExpandedVisuals";
 import { PomodoroAltar } from "./PomodoroAltar";
 import { WorldPlaza } from "./WorldPlaza";
 import { CultivationCodex } from "./CultivationCodex";
@@ -1414,6 +1415,7 @@ export function TuTienApp() {
           </header>
         )}
 
+        <ExpandedVisuals key={user.id} user={user} session={activeSession} onPreview={(major,outcome)=>{setBreakthroughPreviewRealmMajor(major);setBreakthroughPreviewOutcome(outcome);setBreakthroughModalOpen(true)}} />
         <main className="main-content">
           <div key={tab} className="tab-stage-panel">
             {tab !== "altar" && <div className="jade-scroll"><span aria-hidden="true">道</span><div><strong>{{world:"Vân Hải Tông Môn",codex:"Cửu Thiên Tiên Lộ",settings:"Thanh Tĩnh Động Phủ",thiendao:"Thiên Đạo Điện"}[tab]}</strong><p>{{world:"Một người ngộ đạo, vạn hữu đồng hành.",codex:"Qua từng tầng mây, khắc tên mình giữa tinh hà.",settings:"Chỉnh âm, chọn cảnh, dưỡng một niệm an nhiên.",thiendao:"Giữ cân bằng giữa các cõi."}[tab]}</p></div></div>}
