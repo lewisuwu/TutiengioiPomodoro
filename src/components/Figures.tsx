@@ -51,26 +51,73 @@ function icon(body:string,color:string,size:number){
 }
 const colors:Record<string,string>={shadow:"#7564dc",titan:"#087a97",fox:"#f4759c",sage:"#25ac96"};
 export const figure=(id:string)=>art[id]?icon(art[id],colors[id],160):'url("/images/realms/'+id+'.webp")';
-const options=[
- ["default","Mặc định",""],
- ["blade","Thanh kiếm",'<path fill="url(#p)" stroke="#152438" stroke-width="5" d="M3 3L47 14L106 73L126 53L133 63L115 84L140 107L130 110L103 94L84 110L74 101L94 81L16 36Z"/>'],
- ["lotus","Kim liên",'<path fill="url(#g)" d="M78 100Q7 104 4 29L49 55L45 9L80 48L115 9L111 55L156 29Q153 104 78 100Z"/><path fill="#ffebad" d="M80 7Q34 70 80 99Q126 70 80 7Z"/>'],
- ["jade","Linh ngọc",'<path fill="url(#p)" stroke="#ffd979" stroke-width="6" d="M80 4L130 55L80 106L30 55Z"/>'],
- ["yin","Âm dương",'<circle cx="80" cy="55" r="51" fill="#fff3cd" stroke="#bd8037" stroke-width="4"/><path fill="#182839" d="M80 5A50 50 0 0 0 80 105A25 25 0 0 0 80 55A25 25 0 0 1 80 5"/><circle cx="80" cy="30" r="7"/><circle cx="80" cy="80" r="7" fill="white"/>'],
- ["fox","Linh hồ",art.fox],["sage","Kiếm tiên",art.sage],["shadow","Ảnh nhẫn",art.shadow],["titan","Thiên giáp",art.titan]
+const jewelry=[
+ ["default","Mặc định","",""],
+ ["blade","Băng kiếm","#56d5ff","blade"],
+ ["lotus","Liên hoa","#ff88b8","lotus"],
+ ["jade","Bích ngọc","#38e7ae","gem"],
+ ["yin","Nguyệt thực","#b6a5ff","moon"],
+ ["fox","Hồ hỏa","#ff9046","fire"],
+ ["sage","Kiếm tiên","#ffce60","blade"],
+ ["shadow","Tử tinh","#ae77ff","star"],
+ ["titan","Huyền giáp","#58a0ff","gem"],
+ ["snow","Tuyết liên","#a2ecff","lotus"],
+ ["dawn","Nhật quang","#ffd681","star"],
+ ["ruby","Chu tước","#ff5368","fire"],
+ ["sky","Thanh nguyệt","#68f5e7","moon"]
 ];
-const cursors=options.map(([id,label,body])=>({id,label,url:body?icon('<g transform="translate(22 18) scale(.84)">'+body+'</g><path fill="#ffdf86" stroke="#0c2232" stroke-width="6" d="M4 4L61 22L32 33L18 56Z"/>',colors[id]||"#ef9f40",32):""}));
+const motifs:Record<string,string>={
+ lotus:'<path d="M0 9Q-13 6-12-6Q-4-4 0 3Q4-4 12-6Q13 6 0 9Z"/><path d="M0 9Q-9 0 0-12Q9 0 0 9Z"/>',
+ gem:'<path d="M0-12L9 0L0 12L-9 0Z"/><path fill="#fff9" d="M0-10L-6 0H0L5 1Z"/>',
+ moon:'<path d="M5-10A11 11 0 1 0 11 5Q-5 8 5-10Z"/><path fill="white" d="M7-8L9-4L13-3L9-2L7 2L6-2L2-3L6-4Z"/>',
+ fire:'<path d="M0 11C-12 9-11-2-6-6L-5 0Q1-5-1-14Q13-3 8 6Q6 10 0 11Z"/><path fill="white" d="M0 9Q-5 5 2-2Q6 7 0 9Z"/>',
+ star:'<path d="M0-14L3-4L12 0L3 3L0 14L-3 3L-12 0L-3-4Z"/>',
+ blade:'<path d="M-13 3L-8-3L0-1L8-3L13 3L4 2L2 13H-2L-4 2Z"/><path fill="white" d="M0-6L4 0L0 5L-4 0Z"/>'
+};
+function pointer(color:string,kind:string){
+ const path=kind==="blade"?"M2 2L19 10L33 26L26 33L10 19Z":"M2 2Q9 10 35 19L21 22L17 35Q9 12 2 2Z";
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 48 48">
+ <defs><linearGradient id="a" x2=".7" y2="1"><stop stop-color="white"/><stop offset=".48" stop-color="${color}"/><stop offset="1" stop-color="#18234a"/></linearGradient></defs>
+ <g stroke-linejoin="round"><path d="${path}" stroke="#101934" stroke-width="3.6"/><path d="${path}" fill="url(#a)" stroke="#fff2ca" stroke-width="1.4"/><path fill="#fff" d="M4 4L20 17L20 21Z"/>
+ <g transform="translate(29 29) rotate(-45)" fill="url(#a)" stroke="#0d1a32" stroke-width="3">${motifs[kind]}</g>
+ <g transform="translate(29 29) rotate(-45)" fill="url(#a)" stroke="#ffe4a0" stroke-width="1">${motifs[kind]}</g></g></svg>`;
+ return 'url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
+}
+const cursors=jewelry.map(([id,label,color,kind])=>({id,label,color,url:kind?pointer(color,kind):""}));
+let cleanup=()=>{};
 export function applyPointer(owner?:string,id?:string){
+ cleanup();
  try{id??=localStorage.getItem("pointer."+owner)||""}catch{}
- const url=owner&&cursors.find(c=>c.id===id)?.url;
+ const c=cursors.find(c=>c.id===id);
  const root=document.documentElement;
- root.classList.toggle("magic-pointer",!!url);
- root.style.setProperty("--pointer-art",url?url+" 1 6":"auto");
+ root.classList.toggle("magic-pointer",!!owner&&!!c?.url);
+ root.style.setProperty("--pointer-art",owner&&c?.url?c.url+" 2 2":"auto");
+ if(!owner||!c?.url||!matchMedia("(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)").matches||root.classList.contains("perf-lite"))return;
+ try{if(localStorage.getItem("spark."+owner)==="off")return}catch{}
+ let last=0;
+ const pool=Array.from({length:9},()=>{
+   const star=document.createElement("i");star.className="qi-star";star.style.color=c.color;
+   star.setAttribute("aria-hidden","true");document.body.append(star);return star;
+ });
+ let index=0;
+ const move=(e:PointerEvent)=>{
+   if(e.pointerType!=="mouse"||performance.now()-last<55||e.buttons)return;
+   last=performance.now();
+   const star=pool[index++%pool.length];
+   star.style.left=e.clientX+"px";star.style.top=e.clientY+"px";
+   star.animate([{opacity:.93,transform:"scale(.95)"},{opacity:0,transform:"translateY(12px) rotate(95deg) scale(.12)"}],440);
+ };
+ window.addEventListener("pointermove",move,{passive:true});
+ cleanup=()=>{window.removeEventListener("pointermove",move);pool.forEach(s=>s.remove());cleanup=()=>{}};
 }
 export function PointerPicker({owner}:{owner:string}){
  const [chosen,choose]=useState(()=>{try{return localStorage.getItem("pointer."+owner)||"default"}catch{return "default"}});
- return <section className="surface"><h2>Pháp khí con trỏ</h2><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi vàng là điểm bấm.</p>
+ const [spark,toggle]=useState(()=>{try{return localStorage.getItem("spark."+owner)!=="off"}catch{return true}});
+ return <section className="surface"><h2>Pháp khí con trỏ</h2><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi sáng là điểm bấm.</p>
  <div className="pointer-list">{cursors.map(c=><button type="button" key={c.id} aria-pressed={chosen===c.id} onClick={()=>{
  choose(c.id);applyPointer(owner,c.id);try{localStorage.setItem("pointer."+owner,c.id)}catch{}
- }}><i style={{backgroundImage:c.url||"none"}}>{!c.url?"↖":""}</i>{c.label}</button>)}</div></section>
+ }}><i style={{backgroundImage:c.url||"none"}}>{!c.url?"↖":""}</i>{c.label}</button>)}</div>
+ <label className="trail-toggle"><input type="checkbox" checked={spark} onChange={e=>{
+ const v=e.target.checked;toggle(v);try{localStorage.setItem("spark."+owner,v?"on":"off")}catch{}applyPointer(owner,chosen);
+ }}/> Vệt tinh tú khi di chuột</label></section>
 }
