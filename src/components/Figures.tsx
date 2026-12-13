@@ -100,7 +100,7 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
    if(!matchMedia("(hover:hover) and (pointer:fine)").matches)return;
     let alive=true;
     const reduced=matchMedia("(prefers-reduced-motion:reduce)").matches;
-    // Native OS cursor from the chibi sprite: zero latency, never hidden by <dialog>/top layer.
+    // 32x32 native OS cursor with centered hotspot (16 16): exact 1:1 click sync, zero lag, never hidden by <dialog>.
     const host=()=>{const m=document.querySelectorAll("dialog[open]");return (m[m.length-1] as HTMLElement)||document.body};
     let frames:string[]=[];
     let timers:number[]=[];
@@ -109,9 +109,8 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
       if(e.pointerType!=="mouse"||e.button!==0||reduced)return;
       if(frames.length>1){
         clearTimers();
-        const steps:[number,number][]=[[1,0],[2,65],[3,145],[4,230],[0,310]];
+        const steps:[number,number][]=[[1,16],[2,90],[3,170],[0,250]];
         steps.forEach(([idx,ms])=>{
-          if(ms===0){root.style.setProperty("--pal-cursor",frames[idx]);return}
           timers.push(window.setTimeout(()=>{if(alive)root.style.setProperty("--pal-cursor",frames[idx])},ms));
         });
       }
@@ -122,19 +121,19 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
     cleanup=()=>{alive=false;clearTimers();root.classList.remove("pal-cursor");root.style.removeProperty("--pal-cursor");window.removeEventListener("pointerdown",bounce);cleanup=()=>{}};
     void renderSprite(Number(id.slice(5))).then(img=>{
       if(!alive)return;
-      const S=56,cv=document.createElement("canvas");cv.width=cv.height=S;
+      const S=32,cv=document.createElement("canvas");cv.width=cv.height=S;
       const ctx=cv.getContext("2d");if(!ctx)return;
-      const k=42/Math.max(img.width,img.height),w=img.width*k,h=img.height*k;
-      const poses:[number,number,number,number][]=[[1,1,0,0],[1.18,.74,0,0],[.92,1.12,-5,-.16],[.97,1.06,-6,.1],[1.07,.91,0,0]];
+      const k=26/Math.max(img.width,img.height),w=img.width*k,h=img.height*k;
+      const poses:[number,number,number,number][]=[[1,1,0,0],[1.16,.78,1,0],[.92,1.1,-2,-.15],[1.06,.94,0,0]];
       frames=poses.map(([sx,sy,dy,rot])=>{
         ctx.clearRect(0,0,S,S);
         ctx.save();
-        ctx.translate(S/2,S-6+dy);
+        ctx.translate(S/2,S/2+dy);
         ctx.rotate(rot);
         ctx.scale(sx,sy);
-        ctx.drawImage(img,-w/2,-h,w,h);
+        ctx.drawImage(img,-w/2,-h/2,w,h);
         ctx.restore();
-        return `url(${cv.toDataURL("image/png")}) 12 10`;
+        return `url(${cv.toDataURL("image/png")}) 16 16`;
       });
       root.style.setProperty("--pal-cursor",frames[0]);
       root.classList.remove("magic-pointer");
