@@ -6183,3 +6183,26 @@ html.pal-cursor :disabled{cursor:not-allowed!important}
 html.perf-lite .exp-ribbon-box::after,
 html.perf-lite .progress-track-meridian .progress-fill-flow::after{animation:none!important}
 
+
+/* V14 · Linh thú pháp khí — balanced cards, immediate pressed feedback */
+.cursor-collection{padding:16px;border:1px solid var(--gold-line);border-radius:14px;background:var(--surface-glass-alt)}
+.cursor-collection summary{color:var(--accent-gold);font-size:18px}
+.cursor-collection .pointer-list{grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr));gap:10px;max-height:52vh;padding:8px;scrollbar-width:thin;scrollbar-color:var(--accent-gold) transparent}
+.cursor-collection .pointer-list button{display:grid;grid-template-rows:82px minmax(2.7em,auto) auto;justify-items:center;align-items:center;min-width:0;min-height:154px;padding:10px 6px;border-radius:12px;text-align:center;line-height:1.35;transition:none;animation:none;touch-action:manipulation}
+.cursor-collection .companion-sprite{width:86px;height:80px;max-width:100%;pointer-events:none}
+.cursor-collection .pointer-list button:enabled:hover{border-color:#f2d18c;background:radial-gradient(ellipse at 50% 25%,#285b5c,#081a29)}
+.cursor-collection .pointer-list button:enabled:active{transform:scale(.96);box-shadow:inset 0 0 0 2px #f0cf8c}
+.cursor-collection .pointer-list button[aria-pressed=true]{outline:2px solid #e4c07a;outline-offset:1px}
+.cursor-collection .pointer-list button:focus-visible{outline:3px solid #89e8df;outline-offset:2px}
+.cursor-collection small{font-size:12px;letter-spacing:.02em}
+@media(max-width:600px){.cursor-collection{padding:9px}.cursor-collection .pointer-list{grid-template-columns:repeat(2,minmax(0,1fr));max-height:48vh}}
+@media(prefers-reduced-motion:reduce){.cursor-collection .pointer-list button:active{transform:none}}
+
+/* Immediate visual feedback on press; do not delay action handlers. */
+button:active:not(:disabled){transition-duration:0s!important;transition-delay:0s!important}
+
+.tribulation-v14-stage{font-weight:700;letter-spacing:.08em;margin:.3rem 0}
+.tribulation-v14-progress{height:3px;width:min(320px,70vw);margin:9px auto 10px;background:#f5d89833;border-radius:10px;overflow:hidden}
+.tribulation-v14-progress i{display:block;width:100%;height:100%;background:linear-gradient(90deg,#66cbbb,#f5d898);transform-origin:left;animation:tribulationV14Charge 5.6s linear both}
+@keyframes tribulationV14Charge{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media(prefers-reduced-motion:reduce){.tribulation-v14-progress i{animation:none}}

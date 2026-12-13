@@ -1,6 +1,7 @@
 "use client";
 
 import { drawSpiritKoi } from "./spiritKoi";
+import { getRealmBreakthroughTheme } from "@/lib/realmBreakthroughThemes";
 import React, { useEffect, useRef } from "react";
 import {
   createRealmSceneState,
@@ -946,6 +947,9 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
 
     const lite = document.documentElement.classList.contains("perf-lite");
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const tier = Math.max(1,Math.min(10,targetMajorIndex));
+    const power = .48 + tier * .052;
+    const realmColor = getRealmBreakthroughTheme(tier).accentHex;
     let budget = lite ? 920000 : 2200000;
     let slowFrames = 0;
     const resize = () => {
@@ -984,7 +988,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       isStar: boolean,
       isStreak = false
     ) => {
-      if (phase === "success" && calm) return;
+      if (calm) return;
       if (motes.length >= (lite ? 64 : 140)) motes.shift();
       motes.push({
         x,
@@ -1096,11 +1100,11 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       if (phase === "lightning") {
         const eyeY = height * 0.14;
         const arrayY = height * 0.53;
-        const arrayR = Math.min(width, height) * 0.26;
+        const arrayR = Math.min(width, height) * (0.21 + tier * .005);
         const chargeRatio = clamp01(t / 4.75);
 
         // 1. Storm clouds & swirling Celestial Tribulation Eye reacting dynamically to every flash
-        drawTribulationSkyVortex(ctx, width, height, midX, eyeY, t, calm ? 0 : skyFlash);
+        drawTribulationSkyVortex(ctx, width, height, midX, eyeY, calm ? 0 : t, calm ? 0 : skyFlash);
 
         ctx.save();
         ctx.globalAlpha = calm ? .45 : .52 + skyFlash*.22;
@@ -1114,17 +1118,22 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         ctx.restore();
 
         // 2. Rotating 3-Tier Bagua Thunder Dao Array with live perimeter plasma arcs
-        drawTribulationArray(ctx, midX, arrayY, arrayR, t, chargeRatio, calm ? 0 : skyFlash);
+        drawTribulationArray(ctx, midX, arrayY, arrayR, calm ? 0 : t, chargeRatio, calm ? 0 : skyFlash);
+        // Realm-specific outer seal and gathering qi; no added full-screen flashing.
+        ctx.save();ctx.translate(midX,arrayY);ctx.strokeStyle=realmColor;ctx.globalAlpha=.28+chargeRatio*.32;
+        ctx.lineWidth=1.5;ctx.rotate(calm?0:t*.13);ctx.setLineDash([8,12]);ctx.beginPath();ctx.arc(0,0,arrayR*1.22,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
+        for(let i=0;i<8+tier;i++){const a=i*Math.PI*2/(8+tier);ctx.save();ctx.rotate(a);ctx.strokeRect(arrayR*1.17,-3,6,6);ctx.restore()}
+        ctx.restore();
 
         // Horizontal cloud-to-cloud sheet lightning tearing across the upper storm sky
-        sheetAccum += dt * (lite ? 2.8 : 3 + chargeRatio * 5);
+        sheetAccum += calm ? 0 : dt * power * (lite ? 1.2 : 1.5 + chargeRatio * 2.5);
         while (sheetAccum >= 1) {
           sheetAccum -= 1;
           const sx1 = width * (0.06 + Math.random() * 0.38);
           const sx2 = sx1 + width * (0.22 + Math.random() * 0.36);
           const sy1 = height * (0.04 + Math.random() * 0.14);
           const sy2 = height * (0.04 + Math.random() * 0.16);
-          const col = Math.random() < 0.6 ? "#c084fc" : "#7dd3fc";
+          const col = Math.random() < 0.7 ? realmColor : "#7dd3fc";
           if (bolts.length > 26) bolts.shift();
           bolts.push(
             buildLightningBolt(sx1, sy1, sx2, sy2, col, 2.2 + Math.random() * 1.4, 0.45, {
@@ -1137,10 +1146,10 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         }
 
         // Act II Escalation Volley at t = 0.72s: Twin Violet-Gold Tribulation Bolts flank the Dao Array
-        if (volley < 4 && t >= [0.95,2.05,3.05,3.96][volley]) {
+        if (!calm && volley < (tier < 4 ? 2 : tier < 8 ? 3 : 4) && t >= [1.15,2.15,3.15,3.96][volley]) {
           volley++;
-          skyFlash = 0.85;
-          impactShake = Math.max(impactShake, 11);
+          skyFlash = .32 * power;
+          impactShake = Math.max(impactShake, 7 * power);
           const flanks = [-1, 1];
           for (const dir of flanks) {
             const tx = midX + dir * arrayR * 0.62;
@@ -1151,13 +1160,13 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
                 eyeY * 0.4,
                 tx,
                 ty,
-                dir < 0 ? "#c084fc" : "#fde047",
+                dir < 0 ? realmColor : "#fde047",
                 5.4,
                 0.52,
                 { depth: 5, maxLife: 0.46, hasImpactFlash: true }
               )
             );
-            spawnShockwave(tx, ty, arrayR * 1.15, dir < 0 ? "#c084fc" : "#fde047", 0.5, 5.5);
+            spawnShockwave(tx, ty, arrayR * 1.15, dir < 0 ? realmColor : "#fde047", 0.5, 5.5);
             for (let k = 0; k < 18; k++) {
               const ang = Math.random() * Math.PI * 2;
               const spd = 160 + Math.random() * 340;
@@ -1177,14 +1186,14 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         }
 
         // Act III CLIMAX at t = 4.76s: COLOSSAL SKY-SPLITTING TRIPLE-BRAIDED JUDGMENT PILLAR!
-        if (!megaStrikeFired && t >= 4.76) {
+        if (!calm && !megaStrikeFired && t >= 4.76) {
           megaStrikeFired = true;
-          skyFlash = 1.25;
-          impactShake = 26;
+          skyFlash = .48 * power;
+          impactShake = 14 * power;
 
           // Primary blinding Judgment Pillar dead-center from Tribulation Eye -> Dao Array Core
           bolts.push(
-            buildLightningBolt(midX, eyeY, midX, arrayY, "#fde047", 9.2, 0.58, {
+            buildLightningBolt(midX, eyeY, midX, arrayY, realmColor, 5.2 + 4 * power, 0.58, {
               depth: 5,
               maxLife: 0.72,
               hasImpactFlash: true,
@@ -1213,8 +1222,8 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
           );
 
           // 6 Ground-Crawling Radial Electric Shock-Veins exploding outward from impact to viewport edges!
-          for (let r = 0; r < 6; r++) {
-            const ang = (r / 6) * Math.PI * 2 + (Math.random() - 0.5) * 0.32;
+          for (let r = 0; r < (tier >= 8 ? 6 : 3); r++) {
+            const ang = (r / (tier >= 8 ? 6 : 3)) * Math.PI * 2 + (Math.random() - 0.5) * 0.32;
             const reach = Math.hypot(width, height) * (0.34 + Math.random() * 0.16);
             bolts.push(
               buildLightningBolt(
@@ -1236,7 +1245,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
           spawnShockwave(midX, arrayY, Math.hypot(width, height) * 0.36, "#fde047", 0.54, 5.5);
 
           // Massive shower of high-speed molten plasma spark streaks
-          for (let k = 0; k < 64; k++) {
+          for (let k = 0; k < Math.round(64 * power); k++) {
             const ang = Math.random() * Math.PI * 2;
             const spd = 220 + Math.random() * 620;
             spawnMote(
@@ -1254,7 +1263,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         }
 
         // Ongoing escalating multi-forked Heavenly Lightning Barrage from Sky Vortex -> Bagua Array
-        const boltRate = t < .7 || t > 5.15 ? 0 : lite ? 6 : t < 4.42 ? 5 + chargeRatio*10 : t < 4.76 ? 0 : 11;
+        const boltRate = calm || t < 1.1 || t > 5.15 ? 0 : power * (lite ? 3 : t < 4.42 ? 3 + chargeRatio*5 : t < 4.76 ? 0 : 5);
         boltAccum += dt * boltRate;
         while (boltAccum >= 1) {
           boltAccum -= 1;
@@ -1274,7 +1283,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
 
           const paletteRoll = Math.random();
           const boltCol =
-            paletteRoll < 0.42 ? "#c084fc" : paletteRoll < 0.76 ? "#fde047" : "#38bdf8";
+            paletteRoll < 0.55 ? realmColor : paletteRoll < 0.76 ? "#fde047" : "#38bdf8";
           const bw = 3.0 + chargeRatio * 2.2 + Math.random() * 1.4;
 
           if (bolts.length > 28) bolts.shift();
@@ -1286,7 +1295,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
             })
           );
 
-          skyFlash = Math.max(skyFlash, 0.46 + chargeRatio * 0.26);
+          skyFlash = Math.max(skyFlash, 0.18 + chargeRatio * 0.14);
           impactShake = Math.max(impactShake, 1.5 + chargeRatio * 2.5);
 
           if (Math.random() < 0.62) {
@@ -1311,7 +1320,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         }
 
         // Converging high-voltage spirit sparks pulled inward toward the Dao Array core
-        moteAccum += dt * (44 + chargeRatio * 34);
+        moteAccum += calm ? 0 : dt * power * (lite ? 20 : 36 + chargeRatio * 24);
         while (moteAccum >= 1) {
           moteAccum -= 1;
           const a = Math.random() * Math.PI * 2;
@@ -1334,7 +1343,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         // Blinding chromatic lightning impact flash at Act III Mega-Strike (t = 4.76s)
         if (!calm && t >= 4.76 && t < 5.20) {
           const fp = (t - 4.76) / 0.44;
-          const fa = Math.pow(1 - fp, 2.2) * 0.38;
+          const fa = Math.pow(1 - fp, 2.2) * 0.18 * power;
           const flashGrad = ctx.createRadialGradient(
             midX,
             arrayY,

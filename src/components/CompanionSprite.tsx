@@ -67,7 +67,7 @@ export function renderSprite(id:number){
   img.onerror=reject;
   img.src="/companions/"+id+([4,7].includes(id)?".jpg":".webp");
  });
- cache.set(id,loading);return loading;
+ cache.set(id,loading);void loading.catch(()=>cache.delete(id));return loading;
 }
 export function CompanionSprite({id}:{id:number}){
  const ref=useRef<HTMLCanvasElement>(null);

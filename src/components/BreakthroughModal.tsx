@@ -336,7 +336,9 @@ export function BreakthroughModal({
       {phase === "lightning" && (
         <div role="status" style={{position:"absolute",bottom:"8%",left:0,width:"100%",textAlign:"center",zIndex:5,color:"#ffe3a2",textShadow:"0 2px 8px #000"}}>
           <h2 className="font-serif" style={{letterSpacing:".1em"}}>Cửu Thiên Lôi Kiếp</h2>
-          <span>Ngưng thần • Thủ tâm • Phá cảnh</span>
+          <div className="tribulation-v14-stage" style={{color:realmTheme.titleColor}}>{realmTheme.majorName} · {realmTheme.emblem}</div>
+          <div className="tribulation-v14-progress" aria-hidden="true"><i /></div>
+          <span>01 Tụ linh · 02 Lôi vân · 03 Thiên lôi · 04 Phá cảnh</span>
         </div>
       )}
       <div style={phase==="lightning"?{display:"none"}:undefined}

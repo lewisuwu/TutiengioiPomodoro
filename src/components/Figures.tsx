@@ -1,5 +1,6 @@
 import {gallery,accessible} from "./gallery";
-import {CompanionSprite,renderSprite} from "./CompanionSprite";
+import {CompanionSprite} from "./CompanionSprite";
+import {companionCursorFrames} from "./companionCursorFrames";
 import {useState} from "react";
 
 const pair=(shape:string)=>shape+'<g transform="translate(160 0) scale(-1 1)">'+shape+'</g>';
@@ -98,48 +99,36 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
  root.style.setProperty("--pointer-art",owner&&c?.url?c.url+" 1 1":"auto");
  if(owner&&id&&accessible(id,minutes,master)){
    if(!matchMedia("(hover:hover) and (pointer:fine)").matches)return;
-    let alive=true;
     const reduced=matchMedia("(prefers-reduced-motion:reduce)").matches;
-    // 32x32 native OS cursor with centered hotspot (16 16): exact 1:1 click sync, zero lag, never hidden by <dialog>.
+    let alive=true;
     const host=()=>{const m=document.querySelectorAll("dialog[open]");return (m[m.length-1] as HTMLElement)||document.body};
-    let frames:string[]=[];
+    const frames=companionCursorFrames[Number(id.slice(5))];
     let timers:number[]=[];
+    const hearts=new Set<HTMLElement>();
     const clearTimers=()=>{timers.forEach(t=>clearTimeout(t));timers=[]};
-    const bounce=(e:PointerEvent)=>{
-      if(e.pointerType!=="mouse"||e.button!==0||reduced)return;
-      if(frames.length>1){
-        clearTimers();
-        const steps:[number,number][]=[[1,16],[2,90],[3,170],[0,250]];
-        steps.forEach(([idx,ms])=>{
-          timers.push(window.setTimeout(()=>{if(alive)root.style.setProperty("--pal-cursor",frames[idx])},ms));
-        });
-      }
-      const heart=document.createElement("i");heart.className="pal-love";heart.textContent="♥";heart.setAttribute("aria-hidden","true");
-      heart.style.left=e.clientX+"px";heart.style.top=e.clientY+"px";host().append(heart);
-      heart.animate([{transform:"translate(-6px,-18px) scale(.5)"},{transform:"translate(0px,-46px)",opacity:0}],500).onfinish=()=>heart.remove();
-    };
-    cleanup=()=>{alive=false;clearTimers();root.classList.remove("pal-cursor");root.style.removeProperty("--pal-cursor");window.removeEventListener("pointerdown",bounce);cleanup=()=>{}};
-    void renderSprite(Number(id.slice(5))).then(img=>{
+    let activeFrames=frames;
+    const install=(f:string[])=>{
       if(!alive)return;
-      const S=32,cv=document.createElement("canvas");cv.width=cv.height=S;
-      const ctx=cv.getContext("2d");if(!ctx)return;
-      const k=26/Math.max(img.width,img.height),w=img.width*k,h=img.height*k;
-      const poses:[number,number,number,number][]=[[1,1,0,0],[1.16,.78,1,0],[.92,1.1,-2,-.15],[1.06,.94,0,0]];
-      frames=poses.map(([sx,sy,dy,rot])=>{
-        ctx.clearRect(0,0,S,S);
-        ctx.save();
-        ctx.translate(S/2,S/2+dy);
-        ctx.rotate(rot);
-        ctx.scale(sx,sy);
-        ctx.drawImage(img,-w/2,-h/2,w,h);
-        ctx.restore();
-        return `url(${cv.toDataURL("image/png")}) 16 16`;
-      });
-      root.style.setProperty("--pal-cursor",frames[0]);
+      activeFrames=f;
+      root.style.setProperty("--pal-cursor",f[0]);
       root.classList.remove("magic-pointer");
       root.classList.add("pal-cursor");
-      window.addEventListener("pointerdown",bounce,{passive:true});
-    }).catch(()=>{if(alive)cleanup()});
+    };
+    const bounce=(e:PointerEvent)=>{
+      if(e.pointerType!=="mouse"||e.button!==0||reduced||!activeFrames)return;
+      clearTimers();
+      root.style.setProperty("--pal-cursor",activeFrames[1]);
+      const steps:[number,number][]=[[2,65],[3,125],[0,190]];
+      steps.forEach(([idx,ms])=>timers.push(window.setTimeout(()=>{if(alive&&activeFrames)root.style.setProperty("--pal-cursor",activeFrames[idx])},ms)));
+      if(hearts.size>=8){const old=hearts.values().next().value;if(old){old.remove();hearts.delete(old)}}
+      const heart=document.createElement("i");heart.className="pal-love";heart.textContent="♥";heart.setAttribute("aria-hidden","true");
+      heart.style.left=e.clientX+"px";heart.style.top=e.clientY+"px";host().append(heart);hearts.add(heart);
+      const animation=heart.animate([{transform:"translate(-6px,-18px) scale(.7)"},{transform:"translate(0px,-48px)",opacity:0}],420);
+      animation.onfinish=()=>{heart.remove();hearts.delete(heart)};
+    };
+    cleanup=()=>{alive=false;clearTimers();hearts.forEach(h=>h.remove());hearts.clear();root.classList.remove("pal-cursor");root.style.removeProperty("--pal-cursor");window.removeEventListener("pointerdown",bounce,true);cleanup=()=>{}};
+    window.addEventListener("pointerdown",bounce,{passive:true,capture:true});
+    if(frames)install(frames);else cleanup();
     return;
  }
  if(!owner||!c?.url||!matchMedia("(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)").matches||root.classList.contains("perf-lite"))return;
@@ -163,12 +152,12 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
 export function PointerPicker({owner,minutes,master}:{owner:string;minutes:number;master:boolean}){
  const [chosen,choose]=useState(()=>{try{return localStorage.getItem("pointer."+owner)||"default"}catch{return "default"}});
  const [spark,toggle]=useState(()=>{try{return localStorage.getItem("spark."+owner)==="on"}catch{return false}});
- return <section className="surface"><h2>Pháp khí con trỏ</h2><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi sáng là điểm bấm.</p>
+ return <section className="surface"><h2>Pháp khí con trỏ</h2><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi pháp khí hoặc chấm kim quang giữa linh thú là điểm bấm.</p>
  <div className="pointer-list">{cursors.map(c=><button type="button" key={c.id} aria-pressed={chosen===c.id} onClick={()=>{
  choose(c.id);applyPointer(owner,c.id,minutes,master);try{localStorage.setItem("pointer."+owner,c.id)}catch{}
  }}><i style={{backgroundImage:c.url||"none"}}>{!c.url?"↖":""}</i>{c.label}</button>)}</div>
  <details className="cursor-collection"><summary>Con trỏ bạn đồng hành · {gallery.filter(c=>master||minutes>=c.at).length}/{gallery.length}</summary>
- <p>Chọn một bạn đã mở để đồng hóa trực tiếp thành con trỏ chuột. Nhấp chuột trái để bạn ấy nhún và thả tim.</p>
+ <p>Chọn một bạn đã mở để đồng hóa trực tiếp thành con trỏ chuột. Khung con trỏ 64 px · nhún và thả tim ngay khi nhấn chuột trái.</p>
  <div className="pointer-list">{gallery.map(c=>{
    const ready=master||minutes>=c.at;
    return <button type="button" key={c.art} disabled={!ready} aria-pressed={chosen===c.art&&ready} onClick={()=>{
