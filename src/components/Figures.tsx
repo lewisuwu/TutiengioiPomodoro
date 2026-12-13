@@ -102,19 +102,41 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
     const reduced=matchMedia("(prefers-reduced-motion:reduce)").matches;
     // Native OS cursor from the chibi sprite: zero latency, never hidden by <dialog>/top layer.
     const host=()=>{const m=document.querySelectorAll("dialog[open]");return (m[m.length-1] as HTMLElement)||document.body};
+    let frames:string[]=[];
+    let timers:number[]=[];
+    const clearTimers=()=>{timers.forEach(t=>clearTimeout(t));timers=[]};
     const bounce=(e:PointerEvent)=>{
       if(e.pointerType!=="mouse"||e.button!==0||reduced)return;
+      if(frames.length>1){
+        clearTimers();
+        const steps:[number,number][]=[[1,0],[2,65],[3,145],[4,230],[0,310]];
+        steps.forEach(([idx,ms])=>{
+          if(ms===0){root.style.setProperty("--pal-cursor",frames[idx]);return}
+          timers.push(window.setTimeout(()=>{if(alive)root.style.setProperty("--pal-cursor",frames[idx])},ms));
+        });
+      }
       const heart=document.createElement("i");heart.className="pal-love";heart.textContent="♥";heart.setAttribute("aria-hidden","true");
       heart.style.left=e.clientX+"px";heart.style.top=e.clientY+"px";host().append(heart);
       heart.animate([{transform:"translate(-6px,-18px) scale(.5)"},{transform:"translate(0px,-46px)",opacity:0}],500).onfinish=()=>heart.remove();
     };
-    cleanup=()=>{alive=false;root.classList.remove("pal-cursor");root.style.removeProperty("--pal-cursor");window.removeEventListener("pointerdown",bounce);cleanup=()=>{}};
+    cleanup=()=>{alive=false;clearTimers();root.classList.remove("pal-cursor");root.style.removeProperty("--pal-cursor");window.removeEventListener("pointerdown",bounce);cleanup=()=>{}};
     void renderSprite(Number(id.slice(5))).then(img=>{
       if(!alive)return;
-      const S=48,cv=document.createElement("canvas");cv.width=cv.height=S;
-      const k=(S-2)/Math.max(img.width,img.height);
-      cv.getContext("2d")?.drawImage(img,(S-img.width*k)/2,(S-img.height*k)/2,img.width*k,img.height*k);
-      root.style.setProperty("--pal-cursor",`url(${cv.toDataURL("image/png")}) 8 6`);
+      const S=56,cv=document.createElement("canvas");cv.width=cv.height=S;
+      const ctx=cv.getContext("2d");if(!ctx)return;
+      const k=42/Math.max(img.width,img.height),w=img.width*k,h=img.height*k;
+      const poses:[number,number,number,number][]=[[1,1,0,0],[1.18,.74,0,0],[.92,1.12,-5,-.16],[.97,1.06,-6,.1],[1.07,.91,0,0]];
+      frames=poses.map(([sx,sy,dy,rot])=>{
+        ctx.clearRect(0,0,S,S);
+        ctx.save();
+        ctx.translate(S/2,S-6+dy);
+        ctx.rotate(rot);
+        ctx.scale(sx,sy);
+        ctx.drawImage(img,-w/2,-h,w,h);
+        ctx.restore();
+        return `url(${cv.toDataURL("image/png")}) 12 10`;
+      });
+      root.style.setProperty("--pal-cursor",frames[0]);
       root.classList.remove("magic-pointer");
       root.classList.add("pal-cursor");
       window.addEventListener("pointerdown",bounce,{passive:true});

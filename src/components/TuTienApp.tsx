@@ -1355,28 +1355,39 @@ export function TuTienApp() {
                   </div>
                 </div>
 
-                <div className="exp-ribbon-box">
+                <div className={`exp-ribbon-box ${user.canBreakthrough ? "is-ready" : ""}`}>
                   <div className="exp-ribbon-top">
                     <span className="exp-ribbon-target">
-                      {user.realmLevel <= 0
-                        ? `Phàm Nhân: ${user.preferences.mortalMinutesDone || 0}/30 phút`
-                        : user.nextRealm
-                        ? `Tiến tới ${user.nextRealm.fullName}`
-                        : "Đã Phi Thăng Tiên Giới"}
+                      <span className="exp-ribbon-sigil" aria-hidden="true" />
+                      <span>
+                        {user.realmLevel <= 0
+                          ? `Phàm Nhân: ${user.preferences.mortalMinutesDone || 0}/30 phút`
+                          : user.nextRealm
+                          ? `Tiến tới ${user.nextRealm.fullName}`
+                          : "Đã Phi Thăng Tiên Giới"}
+                      </span>
                     </span>
                     <span className="exp-ribbon-pct font-mono">{progressPct}%</span>
                   </div>
                   <div className="exp-ribbon-bar-row">
                     <div className="progress-track progress-track-meridian" style={{ flex: 1 }}>
+                      <div className="meridian-ticks" aria-hidden="true">
+                        <span style={{ left: "25%" }} />
+                        <span style={{ left: "50%" }} />
+                        <span style={{ left: "75%" }} />
+                      </div>
                       <div
-                        className={`progress-fill ${user.canBreakthrough ? "ready" : ""}`}
+                        className={`progress-fill ${progressPct > 0 ? "has-qi" : ""} ${user.canBreakthrough ? "ready" : ""}`}
                         style={{ width: `${progressPct}%` }}
-                      />
+                      >
+                        <span className="progress-fill-flow" aria-hidden="true" />
+                        <span className="progress-fill-orb" aria-hidden="true" />
+                      </div>
                     </div>
                     {user.nextRealm && (
                       <button
                         type="button"
-                        className={`btn btn-sm ${
+                        className={`btn btn-sm exp-breakthrough-btn ${
                           user.canBreakthrough ? "btn-gold btn-breakthrough-pulse" : "btn-secondary"
                         }`}
                         onClick={() => {
@@ -1392,8 +1403,10 @@ export function TuTienApp() {
                     )}
                   </div>
                   <div className="exp-ribbon-numbers font-mono">
-                    {user.currentExp.toLocaleString("vi-VN")} /{" "}
-                    {nextReq.toLocaleString("vi-VN")} Linh Khí
+                    <strong className="exp-ribbon-cur">{user.currentExp.toLocaleString("vi-VN")}</strong>
+                    <span className="exp-ribbon-sep"> / </span>
+                    <span className="exp-ribbon-req">{nextReq.toLocaleString("vi-VN")}</span>
+                    <span className="exp-ribbon-unit"> Linh Khí</span>
                   </div>
                 </div>
               </div>

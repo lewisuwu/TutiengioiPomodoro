@@ -5832,3 +5832,354 @@ html.pal-cursor :disabled{cursor:not-allowed!important}
 .cursor-collection .pointer-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));max-height:50vh;overflow:auto;padding:5px}
 .cursor-collection button:disabled{opacity:.65;filter:grayscale(.55)}
 .cursor-collection small{margin-top:auto;color:#ffe397}
+
+/* ========== EPIC XIANXIA MERIDIAN PROGRESS BAR (BÁ KHÍ TU VI) ========== */
+.exp-ribbon-box{
+  position:relative;
+  min-width:300px;
+  flex:0 1 430px;
+  padding:13px 16px 12px;
+  border-radius:14px;
+  background:
+    radial-gradient(120% 90% at 12% 0%,rgba(56,189,248,.16),transparent 58%),
+    radial-gradient(95% 90% at 92% 100%,rgba(245,197,92,.16),transparent 60%),
+    linear-gradient(155deg,rgba(10,20,38,.92),rgba(6,13,26,.96));
+  border:1px solid rgba(245,205,112,.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255,244,206,.16),
+    inset 0 -10px 24px rgba(2,6,16,.55),
+    0 10px 28px rgba(2,8,20,.48),
+    0 0 18px rgba(56,189,248,.1);
+  gap:9px;
+  overflow:hidden;
+  isolation:isolate;
+}
+.exp-ribbon-box::before,
+.exp-ribbon-box::after{
+  content:"";
+  position:absolute;
+  pointer-events:none;
+}
+/* Cổ phong kim tuyến 2 góc chéo */
+.exp-ribbon-box::before{
+  inset:0;
+  border-radius:inherit;
+  background:
+    linear-gradient(90deg,rgba(255,219,128,.75),transparent) top left/28px 2px no-repeat,
+    linear-gradient(180deg,rgba(255,219,128,.75),transparent) top left/2px 18px no-repeat,
+    linear-gradient(270deg,rgba(255,219,128,.75),transparent) bottom right/28px 2px no-repeat,
+    linear-gradient(0deg,rgba(255,219,128,.75),transparent) bottom right/2px 18px no-repeat;
+  opacity:.85;
+}
+/* Hào quang quét nhẹ phía sau */
+.exp-ribbon-box::after{
+  top:-40%;
+  left:-60%;
+  width:42%;
+  height:180%;
+  background:linear-gradient(100deg,transparent,rgba(255,232,163,.08),transparent);
+  transform:skewX(-18deg);
+  animation:meridianCardSweep 6.5s ease-in-out infinite;
+  z-index:-1;
+}
+.exp-ribbon-box.is-ready{
+  border-color:rgba(255,214,102,.72);
+  background:
+    radial-gradient(110% 100% at 50% 0%,rgba(255,200,82,.26),transparent 62%),
+    linear-gradient(155deg,rgba(28,20,8,.94),rgba(12,15,28,.96));
+  box-shadow:
+    inset 0 1px 0 rgba(255,244,196,.32),
+    0 10px 30px rgba(2,8,20,.55),
+    0 0 26px rgba(255,196,74,.28);
+}
+.exp-ribbon-top{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+}
+.exp-ribbon-target{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  font-weight:700;
+  font-size:.86rem;
+  letter-spacing:.02em;
+  color:#f6f9ff;
+  text-shadow:0 1px 8px rgba(56,189,248,.35);
+}
+.exp-ribbon-box.is-ready .exp-ribbon-target{
+  color:#fff2c6;
+  text-shadow:0 0 12px rgba(255,200,72,.55);
+}
+.exp-ribbon-sigil{
+  width:9px;
+  height:9px;
+  flex:0 0 9px;
+  transform:rotate(45deg);
+  background:linear-gradient(135deg,#fff8d6,#5eead4 55%,#38bdf8);
+  box-shadow:0 0 8px #38bdf8,0 0 14px rgba(94,234,212,.65);
+  border:1px solid rgba(255,255,255,.75);
+}
+.exp-ribbon-box.is-ready .exp-ribbon-sigil{
+  background:linear-gradient(135deg,#fff,#ffd86b 55%,#f97316);
+  box-shadow:0 0 10px #fbbf24,0 0 18px rgba(249,115,22,.8);
+}
+.exp-ribbon-pct{
+  padding:2px 9px;
+  border-radius:999px;
+  font-weight:800;
+  font-size:.8rem;
+  letter-spacing:.03em;
+  color:#ffe598;
+  background:linear-gradient(180deg,rgba(255,212,102,.18),rgba(245,158,11,.08));
+  border:1px solid rgba(255,215,112,.42);
+  box-shadow:inset 0 1px 0 rgba(255,250,220,.25),0 0 12px rgba(255,204,88,.2);
+  text-shadow:0 0 8px rgba(255,212,102,.55);
+}
+.exp-ribbon-box.is-ready .exp-ribbon-pct{
+  color:#1a1003;
+  background:linear-gradient(135deg,#fff1b8,#fbbf24 55%,#f59e0b);
+  border-color:#fff5cf;
+  text-shadow:none;
+  box-shadow:0 0 16px rgba(251,191,36,.7);
+}
+.exp-ribbon-bar-row{
+  display:flex;
+  align-items:center;
+  gap:12px;
+}
+/* Rãnh linh mạch khắc kim loại */
+.progress-track.progress-track-meridian{
+  position:relative;
+  height:14px;
+  border-radius:999px;
+  overflow:visible;
+  background:
+    repeating-linear-gradient(
+      -55deg,
+      rgba(255,255,255,.03) 0 6px,
+      transparent 6px 12px
+    ),
+    linear-gradient(180deg,#050b16,#0d1b31 55%,#091325);
+  border:1px solid rgba(148,205,255,.28);
+  box-shadow:
+    inset 0 2px 5px rgba(0,0,0,.78),
+    inset 0 -1px 1px rgba(148,215,255,.16),
+    0 0 0 1px rgba(255,214,112,.14),
+    0 2px 10px rgba(0,0,0,.35);
+}
+.exp-ribbon-box.is-ready .progress-track.progress-track-meridian{
+  border-color:rgba(255,214,102,.6);
+  box-shadow:
+    inset 0 2px 5px rgba(0,0,0,.7),
+    0 0 14px rgba(251,191,36,.35);
+}
+.meridian-ticks{
+  position:absolute;
+  inset:1px 0;
+  pointer-events:none;
+  z-index:2;
+}
+.meridian-ticks span{
+  position:absolute;
+  top:0;
+  bottom:0;
+  width:1px;
+  background:linear-gradient(180deg,transparent,rgba(255,230,165,.42),transparent);
+}
+/* Dòng chân khí đang cuộn trào */
+.progress-track-meridian .progress-fill{
+  position:relative;
+  height:100%;
+  border-radius:999px;
+  background:linear-gradient(90deg,#1d4ed8 0%,#06b6d4 45%,#5eead4 82%,#f0fdfa 100%);
+  box-shadow:
+    0 0 12px rgba(34,211,238,.65),
+    0 0 22px rgba(56,189,248,.32),
+    inset 0 1px 1px rgba(255,255,255,.65);
+  transition:width .55s cubic-bezier(.22,1,.36,1);
+  z-index:1;
+}
+.progress-track-meridian .progress-fill.has-qi{
+  min-width:12px;
+}
+.progress-track-meridian .progress-fill-flow{
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+  overflow:hidden;
+  pointer-events:none;
+}
+.progress-track-meridian .progress-fill-flow::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:linear-gradient(
+    110deg,
+    transparent 15%,
+    rgba(255,255,255,.55) 48%,
+    rgba(165,243,252,.25) 60%,
+    transparent 82%
+  );
+  background-size:220% 100%;
+  animation:meridianQiSurge 2s linear infinite;
+}
+.progress-track-meridian .progress-fill-flow::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:repeating-linear-gradient(
+    -60deg,
+    rgba(255,255,255,.16) 0 5px,
+    transparent 5px 11px
+  );
+  background-size:24px 24px;
+  animation:meridianStripes 1.1s linear infinite;
+  opacity:.55;
+}
+/* Hạt linh châu phát sáng ngay mũi thanh tiến độ */
+.progress-track-meridian .progress-fill-orb{
+  display:none;
+  position:absolute;
+  right:-6px;
+  top:50%;
+  width:14px;
+  height:14px;
+  border-radius:50%;
+  transform:translateY(-50%);
+  background:radial-gradient(circle,#ffffff 0%,#ccfbf1 38%,#22d3ee 72%,transparent 100%);
+  box-shadow:
+    0 0 8px #ffffff,
+    0 0 16px #22d3ee,
+    0 0 26px rgba(56,189,248,.85);
+  animation:meridianOrbPulse 1.5s ease-in-out infinite;
+  pointer-events:none;
+  z-index:3;
+}
+.progress-track-meridian .progress-fill.has-qi .progress-fill-orb{
+  display:block;
+}
+/* Trạng thái 100% Hoàng Kim Lôi Viêm sẵn sàng Độ Kiếp */
+.progress-track-meridian .progress-fill.ready{
+  background:linear-gradient(90deg,#ea580c 0%,#f59e0b 35%,#fde047 76%,#fffbeb 100%);
+  background-size:180% 100%;
+  box-shadow:
+    0 0 16px rgba(251,191,36,.85),
+    0 0 30px rgba(249,115,22,.55),
+    inset 0 1px 2px rgba(255,255,255,.85);
+  animation:qiBarShimmer 1.8s linear infinite;
+}
+.progress-track-meridian .progress-fill.ready .progress-fill-orb{
+  background:radial-gradient(circle,#ffffff 0%,#fef08a 40%,#f59e0b 74%,transparent 100%);
+  box-shadow:
+    0 0 10px #ffffff,
+    0 0 20px #fbbf24,
+    0 0 34px rgba(249,115,22,.95);
+}
+/* Nút Lệnh Bài Đột Phá */
+.exp-breakthrough-btn{
+  position:relative;
+  overflow:hidden;
+  flex-shrink:0;
+  border-radius:10px;
+  font-weight:700;
+  letter-spacing:.02em;
+  border:1px solid rgba(255,214,112,.45);
+  background:linear-gradient(180deg,rgba(24,42,74,.95),rgba(12,24,46,.98));
+  color:#ffe7a8;
+  box-shadow:
+    inset 0 1px 0 rgba(255,244,205,.22),
+    0 4px 12px rgba(0,0,0,.35);
+  transition:transform .18s ease,box-shadow .22s ease,border-color .22s ease,filter .22s ease;
+}
+.exp-breakthrough-btn::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:linear-gradient(110deg,transparent 25%,rgba(255,240,180,.35) 50%,transparent 75%);
+  transform:translateX(-120%);
+  transition:transform .55s ease;
+  pointer-events:none;
+}
+.exp-breakthrough-btn:hover{
+  transform:translateY(-1px);
+  border-color:rgba(255,224,132,.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255,248,220,.35),
+    0 6px 18px rgba(245,197,92,.28);
+}
+.exp-breakthrough-btn:hover::after{
+  transform:translateX(120%);
+}
+.exp-breakthrough-btn.btn-gold{
+  background:linear-gradient(135deg,#fff0a8 0%,#f5b93b 48%,#d97706 100%);
+  color:#1c1002;
+  border-color:#fff5cc;
+  text-shadow:0 1px 0 rgba(255,255,255,.4);
+}
+.exp-breakthrough-btn.btn-gold::after{
+  animation:meridianBtnGlint 2.4s ease-in-out infinite;
+}
+/* Dòng chỉ số Linh Khí */
+.exp-ribbon-numbers{
+  display:flex;
+  justify-content:flex-end;
+  align-items:baseline;
+  gap:2px;
+  font-size:.76rem;
+  letter-spacing:.02em;
+  color:rgba(196,214,238,.78);
+}
+.exp-ribbon-cur{
+  color:#7dd3fc;
+  font-weight:700;
+  text-shadow:0 0 10px rgba(56,189,248,.45);
+}
+.exp-ribbon-box.is-ready .exp-ribbon-cur{
+  color:#fde047;
+  text-shadow:0 0 10px rgba(251,191,36,.6);
+}
+.exp-ribbon-sep{
+  opacity:.5;
+}
+.exp-ribbon-unit{
+  color:rgba(255,222,140,.82);
+  font-weight:600;
+}
+@keyframes meridianQiSurge{
+  from{background-position:200% 0}
+  to{background-position:-120% 0}
+}
+@keyframes meridianStripes{
+  from{background-position:0 0}
+  to{background-position:24px 0}
+}
+@keyframes meridianOrbPulse{
+  0%,100%{transform:translateY(-50%) scale(1);opacity:.95}
+  50%{transform:translateY(-50%) scale(1.24);opacity:1}
+}
+@keyframes meridianCardSweep{
+  0%,58%{left:-60%;opacity:0}
+  70%{opacity:1}
+  100%{left:135%;opacity:0}
+}
+@keyframes meridianBtnGlint{
+  0%,55%{transform:translateX(-130%)}
+  100%{transform:translateX(130%)}
+}
+@media (max-width:700px){
+  .exp-ribbon-box{min-width:0;padding:9px 11px;gap:6px}
+  .progress-track.progress-track-meridian{height:11px}
+  .progress-track-meridian .progress-fill-orb{width:11px;height:11px;right:-5px}
+}
+@media (prefers-reduced-motion:reduce){
+  .exp-ribbon-box::after,
+  .progress-track-meridian .progress-fill-flow::before,
+  .progress-track-meridian .progress-fill-flow::after,
+  .progress-track-meridian .progress-fill-orb,
+  .exp-breakthrough-btn.btn-gold::after{animation:none!important}
+}
+html.perf-lite .exp-ribbon-box::after,
+html.perf-lite .progress-track-meridian .progress-fill-flow::after{animation:none!important}
+
