@@ -1,3 +1,4 @@
+import {gallery} from "./gallery";
 import {CompanionSprite} from "./CompanionSprite";
 import {figure} from "./Figures";
 import { useEffect, useRef, useState } from "react";
@@ -13,11 +14,6 @@ const originals = [
   {name:"Thanh Vân Kiếm Tiên",art:"sage",at:4500,lore:"Ngự kiếm vượt ngàn tầng mây."},
   {name:"Thiên Cơ Thần Giáp",art:"titan",at:7200,lore:"Giáp bạc, cánh lam, trái tim là một viên linh ngọc."},
 ];
-const gallery=[
- "Miku • Hoan ca","Alya • Nháy mắt","Tokito • Hà trụ","Neko Hitori","Luffy • Mũ rơm","Sakura • Kim sắc",
- "Nơ đỏ","Gundam • Hộ vệ","Gojo • Kính đen","Nezuko • Cổ vũ","Gojo • Vô hạn","Miêu linh hai màu",
- "Tiểu hoa","Miku • Lam âm","Thỏ nâu","Bạch miêu","Nơ hồng","Mộng đào"
-].map((name,i)=>({name,art:"chibi"+i,at:60*[0,2,6,9,1,12,15,18,24,30,36,45,50,60,70,80,90,100][i],lore:"Dị giới"})).sort((a,b)=>a.at-b.at);
 const spirits=[...originals,...gallery].sort((a,b)=>a.at-b.at);
 function Portrait({art}:{art:string}){
  if(!art.startsWith("chibi"))return <i style={{backgroundImage:figure(art)}}/>;

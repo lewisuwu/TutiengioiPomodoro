@@ -5816,3 +5816,14 @@ html.magic-pointer body select{cursor:pointer!important}
 .password-settings[open] summary:after{content:"−"}
 .password-settings form{margin:18px auto 0;max-width:520px}
 .password-settings small,.password-settings [role=status]{line-height:1.6;color:var(--text-secondary)}
+
+.cursor-pal,.pal-love{position:fixed;z-index:2147483646;pointer-events:none;transform-origin:50% 90%;filter:drop-shadow(0 2px 2px #14203860)}
+.cursor-pal{width:40px;height:40px}
+.pal-love{font:700 18px/1 sans-serif;color:#ff6493;text-shadow:0 0 3px white}
+.cursor-collection{margin-top:18px}
+.cursor-collection summary{font:700 16px var(--font-serif),serif;cursor:pointer}
+.cursor-collection p{margin:10px 0;font-size:14px}
+.cursor-collection .companion-sprite{width:68px;height:70px}
+.cursor-collection .pointer-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));max-height:50vh;overflow:auto;padding:5px}
+.cursor-collection button:disabled{opacity:.65;filter:grayscale(.55)}
+.cursor-collection small{margin-top:auto;color:#ffe397}

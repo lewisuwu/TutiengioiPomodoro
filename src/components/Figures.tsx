@@ -1,3 +1,5 @@
+import {gallery,accessible} from "./gallery";
+import {CompanionSprite,renderSprite} from "./CompanionSprite";
 import {useState} from "react";
 
 const pair=(shape:string)=>shape+'<g transform="translate(160 0) scale(-1 1)">'+shape+'</g>';
@@ -86,13 +88,49 @@ function pointer(color:string,kind:string){
 }
 const cursors=jewelry.map(([id,label,color,kind])=>({id,label,color,url:kind?pointer(color,kind):""}));
 let cleanup=()=>{};
-export function applyPointer(owner?:string,id?:string){
+export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
  cleanup();
  try{id??=localStorage.getItem("pointer."+owner)||""}catch{}
  const c=cursors.find(c=>c.id===id);
  const root=document.documentElement;
  root.classList.toggle("magic-pointer",!!owner&&!!c?.url);
  root.style.setProperty("--pointer-art",owner&&c?.url?c.url+" 1 1":"auto");
+ if(owner&&id&&accessible(id,minutes,master)){
+   if(!matchMedia("(hover:hover) and (pointer:fine)").matches)return;
+   let alive=true;
+   const reduced=matchMedia("(prefers-reduced-motion:reduce)").matches;
+   const pet=document.createElement("canvas");
+   pet.width=pet.height=96;
+   pet.className="cursor-pal";pet.hidden=true;pet.setAttribute("aria-hidden","true");
+   document.body.append(pet);
+   const move=(e:PointerEvent)=>{
+     if(e.pointerType!=="mouse")return;
+     pet.hidden=false;
+     pet.style.left=(e.clientX+(e.clientX>innerWidth-60?-47:11))+"px";
+     pet.style.top=(e.clientY+(e.clientY>innerHeight-60?-47:12))+"px";
+   };
+   const leave=()=>{pet.hidden=true};
+   const bounce=(e:PointerEvent)=>{
+     if(e.pointerType!=="mouse"||e.button!==0||reduced)return;
+     pet.getAnimations().forEach(a=>a.cancel());
+     pet.animate([{transform:"scale(1)"},{transform:"scale(1.18,.72)",offset:.23},{transform:"translateY(-10px) rotate(-10deg) scale(.96,1.1)",offset:.55},{transform:"scale(1)"}],{duration:370,easing:"ease-out"});
+     const heart=document.createElement("i");heart.className="pal-love";heart.textContent="♥";heart.setAttribute("aria-hidden","true");
+     heart.style.left=pet.style.left;heart.style.top=pet.style.top;document.body.append(heart);
+     heart.animate([{transform:"translate(17px,6px) scale(.5)"},{transform:"translate(23px,-22px)",opacity:0}],500).onfinish=()=>heart.remove();
+   };
+   cleanup=()=>{alive=false;pet.remove();window.removeEventListener("pointermove",move);window.removeEventListener("pointerdown",bounce);window.removeEventListener("blur",leave);document.documentElement.removeEventListener("pointerleave",leave);cleanup=()=>{}};
+   void renderSprite(Number(id.slice(5))).then(img=>{
+     if(!alive)return;
+     const k=94/Math.max(img.width,img.height);
+     pet.getContext("2d")?.drawImage(img,(96-img.width*k)/2,(96-img.height*k)/2,img.width*k,img.height*k);
+     root.classList.add("magic-pointer");
+     root.style.setProperty("--pointer-art",pointer("#ff97bd","star")+" 1 1");
+     window.addEventListener("pointermove",move,{passive:true});
+     window.addEventListener("pointerdown",bounce,{passive:true});
+     document.documentElement.addEventListener("pointerleave",leave);window.addEventListener("blur",leave);
+   }).catch(()=>{if(alive)cleanup()});
+   return;
+ }
  if(!owner||!c?.url||!matchMedia("(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)").matches||root.classList.contains("perf-lite"))return;
  try{if(localStorage.getItem("spark."+owner)!=="on")return}catch{}
  let last=0;
@@ -111,14 +149,24 @@ export function applyPointer(owner?:string,id?:string){
  window.addEventListener("pointermove",move,{passive:true});
  cleanup=()=>{window.removeEventListener("pointermove",move);pool.forEach(s=>s.remove());cleanup=()=>{}};
 }
-export function PointerPicker({owner}:{owner:string}){
+export function PointerPicker({owner,minutes,master}:{owner:string;minutes:number;master:boolean}){
  const [chosen,choose]=useState(()=>{try{return localStorage.getItem("pointer."+owner)||"default"}catch{return "default"}});
  const [spark,toggle]=useState(()=>{try{return localStorage.getItem("spark."+owner)==="on"}catch{return false}});
  return <section className="surface"><h2>Pháp khí con trỏ</h2><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi sáng là điểm bấm.</p>
  <div className="pointer-list">{cursors.map(c=><button type="button" key={c.id} aria-pressed={chosen===c.id} onClick={()=>{
- choose(c.id);applyPointer(owner,c.id);try{localStorage.setItem("pointer."+owner,c.id)}catch{}
+ choose(c.id);applyPointer(owner,c.id,minutes,master);try{localStorage.setItem("pointer."+owner,c.id)}catch{}
  }}><i style={{backgroundImage:c.url||"none"}}>{!c.url?"↖":""}</i>{c.label}</button>)}</div>
+ <details className="cursor-collection"><summary>Con trỏ bạn đồng hành · {gallery.filter(c=>master||minutes>=c.at).length}/{gallery.length}</summary>
+ <p>Chọn một bạn đã mở để đi theo con trỏ. Nhấp chuột trái để bạn ấy nhún và thả tim.</p>
+ <div className="pointer-list">{gallery.map(c=>{
+   const ready=master||minutes>=c.at;
+   return <button type="button" key={c.art} disabled={!ready} aria-pressed={chosen===c.art&&ready} onClick={()=>{
+     if(!ready)return;
+     choose(c.art);try{localStorage.setItem("pointer."+owner,c.art)}catch{}
+     applyPointer(owner,c.art,minutes,master);
+   }}><CompanionSprite id={Number(c.art.slice(5))}/>{c.name}<small>{ready?(chosen===c.art?"Đang dùng":"Chọn"):"🔒 "+c.at/60+" giờ"}</small></button>
+ })}</div></details>
  <label className="trail-toggle"><input type="checkbox" checked={spark} onChange={e=>{
- const v=e.target.checked;toggle(v);try{localStorage.setItem("spark."+owner,v?"on":"off")}catch{}applyPointer(owner,chosen);
- }}/> Vệt tinh tú khi di chuột</label></section>
+ const v=e.target.checked;toggle(v);try{localStorage.setItem("spark."+owner,v?"on":"off")}catch{}applyPointer(owner,chosen,minutes,master);
+ }}/> Vệt tinh tú cho con trỏ pháp khí</label></section>
 }

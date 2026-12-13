@@ -10,7 +10,7 @@ const silhouettes:Record<number,string>={
   11:"M4 886L138 489L91 472L126 437L94 437L154 355L76 156L225 199Q250 163 305 150Q246 103 311 40Q365 10 350 140L410 144L593 40L581 277Q647 360 612 392L664 409L584 445L729 860L660 814L653 931L570 974H133L102 850Z"
 };
 const cache=new Map<number,Promise<HTMLCanvasElement>>();
-function renderSprite(id:number){
+export function renderSprite(id:number){
  const prev=cache.get(id);if(prev)return prev;
  const loading=new Promise<HTMLCanvasElement>((resolve,reject)=>{
   const img=new Image();
@@ -31,7 +31,9 @@ function renderSprite(id:number){
     function visit(n:number){
       if(seen[n])return;seen[n]=1;
       const k=n*4,r=d[k],g=d[k+1],b=d[k+2],v=Math.min(r,g,b);
-      if(v<(id===1?229:222)||Math.max(r,g,b)-v>24)return;
+      if(id===20){
+        if(Math.abs(r-255)>12||Math.abs(g-229)>13||Math.abs(b-195)>17)return;
+      }else if(v<(id===1?229:222)||Math.max(r,g,b)-v>24)return;
       q[tail++]=n;d[k+3]=0;
     }
     for(let x=0;x<w;x++){visit(x);visit((h-1)*w+x)}
@@ -40,6 +42,15 @@ function renderSprite(id:number){
       const n=q[j];
       if(n%w)visit(n-1);if(n%w<w-1)visit(n+1);
       if(n>=w)visit(n-w);if(n<w*(h-1))visit(n+w);
+    }
+    // Keep the main silhouette for the peach illustration, excluding scattered decorations.
+    if(id===20){
+      const main=new Uint8Array(w*h);
+      tail=0;
+      const add=(n:number)=>{if(n>=0&&n<w*h&&!main[n]&&d[n*4+3]){main[n]=1;q[tail++]=n}};
+      add(Math.floor(h*.55)*w+Math.floor(w*.5));
+      for(let j=0;j<tail;j++){const n=q[j];add(n-w);add(n+w);if(n%w)add(n-1);if(n%w<w-1)add(n+1)}
+      if(tail>w*h*.15)for(let n=0;n<w*h;n++)if(!main[n])d[n*4+3]=0;
     }
     ctx.putImageData(frame,0,0);
    }

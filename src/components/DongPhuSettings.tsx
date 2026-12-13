@@ -161,8 +161,8 @@ export function DongPhuSettings({
 
   return (
     <div className="stack-lg">
-      <PasswordSettings/>
-      <PointerPicker owner={user.id}/>
+      <PasswordSettings minimum={user.isThienDao?4:8}/>
+      <PointerPicker owner={user.id} minutes={user.totalFocusMinutes} master={!!user.isThienDao}/>
       {/* Row 1: Theme Picker + Profile & Timer Options */}
       <div className="grid-two-col">
         <section className="surface stack-md">

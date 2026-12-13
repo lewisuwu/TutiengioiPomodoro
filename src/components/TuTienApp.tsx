@@ -156,7 +156,7 @@ export function TuTienApp() {
   const activeSessionPlannedMinutes = activeSession?.plannedMinutes ?? null;
   const userRealmName = user?.realm.fullName ?? "";
   const userDaoHieu = user?.daoHieu ?? "";
-  useEffect(()=>{applyPointer(user?.id);return ()=>applyPointer()},[user?.id]);
+  useEffect(()=>{applyPointer(user?.id,undefined,user?.totalFocusMinutes,!!user?.isThienDao);return ()=>applyPointer()},[user?.id,user?.totalFocusMinutes,user?.isThienDao]);
   const userTheme = user?.preferences.theme ?? "ink";
   const userDefaultFocusMinutes = user?.preferences.defaultFocusMinutes || 25;
 

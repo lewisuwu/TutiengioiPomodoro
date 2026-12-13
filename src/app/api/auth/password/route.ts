@@ -7,9 +7,10 @@ export async function POST(request:Request){
   try{
     const user=await getCurrentUser();
     if(!user?.passwordHash || user.isBot)return fail("Vui lòng đăng nhập lại.",401);
+    const minimum=user.username.toLowerCase()==="lewis"?4:8;
     const {current,next,confirm}=await request.json();
-    if(typeof current!=="string"||!current||typeof next!=="string"||next.trim().length<8||Buffer.byteLength(next)>72)
-      return fail("Mật khẩu mới cần ít nhất 8 ký tự và tối đa 72 byte.");
+    if(typeof current!=="string"||!current||typeof next!=="string"||next.trim().length<minimum||Buffer.byteLength(next)>72)
+      return fail(`Mật khẩu mới cần ít nhất ${minimum} ký tự và tối đa 72 byte.`);
     if(next!==confirm)return fail("Hai lần nhập mật khẩu mới chưa khớp.");
     if(!await verifyPassword(current,user.passwordHash))return fail("Mật khẩu hiện tại chưa đúng.",403);
     if(await verifyPassword(next,user.passwordHash))return fail("Hãy chọn mật khẩu khác mật khẩu hiện tại.");
