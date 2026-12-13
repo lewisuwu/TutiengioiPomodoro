@@ -21,6 +21,7 @@ interface DongPhuSettingsProps {
   onNotify: (msg: string) => void;
 }
 
+import {PointerPicker} from "./Figures";
 import { THEMES } from "@/lib/themes";
 export function DongPhuSettings({
   user,
@@ -159,6 +160,7 @@ export function DongPhuSettings({
 
   return (
     <div className="stack-lg">
+      <PointerPicker owner={user.id}/>
       {/* Row 1: Theme Picker + Profile & Timer Options */}
       <div className="grid-two-col">
         <section className="surface stack-md">
@@ -166,7 +168,7 @@ export function DongPhuSettings({
             <div>
               <h2>Tùy Chọn Giao Diện Động Phủ</h2>
               <p className="surface-subtitle">
-                Chuyển đổi tức thì giữa 4 phong cách Tu Tiên khác nhau
+                Chuyển đổi tức thì giữa 8 phong cách Tu Tiên khác nhau
               </p>
             </div>
             <Palette size={18} color="var(--accent-gold)" />

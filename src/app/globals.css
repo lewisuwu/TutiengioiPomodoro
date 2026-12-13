@@ -5754,3 +5754,24 @@ dialog.theme-popover-menu::backdrop{background:#020f1cc4}
 .day-scroll button:disabled{opacity:.55}
 .plan-tag{display:block;color:var(--accent-secondary);margin:5px 0}
 @media(max-width:620px){.day-scroll .leaves{grid-template-columns:1fr}.day-scroll{background:#fff4d9}.day-scroll section{padding:14px 6%}.day-scroll textarea{height:96px}}
+
+.pointer-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.pointer-list button{display:flex;flex-direction:column;align-items:center;flex:1 1 95px;gap:5px;background:var(--bg-surface-alt);color:var(--text-primary);border:1px solid var(--border-subtle);padding:9px;border-radius:4px 13px;font-size:13px;cursor:pointer}
+.pointer-list button[aria-pressed=true]{outline:2px solid var(--accent-primary);background:var(--bg-elevated)}
+.pointer-list i{font-size:24px;width:32px;height:32px;background:center/contain no-repeat}
+@media(hover:hover) and (pointer:fine){
+html.magic-pointer,html.magic-pointer body,html.magic-pointer body *{cursor:var(--pointer-art),auto!important}
+html.magic-pointer body :is(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true]){cursor:text!important}
+html.magic-pointer body :disabled{cursor:not-allowed!important}
+}
+.altar-panel .spirit-perch .thought{position:absolute;bottom:100%;left:2%;width:min(140px,100%);color:#ffefbf;background:#071e29f5;border:1px solid #dab577;border-radius:15px 15px 15px 3px;font:600 12px/1.45 var(--font-sans),sans-serif;padding:7px 5px;pointer-events:none;overflow-wrap:anywhere}
+.spirit-entry i,.spirit-perch i{background-size:contain}
+.altar-panel{container-type:inline-size}
+@container (max-width:490px){
+.altar-panel .spirit-perch{position:relative;inset:auto;order:10;width:max-content;max-width:100%;margin:8px auto;display:flex;align-items:center;gap:6px}
+.altar-panel .spirit-perch i{width:68px}
+.altar-panel .spirit-perch .thought{position:static;width:135px;font-size:11px}
+}
+@media(prefers-reduced-motion:no-preference){
+html:not(.perf-lite) .altar-panel .spirit-perch i{animation:soaring 5s ease-in-out infinite}
+}

@@ -10,6 +10,7 @@ import type {
   UserProfile,
   WorldSyncData,
 } from "@/lib/types";
+import {applyPointer} from "./Figures";
 import { AuthGate, type AuthPayload } from "./AuthGate";
 import { PomodoroAltar } from "./PomodoroAltar";
 import { WorldPlaza } from "./WorldPlaza";
@@ -155,6 +156,7 @@ export function TuTienApp() {
   const activeSessionPlannedMinutes = activeSession?.plannedMinutes ?? null;
   const userRealmName = user?.realm.fullName ?? "";
   const userDaoHieu = user?.daoHieu ?? "";
+  useEffect(()=>{applyPointer(user?.id)},[user?.id]);
   const userTheme = user?.preferences.theme ?? "ink";
   const userDefaultFocusMinutes = user?.preferences.defaultFocusMinutes || 25;
 
