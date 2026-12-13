@@ -170,7 +170,7 @@ export function TuTienApp() {
   const [activeSession, setActiveSession] = useState<FocusSessionItem | null>(null);
   const activeSessionRef = React.useRef<FocusSessionItem | null>(null);
   const miniActionBusyRef = React.useRef(false);
-  const cancelledTempIdRef = React.useRef<string | null>(null);
+  const sessionEpoch = React.useRef(0);
   const pipCompletingRef = React.useRef<string | null>(null);
   const [recentSessions, setRecentSessions] = useState<FocusSessionItem[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -323,6 +323,7 @@ export function TuTienApp() {
   const fetchAll = useCallback(
     async (isInitialBoot = false) => {
       if (!isInitialBoot && meFetchInFlightRef.current) return;
+      const epoch = sessionEpoch.current;
       meFetchInFlightRef.current = true;
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), isInitialBoot ? 8000 : 12000);
@@ -346,7 +347,7 @@ export function TuTienApp() {
         }
 
         setUser(meData.user);
-        setActiveSession(meData.activeSession || null);
+        if (epoch === sessionEpoch.current && !miniActionBusyRef.current) setActiveSession(meData.activeSession || null);
         setRecentSessions(meData.recentSessions || []);
 
         // Fire tasks in background with cache: "no-store" so task edits always stay fresh
@@ -939,7 +940,8 @@ export function TuTienApp() {
     const miniIsRunning = Boolean(activeSession && activeSession.status === "IN_PROGRESS");
 
     async function handleMiniQuickStart() {
-      if (miniActionBusyRef.current || !user) return;
+      if (miniActionBusyRef.current || activeSessionRef.current || !user) return;
+      sessionEpoch.current++;
       miniActionBusyRef.current = true;
       const nowMs = Date.now();
       const mins = user.preferences.defaultFocusMinutes || 25;
@@ -978,22 +980,12 @@ export function TuTienApp() {
 
       try {
         const res = await fetch("/api/sessions/start", {
+          signal: AbortSignal.timeout(15000),
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ mode: "FOCUS", plannedMinutes: mins }),
         });
         const data = await res.json();
-
-        // If user already pressed Stop before server responded, immediately cancel the created DB session
-        if (cancelledTempIdRef.current === tempId) {
-          cancelledTempIdRef.current = null;
-          if (res.ok && data?.session?.id) {
-            void fetch(`/api/sessions/${data.session.id}/cancel`, { method: "POST" }).finally(
-              () => void fetchWorld()
-            );
-          }
-          return;
-        }
 
         if (res.ok && data.session) {
           // Keep exact client start timestamp so PiP never restarts/jumps
@@ -1018,6 +1010,8 @@ export function TuTienApp() {
           notify(data?.error || "Không thể bắt đầu phiên bế quan.");
         }
       } catch {
+        notify("Chưa xác nhận được phiên mới. Đang đồng bộ lại.");
+        queueMicrotask(() => void syncAllAndWorld());
         if (activeSessionRef.current?.id === tempId) {
           activeSessionRef.current = null;
           setActiveSession(null);
@@ -1029,39 +1023,33 @@ export function TuTienApp() {
         }
       } finally {
         miniActionBusyRef.current = false;
+        sessionEpoch.current++;
       }
     }
 
     async function handleMiniQuickStop() {
       const sess = activeSessionRef.current;
-      if (!sess) return;
-      const totalSec = (user?.preferences.defaultFocusMinutes || 25) * 60;
-      miniActionBusyRef.current = false;
-
-      // 0ms stop inside PiP
-      pipTimer.syncSession({
-        isRunning: false,
-        startedAtMs: null,
-        totalSec,
-      });
-
-      activeSessionRef.current = null;
-      setActiveSession(null);
-
-      if (sess.id.startsWith("temp_")) {
-        cancelledTempIdRef.current = sess.id;
-      } else {
-        void fetch(`/api/sessions/${sess.id}/cancel`, { method: "POST" }).finally(() => {
-          void fetchWorld();
-          notifyOtherTabsSync();
-        });
+      if (!sess || miniActionBusyRef.current || sess.id.startsWith("temp_") || pipCompletingRef.current) return;
+      miniActionBusyRef.current = true;
+      sessionEpoch.current++;
+      try {
+        const res = await fetch(`/api/sessions/${sess.id}/cancel`, {method:"POST", signal:AbortSignal.timeout(15000)});
+        if (!res.ok) throw new Error();
+        activeSessionRef.current = null;
+        setActiveSession(null);
+        notify("Đã dừng phiên từ đồng hồ thu nhỏ.");
+      } catch {
+        notify("Chưa xác nhận được việc dừng phiên. Đang đồng bộ lại.");
+      } finally {
+        miniActionBusyRef.current = false;
+        sessionEpoch.current++;
+        void syncAllAndWorld();
       }
-      notify("Đã dừng phiên bế quan từ đồng hồ thu nhỏ.");
     }
 
     async function handleCompleteFromPip() {
       const sess = activeSessionRef.current;
-      if (!sess || sess.id.startsWith("temp_") || pipCompletingRef.current === sess.id) {
+      if (!sess || miniActionBusyRef.current || sess.id.startsWith("temp_") || pipCompletingRef.current === sess.id) {
         return;
       }
       pipCompletingRef.current = sess.id;
@@ -1489,6 +1477,7 @@ export function TuTienApp() {
                 user={user}
                 activeSession={activeSession}
                 setActiveSession={setActiveSession}
+                sessionLock={miniActionBusyRef} sessionEpoch={sessionEpoch}
                 tasks={tasks}
                 setTasks={setTasks}
                 activeBots={world?.activeBots || EMPTY_BOTS}

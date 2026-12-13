@@ -1016,7 +1016,22 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
 
     let burstFired = false;
     let megaStrikeFired = false;
-    let midVolleyFired = false;
+    let volley = 0;
+    // Bake a softly lit cloud bank once, then drift it across both lower flanks.
+    const mist = document.createElement("canvas");
+    if (phase === "lightning") {
+      mist.width=512; mist.height=192;
+      const m=mist.getContext("2d");
+      if (m) for(let i=0;i<56;i++){
+        const x=60+Math.random()*392, y=74+Math.random()*57;
+        const r=26+Math.random()*43;
+        const g=m.createRadialGradient(x,y,0,x,y,r);
+        g.addColorStop(0,"rgba(18,24,53,.62)");
+        g.addColorStop(.65,"rgba(79,91,145,.21)");
+        g.addColorStop(1,"rgba(114,133,184,0)");
+        m.fillStyle=g; m.fillRect(x-r,y-r,2*r,2*r);
+      }
+    }
     let boltAccum = 0;
     let sheetAccum = 0;
     let moteAccum = 0;
@@ -1082,16 +1097,27 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         const eyeY = height * 0.14;
         const arrayY = height * 0.53;
         const arrayR = Math.min(width, height) * 0.26;
-        const chargeRatio = clamp01(t / 1.55);
+        const chargeRatio = clamp01(t / 4.75);
 
         // 1. Storm clouds & swirling Celestial Tribulation Eye reacting dynamically to every flash
         drawTribulationSkyVortex(ctx, width, height, midX, eyeY, t, calm ? 0 : skyFlash);
+
+        ctx.save();
+        ctx.globalAlpha = calm ? .45 : .52 + skyFlash*.22;
+        for (const side of [-1,1]) {
+          const drift=calm ? 0 : .072*Math.sin(t*.85+side);
+          ctx.drawImage(mist,width*(.12+side*(.42-drift)),height*(.43+side*.1),width*.76,height*.47);
+        }
+        ctx.globalAlpha=1;
+        ctx.fillStyle="rgba(1,3,14,"+(calm ? .24:.72*(1-clamp01(t/.95))+.39*clamp01((t-4.15)/.53)*(1-clamp01((t-4.76)/.12)))+")";
+        ctx.fillRect(-30,-30,width+60,height+60);
+        ctx.restore();
 
         // 2. Rotating 3-Tier Bagua Thunder Dao Array with live perimeter plasma arcs
         drawTribulationArray(ctx, midX, arrayY, arrayR, t, chargeRatio, calm ? 0 : skyFlash);
 
         // Horizontal cloud-to-cloud sheet lightning tearing across the upper storm sky
-        sheetAccum += dt * (2.6 + chargeRatio * 3.8);
+        sheetAccum += dt * (lite ? 2.8 : 3 + chargeRatio * 5);
         while (sheetAccum >= 1) {
           sheetAccum -= 1;
           const sx1 = width * (0.06 + Math.random() * 0.38);
@@ -1111,8 +1137,8 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         }
 
         // Act II Escalation Volley at t = 0.72s: Twin Violet-Gold Tribulation Bolts flank the Dao Array
-        if (!midVolleyFired && t >= 0.72) {
-          midVolleyFired = true;
+        if (volley < 4 && t >= [0.95,2.05,3.05,3.96][volley]) {
+          volley++;
           skyFlash = 0.85;
           impactShake = Math.max(impactShake, 11);
           const flanks = [-1, 1];
@@ -1150,8 +1176,8 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
           }
         }
 
-        // Act III CLIMAX at t = 1.48s: COLOSSAL SKY-SPLITTING TRIPLE-BRAIDED JUDGMENT PILLAR!
-        if (!megaStrikeFired && t >= 1.48) {
+        // Act III CLIMAX at t = 4.76s: COLOSSAL SKY-SPLITTING TRIPLE-BRAIDED JUDGMENT PILLAR!
+        if (!megaStrikeFired && t >= 4.76) {
           megaStrikeFired = true;
           skyFlash = 1.25;
           impactShake = 26;
@@ -1228,7 +1254,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         }
 
         // Ongoing escalating multi-forked Heavenly Lightning Barrage from Sky Vortex -> Bagua Array
-        const boltRate = t < 0.65 ? 5.2 : t < 1.48 ? 9.5 : 7.5;
+        const boltRate = t < .7 || t > 5.15 ? 0 : lite ? 6 : t < 4.42 ? 5 + chargeRatio*10 : t < 4.76 ? 0 : 11;
         boltAccum += dt * boltRate;
         while (boltAccum >= 1) {
           boltAccum -= 1;
@@ -1261,7 +1287,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
           );
 
           skyFlash = Math.max(skyFlash, 0.46 + chargeRatio * 0.26);
-          impactShake = Math.max(impactShake, 4.2 + chargeRatio * 5.0);
+          impactShake = Math.max(impactShake, 1.5 + chargeRatio * 2.5);
 
           if (Math.random() < 0.62) {
             spawnShockwave(targetX, targetY, arrayR * (0.42 + Math.random() * 0.35), boltCol, 0.36, 3.6);
@@ -1305,9 +1331,9 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
           );
         }
 
-        // Blinding chromatic lightning impact flash at Act III Mega-Strike (t = 1.48s)
-        if (!calm && t >= 1.48 && t < 1.92) {
-          const fp = (t - 1.48) / 0.44;
+        // Blinding chromatic lightning impact flash at Act III Mega-Strike (t = 4.76s)
+        if (!calm && t >= 4.76 && t < 5.20) {
+          const fp = (t - 4.76) / 0.44;
           const fa = Math.pow(1 - fp, 2.2) * 0.38;
           const flashGrad = ctx.createRadialGradient(
             midX,

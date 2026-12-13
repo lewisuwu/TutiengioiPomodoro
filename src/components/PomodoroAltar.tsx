@@ -45,6 +45,8 @@ import {
 interface PomodoroAltarProps {
   user: UserProfile;
   activeSession: FocusSessionItem | null;
+  sessionLock: { current: boolean };
+  sessionEpoch: { current: number };
   setActiveSession: React.Dispatch<React.SetStateAction<FocusSessionItem | null>>;
   tasks: TaskItem[];
   setTasks: React.Dispatch<React.SetStateAction<TaskItem[]>>;
@@ -69,7 +71,7 @@ const FOCUS_PRESETS = [15, 25, 30, 45, 60];
 export function PomodoroAltar({
   user,
   activeSession,
-  setActiveSession,
+  setActiveSession, sessionLock, sessionEpoch,
   tasks,
   setTasks,
   activeBots,
@@ -263,7 +265,7 @@ export function PomodoroAltar({
 
   const handleCompleteSession = useCallback(
     async (sessionId: string) => {
-      if (completingRef.current === sessionId) return;
+      if (sessionLock.current || sessionId.startsWith("temp_") || completingRef.current === sessionId) return;
       completingRef.current = sessionId;
       try {
         const res = await fetch(`/api/sessions/${sessionId}/complete`, {
@@ -305,7 +307,7 @@ export function PomodoroAltar({
         completingRef.current = null;
       }
     },
-    [onNotify, onRefreshAll, user.preferences.soundEnabled]
+    [onNotify, onRefreshAll, user.preferences.soundEnabled, sessionLock]
   );
 
   // Accurate Date.now() - startedAt ticker (immune to background tab throttling)
@@ -397,7 +399,9 @@ export function PomodoroAltar({
   ]);
 
   async function handleStart() {
-    if (busy || activeSession) return;
+    if (busy || sessionLock.current || activeSession) return;
+    sessionLock.current = true;
+    sessionEpoch.current++;
     setBusy(true);
     if (
       typeof window !== "undefined" &&
@@ -437,6 +441,7 @@ export function PomodoroAltar({
 
     try {
       const res = await fetch("/api/sessions/start", {
+        signal: AbortSignal.timeout(15000),
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -456,14 +461,20 @@ export function PomodoroAltar({
       void onRefreshWorld?.();
     } catch {
       setActiveSession(null);
-      onNotify("Lỗi kết nối khi bắt đầu bế quan.");
+      onNotify("Mất kết nối khi bắt đầu. Đang kiểm tra lại phiên.");
+      queueMicrotask(() => void onRefreshAll());
     } finally {
+      sessionLock.current = false;
+      sessionEpoch.current++;
       setBusy(false);
     }
   }
 
-  async function handleCancel() {
-    if (!activeSession) return;
+  const cancelDialog = useRef<HTMLDialogElement>(null);
+  const cancelTarget = useRef("");
+  const [warning,setWarning] = useState("");
+  function requestCancel() {
+    if (!activeSession || busy || sessionLock.current || completingRef.current || activeSession.id.startsWith("temp_")) return;
     const isFocus = activeSession.mode === "FOCUS";
     const breakLabel =
       activeSession.mode === "LONG_BREAK" ? "Tĩnh Dưỡng" : "Điều Tức";
@@ -472,28 +483,35 @@ export function PomodoroAltar({
       : user.preferences.strictMode
       ? "Đang bật Chế độ Nghiêm Khắc: Hủy giữa chừng sẽ bị Tẩu Hỏa Nhập Ma (mất nhẹ 5% Tu Vi tầng này). Bạn chắc chắn muốn dừng?"
       : "Bạn chắc chắn muốn xuất quan sớm? Phiên này sẽ không được tính Tu Vi và tính +1 lần hủy (/15).";
-    if (!window.confirm(msg)) return;
+    cancelTarget.current = activeSession.id;
+    setWarning(msg);
+    cancelDialog.current?.showModal();
+  }
+
+  async function handleCancel() {
+    cancelDialog.current?.close();
+    if (!activeSession || activeSession.id !== cancelTarget.current || busy || sessionLock.current || completingRef.current) return;
+    const isFocus = activeSession.mode === "FOCUS";
+    const breakLabel = activeSession.mode === "LONG_BREAK" ? "Tĩnh Dưỡng" : "Điều Tức";
 
     const sessionToCancel = activeSession;
-    // 0ms Optimistic cancel
-    setActiveSession(null);
-    if (!activeLocalSoundId && user.preferences.ambientMode === "silent") {
-      audioEngine.stopAmbient();
-    }
-
-    if (sessionToCancel.id.startsWith("temp_")) {
-      if (!isFocus) {
-        onNotify(`Đã kết thúc sớm phiên ${breakLabel} (không tính vào số lần hủy /15).`);
-      }
-      return;
-    }
-
+    sessionLock.current = true;
+    sessionEpoch.current++;
+    setBusy(true);
+    let reconcile = false;
     try {
       const res = await fetch(`/api/sessions/${sessionToCancel.id}/cancel`, {
-        method: "POST",
+        method: "POST", signal: AbortSignal.timeout(15000),
       });
       const data = await res.json();
-      if (res.ok) {
+      if (!res.ok) {
+        reconcile = true;
+        onNotify(data.error || "Không thể dừng phiên. Đang đồng bộ lại.");
+        return;
+      }
+      setActiveSession(null);
+      if (!activeLocalSoundId && user.preferences.ambientMode === "silent") audioEngine.stopAmbient();
+      {
         if (data.countedAsCancel === false || !isFocus) {
           onNotify(
             `Đã kết thúc sớm phiên ${breakLabel} (không tính vào số lần hủy /15).`
@@ -521,7 +539,13 @@ export function PomodoroAltar({
         void onRefreshWorld?.();
       }
     } catch {
-      // ignore
+      reconcile = true;
+      onNotify("Chưa xác nhận được việc dừng phiên. Đang đồng bộ lại.");
+    } finally {
+      sessionLock.current = false;
+      sessionEpoch.current++;
+      setBusy(false);
+      if (reconcile) void onRefreshAll();
     }
   }
 
@@ -654,6 +678,14 @@ export function PomodoroAltar({
 
   return (
     <div className="stack-lg">
+      <dialog className="spirit-book" ref={cancelDialog} aria-labelledby="exit-heading" onKeyDown={e=>e.stopPropagation()}>
+        <h2 id="exit-heading">Xuất quan sớm?</h2>
+        <p>{warning}</p>
+        <div className="row-wrap">
+          <button type="button" className="btn btn-primary" onClick={()=>cancelDialog.current?.close()}>Tiếp tục phiên</button>
+          <button type="button" className="btn btn-secondary" id="confirm-stop" onClick={handleCancel}>Xác nhận dừng</button>
+        </div>
+      </dialog>
       {!zenMode && user.canBreakthrough && user.nextRealm && (
         <div className="breakthrough-banner">
           <div>
@@ -1118,12 +1150,12 @@ export function PomodoroAltar({
               <button
                 type="button"
                 className="btn btn-secondary altar-start-btn"
-                onClick={handleCancel}
-                disabled={busy}
+                onClick={requestCancel}
+                disabled={busy || !!activeSession?.id.startsWith("temp_")}
                 id="btn-cancel-session"
               >
                 <Square size={16} />
-                Xuất Quan Sớm (Hủy)
+                {activeSession?.id.startsWith("temp_") ? "Đang khai trận…" : busy ? "Đang xuất quan…" : "Xuất Quan Sớm (Hủy)"}
               </button>
             )}
             {onOpenMiniTimer && (

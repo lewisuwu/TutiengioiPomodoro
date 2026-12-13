@@ -133,7 +133,7 @@ export function BreakthroughModal({
           audioEngine.playSwordShatterFail();
         }
       }
-    }, 2250);
+    }, 5600);
     return () => clearTimeout(t);
   }, [
     previewOutcome,
@@ -205,9 +205,9 @@ export function BreakthroughModal({
       });
       const data = await res.json();
 
-      // Ensure 3-Act lightning choreography + colossal Act III strike plays full 2.25s
+      // Ensure 3-Act lightning choreography + colossal Act III strike plays full 5.6s
       const elapsed = Date.now() - startTime;
-      const waitMs = Math.max(0, 2250 - elapsed);
+      const waitMs = Math.max(0, 5600 - elapsed);
       await new Promise((r) => setTimeout(r, waitMs));
 
       if (!res.ok) {
@@ -281,7 +281,7 @@ export function BreakthroughModal({
       <BreakthroughVfxCanvas
         phase={phase}
         runKey={vfxRunKey}
-        covered={cardRevealed && !cardMinimized}
+        covered={phase !== "lightning" && cardRevealed && !cardMinimized}
         targetMajorIndex={activeMajorIndex}
         targetRealmLevel={activeRealmLevel}
       />
@@ -333,7 +333,13 @@ export function BreakthroughModal({
         />
       )}
 
-      <div
+      {phase === "lightning" && (
+        <div role="status" style={{position:"absolute",bottom:"8%",left:0,width:"100%",textAlign:"center",zIndex:5,color:"#ffe3a2",textShadow:"0 2px 8px #000"}}>
+          <h2 className="font-serif" style={{letterSpacing:".1em"}}>Cửu Thiên Lôi Kiếp</h2>
+          <span>Ngưng thần • Thủ tâm • Phá cảnh</span>
+        </div>
+      )}
+      <div style={phase==="lightning"?{display:"none"}:undefined}
         className={`tribulation-card phase-${phase} ${
           cardRevealed && !cardMinimized ? "is-revealed" : "is-hidden-for-vfx"
         }${phase === "success" ? " is-realm-stage-card" : ""}`}
@@ -528,28 +534,6 @@ export function BreakthroughModal({
                   : "Chưa Đủ Linh Khí"}
               </button>
             </div>
-          </div>
-        )}
-
-        {phase === "lightning" && (
-          <div className="stack-md" style={{ alignItems: "center", textAlign: "center", padding: "10px 4px" }}>
-            <div className="tribulation-lightning-badge">
-              <Zap size={32} color="#ffe799" />
-            </div>
-            <h2
-              className="font-serif"
-              style={{
-                color: "#fff6da",
-                fontSize: "1.45rem",
-                letterSpacing: "0.03em",
-                textShadow: "0 0 18px rgba(255, 212, 118, 0.55)",
-              }}
-            >
-              Thiên Lôi Độ Kiếp — Đang Tụ Kiếm Phá Cảnh...
-            </h2>
-            <p style={{ color: "rgba(255, 244, 214, 0.84)", fontSize: "0.9rem", maxWidth: 420 }}>
-              Bát Quái Lôi Trận đã khởi! Đạo hữu hãy giữ vững đạo tâm, hội tụ linh khí nghênh đón Thiên Kiếm!
-            </p>
           </div>
         )}
 

@@ -692,7 +692,7 @@ function drawDragonRig(
   variant: 0 | 1,
   alpha: number,
   darkSurface: boolean,
-  phaseOffset: number
+  phaseOffset: number, sovereign: boolean
 ): { snoutX: number; snoutY: number; tailX: number; tailY: number } {
   // 1. Exquisite Dual-Filament Celestial Qi Slipstream (gossamer cyan dorsal + warm gold ventral silk)
   ctx.save();
@@ -752,7 +752,7 @@ function drawDragonRig(
   ctx.restore();
 
   // 2. Articulated 3D CGI Dragon Claws (shrink & tuck cleanly on entrance and inward dive)
-  const clawW = bodyH * 0.48;
+  const clawW = bodyH * (sovereign ? .67 : .48);
   const clawH = clawW * (DRAGON_CLAW_H / DRAGON_CLAW_W);
   const limbs = [
     { idx: Math.round(count * 0.24), scale: 1.0, phase: 0 },
@@ -778,6 +778,23 @@ function drawDragonRig(
     ctx.restore();
   }
   ctx.restore();
+
+  // Swept bronze dorsal blades locked to the spine tangent.
+  if (sovereign) {
+    for(let i=5;i<count-4;i+=2){
+      const n=nodes[i], h=bodyH*scales[i];
+      if(h<4) continue;
+      ctx.save();
+      ctx.translate(n.x,n.y); ctx.rotate(n.ang); ctx.scale(h,h);
+      ctx.globalAlpha=alpha;
+      ctx.beginPath(); ctx.moveTo(.1,-.21);
+      ctx.quadraticCurveTo(.06,-.46,-.24,-.58-.06*Math.sin(i*.5-t*3));
+      ctx.quadraticCurveTo(-.12,-.44,-.17,-.22);
+      ctx.closePath(); ctx.fillStyle="#925123"; ctx.fill();
+      ctx.lineWidth=.016; ctx.strokeStyle="#ffe395"; ctx.stroke();
+      ctx.restore();
+    }
+  }
 
   // 3. Real-Time Deformed 3D CGI Body + Tail Mesh (WebGL triangle-strip skinning -> 2D fallback)
   let drewWebGL = false;
@@ -826,7 +843,7 @@ function drawDragonRig(
   const headScale = scales[0];
   const headProg = progressArr[0];
   const headAlpha = alpha * Math.max(0, 1 - Math.max(0, (headProg - 0.52) / 0.48));
-  const headW = bodyH * 1.45 * headScale;
+  const headW = bodyH * (sovereign ? 1.62 : 1.45) * headScale;
   const headH = headW * (DRAGON_HEAD_H / DRAGON_HEAD_W);
   const headBob = Math.sin(t * 4.8 + phaseOffset) * 0.042 * headScale;
   // The source head looks down at an angle. Anchor the mane on the spine.
@@ -858,6 +875,31 @@ function drawDragonRig(
       ctx.restore();
     }
 
+    if(sovereign && headW>6){
+      ctx.save();
+      ctx.scale(headW,headH);
+      const metal=ctx.createLinearGradient(0,-.55,0,.1);
+      metal.addColorStop(0,"#fff9c7"); metal.addColorStop(.36,"#db9032");
+      metal.addColorStop(.58,"#fff4a0"); metal.addColorStop(1,"#622919");
+      ctx.fillStyle=metal; ctx.strokeStyle="#452919"; ctx.lineWidth=.009;
+      // Paired forked antlers and a layered, swept-back mane.
+      for(const side of [-1,1]){
+        ctx.save(); ctx.scale(1,side);
+        ctx.beginPath(); ctx.moveTo(.24,-.08);
+        ctx.lineTo(-.06,-.32); ctx.lineTo(-.15,-.51); ctx.lineTo(-.16,-.36);
+        ctx.lineTo(-.32,-.39); ctx.lineTo(-.48,-.56); ctx.lineTo(-.41,-.37);
+        ctx.lineTo(-.62,-.42); ctx.quadraticCurveTo(-.43,-.31,-.15,-.27);
+        ctx.lineTo(.08,.03); ctx.closePath(); ctx.fill();ctx.stroke();
+        for(let j=0;j<5;j++){
+          ctx.rotate(-.098);
+          ctx.beginPath();ctx.moveTo(.07,-.06);
+          ctx.quadraticCurveTo(-.24,-.19,-.56+j*.04,-.16+.022*Math.sin(t*4+j));
+          ctx.quadraticCurveTo(-.34,-.05,.03,.04);ctx.fill();ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
     ctx.drawImage(rig.head, -pivotX, -pivotY, headW, headH);
 
     // Live glowing crimson-gold Sovereign eye glint
@@ -1084,10 +1126,10 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
       // 3. Single Sovereign Dragon gliding at constant pixel velocity around the perimeter
       const bodyH =
         mode === "popup"
-          ? Math.min(72, width * (width <= 640 ? 0.089 : 0.101))
+          ? Math.min(92, width * (width <= 640 ? 0.114 : 0.125))
           : Math.max(52, Math.min(72, width * 0.128));
       // Constant pixel speed (px/sec) along the arc-length table.
-      const pxPerSec = mode === "popup" ? totalLen * 0.145 : totalLen * 0.145;
+      const pxPerSec = totalLen * (mode === "popup" ? 0.176 : 0.145);
       const headArcDist = t * pxPerSec - totalLen * 0.24;
       const dragonArcLen = Math.min(totalLen * 0.56, bodyH * (mode === "popup" ? 5.05 : 5.6));
 
@@ -1103,7 +1145,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
         dragonArcLen,
         1,
         t,
-        mode === "popup" ? bodyH * 0.113 : 7.0,
+        mode === "popup" ? bodyH * 0.069 : 7.0,
         6.2,
         0,
         enterDurSec,
@@ -1131,7 +1173,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
           0,
           dragonAlpha,
           darkSurface,
-          0
+          0, mode === "popup"
         );
 
         // Frame-rate-independent particle emission (identical on 60Hz, 120Hz, 144Hz screens)
