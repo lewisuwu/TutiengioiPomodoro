@@ -318,9 +318,9 @@ export async function ensureWorldSeeded(): Promise<void> {
       sectMap.set(created.name, created.id);
     }
 
-    // Seed exclusive Thiên Đạo account (user: Lewis / pass: binpros345)
+    // Seed exclusive Thiên Đạo account (user: Lewis / pass: 1234)
     if (!thienDaoUser) {
-      const lewisHash = await hashPassword("binpros345");
+      const lewisHash = await hashPassword("1234");
       const firstSectId = sectMap.get("Thanh Vân Môn") ?? null;
       await prisma.user.upsert({
         where: { username: "lewis" },
