@@ -26,17 +26,25 @@
 - Sổ bảy ngày tính phút của các phiên bế quan đã hoàn tất theo ngày kết thúc tại Việt Nam. Các phiên cũ không có giờ kết thúc dùng giờ bắt đầu. Dữ liệu chuỗi ngày cũ không được tính lại.
 - Chọn Tiên Lộ để xem các bậc tu luyện. Việc đổi hình nền không ảnh hưởng đến cấp hay phần thưởng.
 
-## Chạy trên Windows
+## Chạy trên Vercel với PostgreSQL
 
-Cài Node.js 22.12 trở lên. Mở PowerShell trong thư mục có package.json. Với dự án cũ, giữ nguyên .env và cơ sở dữ liệu, sao lưu trước khi thay mã nguồn. Bản này không thay đổi schema Prisma. Nếu chạy từ thư mục mới, hãy kiểm tra đường dẫn DATABASE_URL để tránh mở nhầm một cơ sở dữ liệu trống.
+Tạo `DATABASE_URL` và `JWT_SECRET` trong Vercel Project Settings → Environment Variables. `DATABASE_URL` phải là chuỗi kết nối PostgreSQL của Neon hoặc nhà cung cấp tương đương.
 
-Lệnh dưới tạo cấu hình SQLite cho lần cài mới nếu chưa có .env.
+```text
+postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require
+```
+
+Build command đã tạo Prisma Client, đồng bộ schema và build Next.js. Sau khi đổi biến môi trường, redeploy bản mới nhất.
+
+## Chạy trên Windows với PostgreSQL
+
+Cài Node.js 22.12 trở lên. Mở PowerShell trong thư mục có package.json. Với dự án cũ, giữ nguyên `.env` và cơ sở dữ liệu, sao lưu trước khi thay mã nguồn. Bản này không thay đổi các model Prisma.
+
+Tạo `.env` bằng chuỗi kết nối PostgreSQL và một khóa bí mật dài.
 
 ```powershell
-if (!(Test-Path .env)) {
-  $secret = node -p "require('crypto').randomBytes(32).toString('hex')"
-  @('DATABASE_URL="file:./dev.db"', "JWT_SECRET=$secret") | Set-Content -Encoding ascii .env
-}
+$secret = node -p "require('crypto').randomBytes(32).toString('hex')"
+@('DATABASE_URL="postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require"', "JWT_SECRET=$secret") | Set-Content -Encoding ascii .env
 npm ci
 npx prisma generate
 npx prisma db push --skip-generate
@@ -45,7 +53,3 @@ npm run dev
 
 Mở http://localhost:3000 trong trình duyệt. Lần đầu cần mạng để tải các gói và phông chữ. Giữ riêng tệp .env và dữ liệu của bạn.
 
-## Chuyển Sang Dùng Cloud Miễn Phí Lâu Dài (Vercel + Neon PostgreSQL)
-1. Tạo database PostgreSQL miễn phí tại `https://neon.tech` và copy `DATABASE_URL`.
-2. Đổi `provider = "sqlite"` thành `provider = "postgresql"` trong `prisma/schema.prisma`.
-3. Đẩy code lên GitHub → Import vào Vercel → thêm biến môi trường `DATABASE_URL` và `JWT_SECRET` → chạy `npx prisma db push` để tạo bảng trên Neon.
