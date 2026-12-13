@@ -5818,9 +5818,9 @@ html.magic-pointer body select{cursor:pointer!important}
 .password-settings small,.password-settings [role=status]{line-height:1.6;color:var(--text-secondary)}
 
 @media(hover:hover) and (pointer:fine){
-html.pal-cursor,html.pal-cursor body,html.pal-cursor body *:not(input,textarea,select,[contenteditable=true],:disabled){cursor:none!important}
-html.pal-cursor body :is(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true]){cursor:text!important}
-html.pal-cursor body :disabled{cursor:not-allowed!important}
+html.pal-cursor,html.pal-cursor body,html.pal-cursor *:not(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true],:disabled),html.pal-cursor dialog,html.pal-cursor dialog *:not(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true],:disabled),html.pal-cursor ::backdrop{cursor:var(--pal-cursor),auto!important}
+html.pal-cursor :is(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true]){cursor:text!important}
+html.pal-cursor :disabled{cursor:not-allowed!important}
 }
 .cursor-pal,.pal-love{position:fixed;z-index:2147483647;pointer-events:none;transform-origin:50% 85%;filter:drop-shadow(0 2px 4px #14203880)}
 .cursor-pal{width:44px;height:44px;margin:-22px 0 0 -22px}

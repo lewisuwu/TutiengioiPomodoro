@@ -98,39 +98,28 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
  root.style.setProperty("--pointer-art",owner&&c?.url?c.url+" 1 1":"auto");
  if(owner&&id&&accessible(id,minutes,master)){
    if(!matchMedia("(hover:hover) and (pointer:fine)").matches)return;
-   let alive=true;
-   const reduced=matchMedia("(prefers-reduced-motion:reduce)").matches;
-   const pet=document.createElement("canvas");
-   pet.width=pet.height=96;
-   pet.className="cursor-pal";pet.hidden=true;pet.setAttribute("aria-hidden","true");
-   document.body.append(pet);
-   const move=(e:PointerEvent)=>{
-     if(e.pointerType!=="mouse")return;
-     pet.hidden=false;
-     pet.style.left=e.clientX+"px";
-     pet.style.top=e.clientY+"px";
-   };
-   const leave=()=>{pet.hidden=true};
-   const bounce=(e:PointerEvent)=>{
-     if(e.pointerType!=="mouse"||e.button!==0||reduced)return;
-     pet.getAnimations().forEach(a=>a.cancel());
-     pet.animate([{transform:"scale(1)"},{transform:"scale(1.18,.72)",offset:.23},{transform:"translateY(-10px) rotate(-10deg) scale(.96,1.1)",offset:.55},{transform:"scale(1)"}],{duration:370,easing:"ease-out"});
-     const heart=document.createElement("i");heart.className="pal-love";heart.textContent="♥";heart.setAttribute("aria-hidden","true");
-     heart.style.left=e.clientX+"px";heart.style.top=e.clientY+"px";document.body.append(heart);
-     heart.animate([{transform:"translate(-6px,-18px) scale(.5)"},{transform:"translate(0px,-46px)",opacity:0}],500).onfinish=()=>heart.remove();
-   };
-   cleanup=()=>{alive=false;root.classList.remove("pal-cursor");pet.remove();window.removeEventListener("pointermove",move);window.removeEventListener("pointerdown",bounce);window.removeEventListener("blur",leave);document.documentElement.removeEventListener("pointerleave",leave);cleanup=()=>{}};
-   void renderSprite(Number(id.slice(5))).then(img=>{
-     if(!alive)return;
-     const k=94/Math.max(img.width,img.height);
-     pet.getContext("2d")?.drawImage(img,(96-img.width*k)/2,(96-img.height*k)/2,img.width*k,img.height*k);
-     root.classList.remove("magic-pointer");
-     root.classList.add("pal-cursor");
-     window.addEventListener("pointermove",move,{passive:true});
-     window.addEventListener("pointerdown",bounce,{passive:true});
-     document.documentElement.addEventListener("pointerleave",leave);window.addEventListener("blur",leave);
-   }).catch(()=>{if(alive)cleanup()});
-   return;
+    let alive=true;
+    const reduced=matchMedia("(prefers-reduced-motion:reduce)").matches;
+    // Native OS cursor from the chibi sprite: zero latency, never hidden by <dialog>/top layer.
+    const host=()=>{const m=document.querySelectorAll("dialog[open]");return (m[m.length-1] as HTMLElement)||document.body};
+    const bounce=(e:PointerEvent)=>{
+      if(e.pointerType!=="mouse"||e.button!==0||reduced)return;
+      const heart=document.createElement("i");heart.className="pal-love";heart.textContent="♥";heart.setAttribute("aria-hidden","true");
+      heart.style.left=e.clientX+"px";heart.style.top=e.clientY+"px";host().append(heart);
+      heart.animate([{transform:"translate(-6px,-18px) scale(.5)"},{transform:"translate(0px,-46px)",opacity:0}],500).onfinish=()=>heart.remove();
+    };
+    cleanup=()=>{alive=false;root.classList.remove("pal-cursor");root.style.removeProperty("--pal-cursor");window.removeEventListener("pointerdown",bounce);cleanup=()=>{}};
+    void renderSprite(Number(id.slice(5))).then(img=>{
+      if(!alive)return;
+      const S=48,cv=document.createElement("canvas");cv.width=cv.height=S;
+      const k=(S-2)/Math.max(img.width,img.height);
+      cv.getContext("2d")?.drawImage(img,(S-img.width*k)/2,(S-img.height*k)/2,img.width*k,img.height*k);
+      root.style.setProperty("--pal-cursor",`url(${cv.toDataURL("image/png")}) 8 6`);
+      root.classList.remove("magic-pointer");
+      root.classList.add("pal-cursor");
+      window.addEventListener("pointerdown",bounce,{passive:true});
+    }).catch(()=>{if(alive)cleanup()});
+    return;
  }
  if(!owner||!c?.url||!matchMedia("(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)").matches||root.classList.contains("perf-lite"))return;
  try{if(localStorage.getItem("spark."+owner)!=="on")return}catch{}
