@@ -12,10 +12,12 @@ export interface AuthPayload {
 }
 
 interface AuthGateProps {
-  onAuthenticated: (initialPayload?: AuthPayload) => Promise<void> | void;
+  onAuthenticated: (initialPayload?: AuthPayload, greeting?: boolean) => Promise<void> | void;
 }
 
 export function AuthGate({ onAuthenticated }: AuthGateProps) {
+  const [greeting,setGreeting] = useState(false);
+  useEffect(()=>{try {setGreeting(localStorage.getItem("tienlo:greeting")==="yes")} catch {}},[]);
   const [tab, setTab] = useState<"register" | "login" | "recover">("register");
   const [sects, setSects] = useState<SectSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -108,7 +110,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
         setLoading(false);
         return;
       }
-      await onAuthenticated(data?.user?.realm ? (data as AuthPayload) : undefined);
+      await onAuthenticated(data?.user?.realm ? (data as AuthPayload) : undefined, greeting);
     } catch {
       setError("Lỗi kết nối máy chủ.");
     } finally {
@@ -463,6 +465,14 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
                       required
                     />
                   </div>
+                  <label className="greeting-choice">
+                    <input type="checkbox" checked={greeting} disabled={loading} onChange={e=>{
+                      const checked=e.currentTarget.checked;
+                      setGreeting(checked);
+                      try {localStorage.setItem("tienlo:greeting",checked?"yes":"no")} catch {}
+                    }}/>
+                    <span>Phát lời chào của Lewis khi đăng nhập<small>Ghi nhớ trên trình duyệt này</small></span>
+                  </label>
                   <button
                     type="submit"
                     className="btn btn-primary"

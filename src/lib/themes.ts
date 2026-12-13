@@ -1,0 +1,37 @@
+import type { UserPreferences } from "./realms";
+export const THEMES: Array<{
+  id: UserPreferences["theme"];
+  name: string;
+  desc: string;
+  swatches: string[];
+}> = [
+  {
+    id: "ink",
+    name: "Thủy Mặc Tiên Sơn",
+    desc: "Toàn màn hình sơn thủy mây mù cổ phong, thẻ giấy tuyên mờ & viền kim cổ.",
+    swatches: ["#efe4ce", "#241911", "#9b2c22", "#a87c32"],
+  },
+  {
+    id: "night",
+    name: "Cửu Thiên Tinh Hải",
+    desc: "Toàn cảnh tiên sơn đêm trăng khuyết, kính ngọc huyền mặc, kim quang & thanh ngọc.",
+    swatches: ["#0a111a", "#f2e8d5", "#d4aa58", "#3ea88b"],
+  },
+  {
+    id: "jade",
+    name: "Tử Tiêu Đạo Điện",
+    desc: "Núi đêm tím u huyền không chói mắt, kính ngọc trầm sâu, kim quang & tử vân tiên khí.",
+    swatches: ["#0d0b1a", "#efe8fa", "#a88bfa", "#deb766"],
+  },
+  {
+    id: "crimson",
+    name: "Huyết Nguyệt Ma Tông",
+    desc: "Núi đêm ánh huyết nguyệt, sơn mài hắc ám, ấn chu sa rực lửa & vàng đồng.",
+    swatches: ["#140a0d", "#f5e7dc", "#c23730", "#d8a352"],
+  },
+  {id:"lotus",name:"Liên Hoa Bạch Ngọc",desc:"Sen hồng trên nền lụa trắng và mây ngọc.",swatches:["#fff6f5","#441d32","#a1385a","#926229"]},
+  {id:"frost",name:"Hàn Băng Kiếm Các",desc:"Đỉnh tuyết lam bạc dưới trời đêm.",swatches:["#102339","#e6f6ff","#87dafe","#f0cc8a"]},
+  {id:"bamboo",name:"Trúc Lâm U Cốc",desc:"Rừng trúc xanh thẫm, ánh đom đóm và vàng lá.",swatches:["#092b26","#ebfff0","#64e2b7","#e9cd87"]},
+  {id:"sun",name:"Kim Ô Thiên Khuyết",desc:"Nắng sớm trên mái điện, sắc hổ phách và mực nâu.",swatches:["#fff0cb","#472912","#944112","#885207"]},
+];
+

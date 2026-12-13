@@ -21,38 +21,7 @@ interface DongPhuSettingsProps {
   onNotify: (msg: string) => void;
 }
 
-const THEMES: Array<{
-  id: UserPreferences["theme"];
-  name: string;
-  desc: string;
-  swatches: string[];
-}> = [
-  {
-    id: "ink",
-    name: "Thủy Mặc Tiên Sơn",
-    desc: "Toàn màn hình sơn thủy mây mù cổ phong, thẻ giấy tuyên mờ & viền kim cổ.",
-    swatches: ["#efe4ce", "#241911", "#9b2c22", "#a87c32"],
-  },
-  {
-    id: "night",
-    name: "Cửu Thiên Tinh Hải",
-    desc: "Toàn cảnh tiên sơn đêm trăng khuyết, kính ngọc huyền mặc, kim quang & thanh ngọc.",
-    swatches: ["#0a111a", "#f2e8d5", "#d4aa58", "#3ea88b"],
-  },
-  {
-    id: "jade",
-    name: "Tử Tiêu Đạo Điện",
-    desc: "Núi đêm tím u huyền không chói mắt, kính ngọc trầm sâu, kim quang & tử vân tiên khí.",
-    swatches: ["#0d0b1a", "#efe8fa", "#a88bfa", "#deb766"],
-  },
-  {
-    id: "crimson",
-    name: "Huyết Nguyệt Ma Tông",
-    desc: "Núi đêm ánh huyết nguyệt, sơn mài hắc ám, ấn chu sa rực lửa & vàng đồng.",
-    swatches: ["#140a0d", "#f5e7dc", "#c23730", "#d8a352"],
-  },
-];
-
+import { THEMES } from "@/lib/themes";
 export function DongPhuSettings({
   user,
   recentSessions,
@@ -131,7 +100,7 @@ export function DongPhuSettings({
 
   async function handleThemePick(themeId: UserPreferences["theme"]) {
     await onUpdateProfile({ preferences: { theme: themeId } });
-    onNotify("Đã chuyển đổi cảnh sắc Động Phủ!");
+
   }
 
   async function handleImportJson(e: React.ChangeEvent<HTMLInputElement>) {
@@ -211,7 +180,7 @@ export function DongPhuSettings({
                   key={t.id}
                   type="button"
                   className={`theme-option ${active ? "active" : ""}`}
-                  onClick={() => handleThemePick(t.id)}
+                  aria-pressed={active} onClick={() => handleThemePick(t.id)}
                   id={`btn-theme-${t.id}`}
                 >
                   <div className="row-wrap" style={{ justifyContent: "space-between", width: "100%" }}>

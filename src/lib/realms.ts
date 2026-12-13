@@ -267,7 +267,7 @@ export interface CustomSoundItem {
 }
 
 export interface UserPreferences {
-  theme: "ink" | "night" | "jade" | "crimson";
+  theme: "ink" | "night" | "jade" | "crimson" | "lotus" | "frost" | "bamboo" | "sun";
   defaultFocusMinutes: number;
   shortBreakMinutes: number;
   longBreakMinutes: number;

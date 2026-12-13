@@ -391,7 +391,7 @@ function drawSkinnedBodyFallback2D(
 function isDarkTheme(): boolean {
   if (typeof document === "undefined") return true;
   const theme = document.documentElement.getAttribute("data-theme") || "ink";
-  return theme === "night" || theme === "crimson" || theme === "jade";
+  return theme === "night" || theme === "crimson" || theme === "jade" || theme === "frost" || theme === "bamboo";
 }
 
 function quinticSmooth(x: number): number {
@@ -760,22 +760,39 @@ function drawDragonRig(
   ];
   ctx.save();
   for (const limb of limbs) {
-    const idx = Math.min(count - 3, limb.idx);
+    // Offset the far shoulder and hip along the spine to preserve depth.
+    for (const flank of sovereign ? [-1,1] : [1]) {
+    const idx = Math.min(count - 3, limb.idx + (flank < 0 ? 3 : 0));
     const lScale = scales[idx];
     const lProg = progressArr[idx];
     const lAlpha = alpha * Math.max(0, 1 - Math.max(0, (lProg - 0.45) / 0.55));
     if (lScale < 0.12 || lAlpha <= 0.02) continue;
 
     const ln = nodes[idx];
-    const swing = Math.sin(t * 5.4 + limb.phase + phaseOffset) * 0.2;
+    const swing = Math.sin(t * 3.7 + limb.phase + phaseOffset + (flank<0 ? Math.PI : 0)) * 0.2;
     const lw = clawW * limb.scale * lScale;
     const lh = clawH * limb.scale * lScale;
     ctx.save();
-    ctx.globalAlpha = lAlpha;
-    ctx.translate(ln.x - ln.ty * (bodyH * 0.13 * lScale), ln.y + ln.tx * (bodyH * 0.13 * lScale));
-    ctx.rotate(ln.ang + 0.18 + swing);
-    ctx.drawImage(rig.claw, -lw * 0.16, -lh * 0.26, lw, lh);
+    ctx.globalAlpha = lAlpha*(flank<0 ? .74 : 1);
+    ctx.translate(ln.x,ln.y);
+    ctx.rotate(ln.ang);
+    ctx.scale(flank < 0 ? .84 : 1,flank<0?-.84:1);
+    ctx.translate(0,bodyH*.16*lScale);
+    ctx.rotate(.24+swing);
+    // Arm bends away from the shoulder before the talons reach forward.
+    if (sovereign) {
+      ctx.lineCap="round";
+      ctx.beginPath();ctx.moveTo(0,-.12*lh);
+      ctx.quadraticCurveTo(-.29*lw,.1*lh,-.12*lw,.33*lh);
+      ctx.lineWidth=.23*lw; ctx.strokeStyle="#4a2219"; ctx.stroke();
+      ctx.lineWidth=.145*lw; ctx.strokeStyle="#b97825"; ctx.stroke();
+      ctx.lineWidth=.036*lw; ctx.strokeStyle="#ffe5a2"; ctx.stroke();
+      ctx.translate(-.12*lw,.33*lh);
+      ctx.rotate(-.38-swing*.7);
+    }
+    ctx.drawImage(rig.claw,-lw*.12,-lh*.57,lw,lh);
     ctx.restore();
+    }
   }
   ctx.restore();
 
@@ -884,14 +901,14 @@ function drawDragonRig(
       ctx.fillStyle=metal; ctx.strokeStyle="#452919"; ctx.lineWidth=.009;
       // Paired forked antlers and a layered, swept-back mane.
       for(const side of [-1,1]){
-        ctx.save(); ctx.scale(1,side);
+        ctx.save(); ctx.translate(side*.055,0);ctx.rotate(side*.12);ctx.scale(side < 0 ? .84 : 1,side < 0 ? .76 : 1);
         ctx.beginPath(); ctx.moveTo(.24,-.08);
         ctx.lineTo(-.06,-.32); ctx.lineTo(-.15,-.51); ctx.lineTo(-.16,-.36);
         ctx.lineTo(-.32,-.39); ctx.lineTo(-.48,-.56); ctx.lineTo(-.41,-.37);
         ctx.lineTo(-.62,-.42); ctx.quadraticCurveTo(-.43,-.31,-.15,-.27);
         ctx.lineTo(.08,.03); ctx.closePath(); ctx.fill();ctx.stroke();
         for(let j=0;j<5;j++){
-          ctx.rotate(-.098);
+          ctx.rotate(-.098*side);
           ctx.beginPath();ctx.moveTo(.07,-.06);
           ctx.quadraticCurveTo(-.24,-.19,-.56+j*.04,-.16+.022*Math.sin(t*4+j));
           ctx.quadraticCurveTo(-.34,-.05,.03,.04);ctx.fill();ctx.stroke();
@@ -901,6 +918,28 @@ function drawDragonRig(
       ctx.restore();
     }
     ctx.drawImage(rig.head, -pivotX, -pivotY, headW, headH);
+
+    // The pearl follows the muzzle in local coordinates, so the orbit stays
+    // aligned during the entrance, turn and final dive.
+    if (sovereign && headW>12) {
+      ctx.save();
+      ctx.translate(snoutLocalX+headW*.19,snoutLocalY+headH*(.035+.034*Math.sin(t*3)));
+      const r=headW*.067;
+      ctx.scale(r,r);
+      const pearl=ctx.createRadialGradient(-.32,-.35,.04,0,0,2.75);
+      pearl.addColorStop(0,"#ffffff");pearl.addColorStop(.19,"#bcfff3");
+      pearl.addColorStop(.32,"#12afbe");pearl.addColorStop(.36,"#ffe5a0");
+      pearl.addColorStop(.4,"#58fcff77");pearl.addColorStop(1,"#06abcd00");
+      ctx.fillStyle=pearl;ctx.fillRect(-3,-3,6,6);
+      ctx.rotate(t*1.55);
+      for(let j=0;j<3;j++){
+        ctx.rotate(Math.PI*2/3);ctx.beginPath();
+        ctx.moveTo(1.18,-.24);ctx.quadraticCurveTo(1.7,.36,.8,1.28);
+        ctx.quadraticCurveTo(1.25,.45,1.18,-.24);
+        ctx.fillStyle="#ffe392";ctx.fill();
+      }
+      ctx.restore();
+    }
 
     // Live glowing crimson-gold Sovereign eye glint
     const eyeX = headW * 0.685 - pivotX;
@@ -943,6 +982,7 @@ function drawDragonRig(
       ctx.stroke();
     }
 
+    if (!sovereign) {
     // Luminous Celestial Long Châu (Spirit Pearl) with rotating 4-point star glint
     const pearlX = snoutLocalX + headW * (0.22 + 0.026 * Math.sin(t * 4.2 + phaseOffset));
     const pearlY = snoutLocalY + headH * (0.036 * Math.sin(t * 5.0 + phaseOffset));
@@ -961,6 +1001,7 @@ function drawDragonRig(
     ctx.fill();
     drawFourPointStar(ctx, pearlX, pearlY, pearlR * 0.72, t * 1.6, "#fffdf5", 0.92);
     ctx.restore();
+    }
 
     ctx.restore();
   }
@@ -1013,8 +1054,8 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      const rx = mode === "popup" ? Math.min(width * (width <= 640 ? 0.406 : 0.38), 292) : Math.min(width * 0.36, 202);
-      const ry = mode === "popup" ? Math.min(height * 0.32, 112) : Math.min(height * 0.22, 50);
+      const rx = mode === "popup" ? Math.min(width * (width <= 640 ? 0.346 : 0.352), 292) : Math.min(width * 0.36, 202);
+      const ry = mode === "popup" ? Math.min(height * 0.301, 109) : Math.min(height * 0.22, 50);
       arcTable = buildEllipseArcTable(rx, ry, 128);
     };
 
@@ -1026,7 +1067,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
     }
     window.addEventListener("resize", resize);
 
-    const nodeCount = mode === "popup" ? 68 : 42;
+    const nodeCount = mode === "popup" ? 84 : 42;
     const nodesA: SpineNode[] = Array.from({ length: nodeCount }, () => ({
       x: 0,
       y: 0,
@@ -1129,9 +1170,9 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
           ? Math.min(92, width * (width <= 640 ? 0.114 : 0.125))
           : Math.max(52, Math.min(72, width * 0.128));
       // Constant pixel speed (px/sec) along the arc-length table.
-      const pxPerSec = totalLen * (mode === "popup" ? 0.176 : 0.145);
+      const pxPerSec = totalLen * (mode === "popup" ? 0.159 : 0.145);
       const headArcDist = t * pxPerSec - totalLen * 0.24;
-      const dragonArcLen = Math.min(totalLen * 0.56, bodyH * (mode === "popup" ? 5.05 : 5.6));
+      const dragonArcLen = Math.min(totalLen * 0.56, bodyH * (mode === "popup" ? 6.35 : 5.6));
 
       buildSerpentineSpine(
         nodesA,

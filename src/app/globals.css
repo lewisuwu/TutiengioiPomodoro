@@ -5661,3 +5661,46 @@ html.perf-lite .app-shell * {
  .jade-scroll p{font-size:.77rem}
  .spirit-book{padding:17px}
 }
+
+/* V6 • Bát cảnh */
+:is([data-theme=frost],[data-theme=bamboo]){
+ color-scheme:dark;
+ --bg-page:var(--deep);--bg-surface:var(--base);--bg-surface-alt:var(--raised);--bg-elevated:var(--raised);
+ --text-primary:#f4faf9;--text-secondary:#d1dfeb;--text-muted:#b4c7cf;
+ --accent-primary:var(--gem);--accent-secondary:var(--gem);--accent-primary-hover:#fff;--accent-gold:#ffdb92;
+ --border-subtle:#b0dae740;--border-strong:#b0dae77d;--gold-line:#e9c98b91;--gold-inner-line:#ecc68140;
+ --surface-glass:color-mix(in srgb,var(--base) 94%,transparent);--surface-glass-alt:var(--raised);--surface-glass-strong:var(--base);
+ --btn-primary-bg:linear-gradient(var(--action),var(--deep));--ring-track:#b8e6fa38
+}
+[data-theme=frost]{--deep:#061527;--base:#102339;--raised:#1a3852;--gem:#87dafe;--action:#245c87;--vista:url('/images/realms/realm-4.webp')}
+[data-theme=bamboo]{--deep:#031c16;--base:#092b26;--raised:#15463c;--gem:#64e2b7;--action:#146351;--vista:url('/images/realms/realm-1.webp')}
+[data-theme=lotus]{--base:#fff6f5;--raised:#fae4e8;--action:#a1385a;--text-primary:#441d32;--text-secondary:#694356;--text-muted:#82566a;--accent-gold:#88501d;--vista:url('/images/realms/realm-6.webp')}
+[data-theme=sun]{--base:#fff4d7;--raised:#f9e4b6;--action:#944112;--text-primary:#472912;--text-secondary:#633a21;--text-muted:#815433;--accent-gold:#805005;--vista:url('/images/realms/realm-5.webp')}
+:is([data-theme=lotus],[data-theme=sun]){
+ --bg-page:var(--raised);--bg-surface:var(--base);--bg-surface-alt:var(--raised);--bg-elevated:var(--base);
+ --surface-glass:color-mix(in srgb,var(--base) 94%,transparent);--surface-glass-alt:var(--raised);--surface-glass-strong:var(--base);
+ --accent-primary:var(--action);--accent-primary-hover:var(--text-primary);--btn-primary-bg:linear-gradient(var(--action),var(--text-primary))
+}
+:is([data-theme=lotus],[data-theme=sun],[data-theme=bamboo],[data-theme=frost]) .app-shell[data-land=altar]{--land:var(--vista)}
+:is([data-theme=lotus],[data-theme=sun],[data-theme=bamboo],[data-theme=frost]) [data-land] .top-bar-sticky .top-bar{background:linear-gradient(105deg,#091620f7,color-mix(in srgb,var(--action) 60%,#081924) 68%,#071523)}
+:is([data-theme=lotus],[data-theme=sun],[data-theme=bamboo],[data-theme=frost]) [data-land] .daily-vow{background:linear-gradient(100deg,#031522fa,#061425aa),var(--vista) center/cover}
+body,button,input,select,textarea{font-family:var(--font-sans),system-ui,sans-serif}
+body :is(h1,h2,h3,.brand-title,.auth-title,.td-epic-headline,.theme-popover-copy strong,.theme-option strong,.dao-picker button,.realm-stage-effect-title){font-family:var(--font-serif),Georgia,serif;line-height:1.45;letter-spacing:.01em}
+body :is(.nav-tab,.mode-btn,.btn,.theme-quick-btn,.theme-option,.preset-chip){line-height:1.5}
+body .timer-digits{font-family:var(--font-mono),monospace;letter-spacing:-.045em}
+dialog.theme-popover-menu{position:fixed;inset:0;margin:auto;width:min(670px,94vw);max-height:85dvh;overflow:auto;overscroll-behavior:contain;padding:18px;color:var(--text-primary);animation:none}
+dialog.theme-popover-menu::backdrop{background:#020f1cc4}
+.theme-popover-menu .theme-popover-head{display:flex;align-items:center;justify-content:space-between;font:700 19px var(--font-serif),serif;letter-spacing:.02em;text-transform:none;color:var(--text-primary)}
+.theme-popover-head button{background:var(--bg-surface-alt);border:1px solid var(--border-subtle);color:inherit;border-radius:50%;width:36px;height:36px;font-size:22px;cursor:pointer}
+.theme-popover-menu .theme-popover-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:8px}
+.theme-popover-item,.theme-option{border-color:var(--border-subtle);color:var(--text-primary);min-width:0;cursor:pointer}
+.theme-popover-item .theme-popover-copy span{font-size:13px;line-height:1.55}
+.theme-popover-item .theme-popover-copy strong{font-size:15px}
+.theme-popover-item.is-active,.theme-option.active{box-shadow:inset 0 0 0 1px var(--accent-primary)}
+.theme-popover-item:focus-visible,.theme-option:focus-visible{outline:2px solid var(--accent-primary);outline-offset:2px}
+.greeting-choice{display:flex;gap:11px;align-items:center;cursor:pointer;font-size:14px;line-height:1.55;color:var(--text-primary)}
+.greeting-choice small{display:block;color:var(--text-secondary)}
+.greeting-choice input{accent-color:var(--accent-primary);width:19px;height:19px;flex-shrink:0}
+.long-an{display:block;font:600 clamp(9px,2.4vw,11px)/1.6 var(--font-sans),sans-serif;color:#ffde91;letter-spacing:.11em;margin-top:3px}
+.td-epic-anchor .td-aura-canvas-popup{width:900px;max-width:100vw;height:425px}
+@media(max-width:640px){.td-epic-anchor .td-aura-canvas-popup{height:340px}.app-shell .theme-grid{grid-template-columns:1fr}.theme-picker-anchor .theme-quick-btn{min-width:36px;min-height:36px}}

@@ -45,51 +45,9 @@ import {
 
 type ActiveTab = "altar" | "world" | "codex" | "settings" | "thiendao";
 
-interface ThemeOption {
-  id: "ink" | "night" | "jade" | "crimson";
-  label: string;
-  desc: string;
-  swatchA: string;
-  swatchB: string;
-}
-
-const THEME_OPTIONS: ThemeOption[] = [
-  {
-    id: "ink",
-    label: "Thủy Mặc Tiên Sơn",
-    desc: "Giấy tuyên sáng dịu, sơn thủy thanh nhã",
-    swatchA: "#f4efe4",
-    swatchB: "#9e7029",
-  },
-  {
-    id: "night",
-    label: "Cửu Thiên Tinh Hải",
-    desc: "Đêm tinh không sâu thẳm, kim quang trầm lắng",
-    swatchA: "#0e1726",
-    swatchB: "#d6ad58",
-  },
-  {
-    id: "jade",
-    label: "Tử Tiêu Đạo Điện",
-    desc: "Đạo điện tử kim huyền bí, dịu mắt dài lâu",
-    swatchA: "#161124",
-    swatchB: "#c092ea",
-  },
-  {
-    id: "crimson",
-    label: "Huyết Nguyệt Ma Tông",
-    desc: "Ánh trăng chu sa trầm ấm, khí thế kiêu hùng",
-    swatchA: "#1d0c10",
-    swatchB: "#e05a4f",
-  },
-];
-
-const THEME_LABELS: Record<string, string> = {
-  ink: "Thủy Mặc Tiên Sơn",
-  night: "Cửu Thiên Tinh Hải",
-  jade: "Tử Tiêu Đạo Điện",
-  crimson: "Huyết Nguyệt Ma Tông",
-};
+import { THEMES } from "@/lib/themes";
+type ThemeId = (typeof THEMES)[number]["id"];
+const THEME_LABELS = Object.fromEntries(THEMES.map(t=>[t.id,t.name]));
 
 function computeTimerSnapshot(
   session: FocusSessionItem | null,
@@ -320,10 +278,15 @@ export function TuTienApp() {
     }, 4350);
   }, []);
 
+  const profileEpoch=React.useRef(0);
+  const profileReadVersion=React.useRef(0);
+  const profileWrites=React.useRef(0);
+  const saveQueue=React.useRef(Promise.resolve());
   const fetchAll = useCallback(
     async (isInitialBoot = false) => {
       if (!isInitialBoot && meFetchInFlightRef.current) return;
       const epoch = sessionEpoch.current;
+      const readVersion=profileReadVersion.current;
       meFetchInFlightRef.current = true;
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), isInitialBoot ? 8000 : 12000);
@@ -338,6 +301,7 @@ export function TuTienApp() {
         if (isInitialBoot) setBootProgress(78);
         const meData = await meRes.json();
 
+        if (!meRes.ok && meRes.status !== 401) return;
         if (!meData?.user) {
           setUser(null);
           setActiveSession(null);
@@ -346,7 +310,7 @@ export function TuTienApp() {
           return;
         }
 
-        setUser(meData.user);
+        if (readVersion===profileReadVersion.current && !profileWrites.current) setUser(meData.user);
         if (epoch === sessionEpoch.current && !miniActionBusyRef.current) setActiveSession(meData.activeSession || null);
         setRecentSessions(meData.recentSessions || []);
 
@@ -437,7 +401,7 @@ export function TuTienApp() {
         return;
       }
 
-      if (inEditable || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (themePickerOpen || inEditable || e.ctrlKey || e.metaKey || e.altKey) return;
       if ((e.key === "f" || e.key === "F") && tab === "altar" && !breakthroughModalOpen) {
         e.preventDefault();
         setZenFocusMode((z) => !z);
@@ -490,47 +454,16 @@ export function TuTienApp() {
   }, [truyenAmBanner]);
 
   const startWelcomeAudioAndSubtitles = useCallback(() => {
-    try {
-      setWelcomeLineIdx(0);
-      setShowWelcomeBanner(true);
-
-      const audio = welcomeAudioRef.current;
-      if (!audio) return;
-
-      audio.pause();
-      audio.currentTime = 0;
-      audio.volume = 0.35;
-
-      const tryPlay = () => {
-        const p = audio.play();
-        if (p && typeof p.catch === "function") {
-          p.catch(() => {
-            const unlock = () => {
-              audio.play().catch(() => {});
-              window.removeEventListener("pointerdown", unlock);
-              window.removeEventListener("keydown", unlock);
-              window.removeEventListener("touchstart", unlock);
-              window.removeEventListener("wheel", unlock);
-            };
-            window.addEventListener("pointerdown", unlock, { passive: true });
-            window.addEventListener("keydown", unlock, { passive: true });
-            window.addEventListener("touchstart", unlock, { passive: true });
-            window.addEventListener("wheel", unlock, { passive: true });
-          });
-        }
-      };
-
-      if (audio.readyState >= 2) {
-        tryPlay();
-      } else {
-        audio.load();
-        audio.addEventListener("canplay", tryPlay, { once: true });
-        tryPlay();
-      }
-    } catch {
-      // ignore audio errors
-    }
-  }, []);
+    const audio = welcomeAudioRef.current;
+    if (!audio) return;
+    audio.pause();
+    audio.currentTime = 0;
+    audio.volume = .35;
+    setWelcomeLineIdx(0);
+    void audio.play().catch(error=>{
+      if(error.name!=="AbortError") notify("Không phát được lời chào. Hãy kiểm tra quyền âm thanh.");
+    });
+  }, [notify]);
 
   // Thông Báo Toàn Tu Tiên Giới: poll /api/world/broadcast mỗi 2500ms (tạm dừng hoàn toàn khi đang mở PiP)
   useEffect(() => {
@@ -731,24 +664,36 @@ export function TuTienApp() {
     const payload = pendingPatchRef.current;
     pendingPatchRef.current = {};
     if (Object.keys(payload).length === 0) return;
-    try {
-      const res = await fetch("/api/auth/me", {
-        method: "PATCH",
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
+    const theme = (payload.preferences as {theme?:ThemeId}|undefined)?.theme;
+    const revision = profileEpoch.current;
+    const save = async () => {
+      try {
+        const res = await fetch("/api/auth/me", {
+          method:"PATCH", credentials:"same-origin", cache:"no-store",
+          headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload),
+          signal:AbortSignal.timeout(12000)
+        });
+        if (!res.ok) throw new Error();
+        if (theme && revision===profileEpoch.current) notify("Đã lưu cảnh sắc "+THEME_LABELS[theme]);
         notifyOtherTabsSync();
+      } catch {
+        notify("Chưa lưu được thiết lập. Đang tải lại dữ liệu từ máy chủ.");
+        if(revision===profileEpoch.current) queueMicrotask(()=>void fetchAll(false));
+      } finally {
+        profileWrites.current--;
+        profileReadVersion.current++;
       }
-    } catch {
-      // non-fatal background sync error
-    }
-  }, [notifyOtherTabsSync]);
+    };
+    profileWrites.current++;
+    const queued = saveQueue.current.then(save,save);
+    saveQueue.current=queued;
+    await queued;
+  }, [notifyOtherTabsSync,notify,fetchAll]);
 
   const handleUpdateProfile = useCallback(
     async (payload: Record<string, unknown>, immediate = true) => {
+      profileEpoch.current++;
+      profileReadVersion.current++;
       // 0ms Optimistic UI update
       setUser((prev) => {
         if (!prev) return prev;
@@ -758,9 +703,7 @@ export function TuTienApp() {
               ...(payload.preferences as Record<string, unknown>),
             }
           : prev.preferences;
-        if (nextPrefs.theme) {
-          document.documentElement.setAttribute("data-theme", nextPrefs.theme);
-        }
+
         return {
           ...prev,
           daoHieu:
@@ -817,16 +760,9 @@ export function TuTienApp() {
     [handleUpdateProfile]
   );
 
-  async function handleSelectTheme(next: "ink" | "night" | "jade" | "crimson") {
-    if (!user) return;
+  async function handleSelectTheme(next: ThemeId) {
     setThemePickerOpen(false);
-    if (user.preferences.theme === next) return;
-    document.documentElement.setAttribute("data-theme", next);
-    setUser((prev) =>
-      prev ? { ...prev, preferences: { ...prev.preferences, theme: next } } : prev
-    );
-    await handleUpdatePreferences({ theme: next }, true);
-    notify(`Đã đổi cảnh giới giao diện: ${THEME_LABELS[next]}`);
+    if (user && next !== user.preferences.theme) await handleUpdatePreferences({theme:next},true);
   }
 
   async function handleBreakthroughFromCodex() {
@@ -849,6 +785,9 @@ export function TuTienApp() {
       welcomeAudioRef.current.pause();
     }
     setShowWelcomeBanner(false);
+    if (prefSaveTimerRef.current) clearTimeout(prefSaveTimerRef.current);
+    await flushProfilePatch();
+    await saveQueue.current;
     await fetch("/api/auth/logout", { method: "POST" });
     setUser(null);
     setTab("altar");
@@ -905,7 +844,8 @@ export function TuTienApp() {
 
   const pageContent = !gateReady ? null : !user ? (
     <AuthGate
-      onAuthenticated={async (initialPayload) => {
+      onAuthenticated={async (initialPayload, greeting = false) => {
+        if (greeting) startWelcomeAudioAndSubtitles();
         if (initialPayload?.user) {
           setUser(initialPayload.user);
           setActiveSession(initialPayload.activeSession || null);
@@ -918,15 +858,11 @@ export function TuTienApp() {
               })
               .catch(() => {});
           }, 120);
-          requestAnimationFrame(() => {
-            setTimeout(startWelcomeAudioAndSubtitles, 220);
-          });
+
           return;
         }
         await syncAllAndWorld();
-        requestAnimationFrame(() => {
-          setTimeout(startWelcomeAudioAndSubtitles, 220);
-        });
+
       }}
     />
   ) : (() => {
@@ -1195,15 +1131,43 @@ export function TuTienApp() {
           </div>
         </div>
 
-        {/* Click-away backdrop when Theme Picker popover is open */}
-        {themePickerOpen && (
-          <div
-            className="theme-popover-backdrop"
-            onClick={() => setThemePickerOpen(false)}
-            aria-hidden="true"
-          />
-        )}
-
+                    {themePickerOpen && (
+                      <dialog ref={el=>{if(el && !el.open) el.showModal()}} onCancel={()=>setThemePickerOpen(false)} onClick={e=>{if(e.target===e.currentTarget)setThemePickerOpen(false)}} className="theme-popover-menu" aria-label="Chọn giao diện">
+                        <div className="theme-popover-head">
+                          <span>Chọn cảnh sắc</span><button type="button" aria-label="Đóng" onClick={()=>setThemePickerOpen(false)}>×</button>
+                        </div>
+                        <div className="theme-popover-list">
+                          {THEMES.map((opt) => {
+                            const active = user.preferences.theme === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                
+                                aria-pressed={active}
+                                className={`theme-popover-item ${active ? "is-active" : ""}`}
+                                onClick={() => handleSelectTheme(opt.id)}
+                              >
+                                <span
+                                  className="theme-swatch-badge"
+                                  style={{
+                                    background: `linear-gradient(135deg, ${opt.swatches[0]} 52%, ${opt.swatches[2]} 52%)`,
+                                  }}
+                                  aria-hidden="true"
+                                />
+                                <span className="theme-popover-copy">
+                                  <strong>{opt.name}</strong>
+                                  <span>{opt.desc}</span>
+                                </span>
+                                {active && (
+                                  <Check size={15} className="theme-popover-check" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </dialog>
+                    )}
         {/* Zen Mode Floating Exit Pill */}
         {zenFocusMode && (
           <div className="zen-exit-bar">
@@ -1305,7 +1269,7 @@ export function TuTienApp() {
                       onClick={() => setThemePickerOpen((o) => !o)}
                       id="btn-quick-theme"
                       aria-expanded={themePickerOpen}
-                      aria-haspopup="menu"
+                      aria-haspopup="dialog"
                       title="Chọn cảnh giới giao diện"
                     >
                       <Palette size={14} />
@@ -1314,43 +1278,6 @@ export function TuTienApp() {
                       </span>
                     </button>
 
-                    {themePickerOpen && (
-                      <div className="theme-popover-menu" role="menu" aria-label="Chọn giao diện">
-                        <div className="theme-popover-head">
-                          <span>Chọn Cảnh Giới Giao Diện</span>
-                        </div>
-                        <div className="theme-popover-list">
-                          {THEME_OPTIONS.map((opt) => {
-                            const active = user.preferences.theme === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={active}
-                                className={`theme-popover-item ${active ? "is-active" : ""}`}
-                                onClick={() => handleSelectTheme(opt.id)}
-                              >
-                                <span
-                                  className="theme-swatch-badge"
-                                  style={{
-                                    background: `linear-gradient(135deg, ${opt.swatchA} 52%, ${opt.swatchB} 52%)`,
-                                  }}
-                                  aria-hidden="true"
-                                />
-                                <span className="theme-popover-copy">
-                                  <strong>{opt.label}</strong>
-                                  <span>{opt.desc}</span>
-                                </span>
-                                {active && (
-                                  <Check size={15} className="theme-popover-check" />
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
                   </div>
 
                   <button
@@ -1805,6 +1732,7 @@ export function TuTienApp() {
                   <div className="join-toast-text td-epic-text">
                     <span className="td-epic-kicker">✦ THIÊN ĐẠO GIÁNG THẾ ✦</span>
                     <span className="td-epic-headline">{joinPopup.message}</span>
+                    <span className="long-an">ĐẾ LONG • LEWIS ✦  LIMITED EDITION</span>
                   </div>
                   <button
                     type="button"
@@ -1954,7 +1882,8 @@ export function TuTienApp() {
       )}
       <audio
         ref={welcomeAudioRef}
-        src={DEFAULT_TRACKS[0].url}
+        onPlaying={()=>setShowWelcomeBanner(true)}
+        onEnded={()=>setShowWelcomeBanner(false)}
         preload="none"
         playsInline
         onTimeUpdate={(e) => {
@@ -1983,7 +1912,10 @@ export function TuTienApp() {
           }
           setWelcomeLineIdx((prev) => (prev === nextIdx ? prev : nextIdx));
         }}
-      />
+      >
+        <source src={DEFAULT_TRACKS[0].url} type="audio/mpeg"/>
+        <source src="/lewis-welcome.mp3" type="audio/mpeg"/>
+      </audio>
       {pageContent}
       {gateOverlay}
     </>
