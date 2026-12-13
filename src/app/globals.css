@@ -5805,3 +5805,14 @@ html:not(.perf-lite) .altar-panel .spirit-perch i{animation:soaring 5s ease-in-o
 html.magic-pointer body :is(input,textarea,select,[contenteditable=true]){cursor:auto!important}
 html.magic-pointer body select{cursor:pointer!important}
 .qi-star{width:7px;height:7px;margin:-3px}
+
+.secret-field{position:relative;width:100%;min-width:0}
+.secret-field input.input{width:100%;padding-right:48px}
+.secret-field input::-ms-reveal{display:none}
+.secret-field button{position:absolute;right:3px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:40px;height:38px;cursor:pointer;background:transparent;color:var(--text-secondary);border:0;border-radius:9px}
+.secret-field button:is(:hover,:focus-visible){color:var(--accent-primary);background:var(--bg-surface-alt)}
+.password-settings summary{display:flex;align-items:center;gap:10px;cursor:pointer;font:700 18px var(--font-serif),serif}
+.password-settings summary:after{content:"＋";margin-left:auto}
+.password-settings[open] summary:after{content:"−"}
+.password-settings form{margin:18px auto 0;max-width:520px}
+.password-settings small,.password-settings [role=status]{line-height:1.6;color:var(--text-secondary)}

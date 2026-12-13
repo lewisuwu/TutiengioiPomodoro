@@ -1,5 +1,6 @@
 "use client";
 
+import {PasswordField} from "./PasswordFields";
 import React, { useEffect, useState } from "react";
 import { NASCENT_FORMS, SPIRIT_ELEMENTS } from "@/lib/realms";
 import type { FocusSessionItem, SectSummary, UserProfile } from "@/lib/types";
@@ -301,9 +302,9 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
                       <label className="field-label" htmlFor="reg-password">
                         Mật khẩu
                       </label>
-                      <input
+                      <PasswordField
                         id="reg-password"
-                        type="password"
+                        autoComplete="new-password"
                         className="input"
                         placeholder="Tối thiểu 4 ký tự"
                         value={password}
@@ -455,9 +456,9 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
                     <label className="field-label" htmlFor="login-password">
                       Mật khẩu
                     </label>
-                    <input
+                    <PasswordField
                       id="login-password"
-                      type="password"
+                      autoComplete="current-password"
                       className="input"
                       placeholder="Nhập mật khẩu"
                       value={password}
@@ -519,9 +520,9 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
                     <label className="field-label" htmlFor="rec-newpass">
                       Mật khẩu mới
                     </label>
-                    <input
+                    <PasswordField
                       id="rec-newpass"
-                      type="password"
+                      autoComplete="new-password"
                       className="input"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}

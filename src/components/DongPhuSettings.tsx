@@ -1,5 +1,6 @@
 "use client";
 
+import {PasswordSettings} from "./PasswordFields";
 import React, { useRef, useState } from "react";
 import { NASCENT_FORMS, SPIRIT_ELEMENTS, type UserPreferences } from "@/lib/realms";
 import type { FocusSessionItem, UserProfile } from "@/lib/types";
@@ -160,6 +161,7 @@ export function DongPhuSettings({
 
   return (
     <div className="stack-lg">
+      <PasswordSettings/>
       <PointerPicker owner={user.id}/>
       {/* Row 1: Theme Picker + Profile & Timer Options */}
       <div className="grid-two-col">
