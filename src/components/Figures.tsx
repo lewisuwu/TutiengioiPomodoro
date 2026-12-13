@@ -75,12 +75,13 @@ const motifs:Record<string,string>={
  blade:'<path d="M-13 3L-8-3L0-1L8-3L13 3L4 2L2 13H-2L-4 2Z"/><path fill="white" d="M0-6L4 0L0 5L-4 0Z"/>'
 };
 function pointer(color:string,kind:string){
- const path=kind==="blade"?"M2 2L19 10L33 26L26 33L10 19Z":"M2 2Q9 10 35 19L21 22L17 35Q9 12 2 2Z";
- const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 48 48">
- <defs><linearGradient id="a" x2=".7" y2="1"><stop stop-color="white"/><stop offset=".48" stop-color="${color}"/><stop offset="1" stop-color="#18234a"/></linearGradient></defs>
- <g stroke-linejoin="round"><path d="${path}" stroke="#101934" stroke-width="3.6"/><path d="${path}" fill="url(#a)" stroke="#fff2ca" stroke-width="1.4"/><path fill="#fff" d="M4 4L20 17L20 21Z"/>
- <g transform="translate(29 29) rotate(-45)" fill="url(#a)" stroke="#0d1a32" stroke-width="3">${motifs[kind]}</g>
- <g transform="translate(29 29) rotate(-45)" fill="url(#a)" stroke="#ffe4a0" stroke-width="1">${motifs[kind]}</g></g></svg>`;
+ const path=kind==="blade"?"M2 2L12 6L30 24L24 30L6 12Z":"M2 2L31 16L18 19L13 32Z";
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 48 48">
+ <defs><linearGradient id="a" x2=".85" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="${color}"/><stop offset="1" stop-color="#21325c"/></linearGradient></defs>
+ <g stroke-linejoin="round"><path d="${path}" fill="url(#a)" stroke="#081527" stroke-width="4"/><path d="${path}" fill="url(#a)" stroke="white" stroke-width="1.5"/>
+ <path fill="#fff" d="M3 3L16 13L15 16Z"/>
+ <g transform="translate(28 28) rotate(-45) scale(.86)" fill="url(#a)" stroke="#071727" stroke-width="4">${motifs[kind]}</g>
+ <g transform="translate(28 28) rotate(-45) scale(.86)" fill="url(#a)" stroke="#fff1b1" stroke-width="1.1">${motifs[kind]}</g></g></svg>`;
  return 'url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
 }
 const cursors=jewelry.map(([id,label,color,kind])=>({id,label,color,url:kind?pointer(color,kind):""}));
@@ -91,9 +92,9 @@ export function applyPointer(owner?:string,id?:string){
  const c=cursors.find(c=>c.id===id);
  const root=document.documentElement;
  root.classList.toggle("magic-pointer",!!owner&&!!c?.url);
- root.style.setProperty("--pointer-art",owner&&c?.url?c.url+" 2 2":"auto");
+ root.style.setProperty("--pointer-art",owner&&c?.url?c.url+" 1 1":"auto");
  if(!owner||!c?.url||!matchMedia("(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)").matches||root.classList.contains("perf-lite"))return;
- try{if(localStorage.getItem("spark."+owner)==="off")return}catch{}
+ try{if(localStorage.getItem("spark."+owner)!=="on")return}catch{}
  let last=0;
  const pool=Array.from({length:9},()=>{
    const star=document.createElement("i");star.className="qi-star";star.style.color=c.color;
@@ -101,18 +102,18 @@ export function applyPointer(owner?:string,id?:string){
  });
  let index=0;
  const move=(e:PointerEvent)=>{
-   if(e.pointerType!=="mouse"||performance.now()-last<55||e.buttons)return;
+   if(e.pointerType!=="mouse"||performance.now()-last<75||e.buttons)return;
    last=performance.now();
    const star=pool[index++%pool.length];
    star.style.left=e.clientX+"px";star.style.top=e.clientY+"px";
-   star.animate([{opacity:.93,transform:"scale(.95)"},{opacity:0,transform:"translateY(12px) rotate(95deg) scale(.12)"}],440);
+   star.animate([{opacity:.66,transform:"scale(.95)"},{opacity:0,transform:"translateY(5px) rotate(95deg) scale(.12)"}],320);
  };
  window.addEventListener("pointermove",move,{passive:true});
  cleanup=()=>{window.removeEventListener("pointermove",move);pool.forEach(s=>s.remove());cleanup=()=>{}};
 }
 export function PointerPicker({owner}:{owner:string}){
  const [chosen,choose]=useState(()=>{try{return localStorage.getItem("pointer."+owner)||"default"}catch{return "default"}});
- const [spark,toggle]=useState(()=>{try{return localStorage.getItem("spark."+owner)!=="off"}catch{return true}});
+ const [spark,toggle]=useState(()=>{try{return localStorage.getItem("spark."+owner)==="on"}catch{return false}});
  return <section className="surface"><h2>Pháp khí con trỏ</h2><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi sáng là điểm bấm.</p>
  <div className="pointer-list">{cursors.map(c=><button type="button" key={c.id} aria-pressed={chosen===c.id} onClick={()=>{
  choose(c.id);applyPointer(owner,c.id);try{localStorage.setItem("pointer."+owner,c.id)}catch{}

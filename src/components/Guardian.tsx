@@ -1,3 +1,4 @@
+import {CompanionSprite} from "./CompanionSprite";
 import {figure} from "./Figures";
 import { useEffect, useRef, useState } from "react";
 
@@ -21,7 +22,7 @@ const spirits=[...originals,...gallery].sort((a,b)=>a.at-b.at);
 function Portrait({art}:{art:string}){
  if(!art.startsWith("chibi"))return <i style={{backgroundImage:figure(art)}}/>;
  const i=Number(art.slice(5));
- return <i className="jade-frame" style={{backgroundImage:"url(/companions/"+i+([4,7].includes(i)?".jpg":".webp")+")",backgroundSize:([105,100,115,100,105,105,102,135,110,115,100,105,100,124,125,130,120,102][i])+"% auto",backgroundPosition:"50% "+[50,50,50,13,39,19,16,50,12,50,50,13,50,42,24,13,24,9][i]+"%"}}/>;
+ return <CompanionSprite key={i} id={i}/>;
 }
 const duration=(m:number)=>[m>=60?Math.floor(m/60)+" giờ":"",m%60?m%60+" phút":""].filter(Boolean).join(" ")||"0 phút";
 const lines=["Bạn đang làm tốt lắm!","Cố lên nào!","Cứ từng bước một nhé!","Vững tâm, đạo hữu!","Một chút nữa thôi, bạn làm được!","Mỗi phút đều là tiến bộ."];
@@ -42,36 +43,38 @@ function Thoughts(){
   },[]);
   return line?<b className="thought">{line}</b>:null;
 }
-export function Guardian({owner,minutes,running}:{owner:string;minutes:number;running:boolean}) {
+export function Guardian({owner,minutes,running,master}:{master:boolean;owner:string;minutes:number;running:boolean}) {
   const key = "guardian.v1."+owner;
   const [choice,setChoice] = useState(()=>{
     try {return localStorage.getItem(key)} catch {return null}
   });
   const [group,tab]=useState("Dị giới");
-  const active = spirits.find(s=>s.art===choice && minutes>=s.at) ?? spirits[0];
-  const next = spirits.find(s=>s.at>minutes);
+  const limit=master?Infinity:minutes;
+  const active = spirits.find(s=>s.art===choice && limit>=s.at) ?? spirits[0];
+  const next = spirits.find(s=>s.at>limit);
+  const [opened,open]=useState(false);
   const book = useRef<HTMLDialogElement>(null);
   return <>
-    <button type="button" className="spirit-perch" aria-label={"Mở Linh Thú Các, hộ pháp "+active.name}
-      onClick={()=>book.current?.showModal()}>
-      <Portrait art={active.art}/><span>Linh thú</span>{running&&<Thoughts/>}
+    <button type="button" className="spirit-perch" aria-label={"Mở Bạn đồng hành, hộ pháp "+active.name}
+      onClick={()=>{open(true);book.current?.showModal()}}>
+      <Portrait art={active.art}/><span>Bạn đồng hành</span>{running&&<Thoughts/>}
     </button>
-    <dialog ref={book} className="spirit-book" aria-label="Linh Thú Các" onKeyDown={e=>e.stopPropagation()}>
+    <dialog ref={book} className="spirit-book" aria-label="Bạn đồng hành" onKeyDown={e=>e.stopPropagation()}>
       <form method="dialog"><button aria-label="Đóng">×</button></form>
-      <small>HỘ PHÁP • {minutes} PHÚT TU LUYỆN</small>
-      <h2>Linh Thú Các</h2>
+      <small>{master?"THIÊN ĐẠO • ĐÃ MỞ TOÀN BỘ":"ĐỒNG HÀNH"} • {minutes} PHÚT TU LUYỆN</small>
+      <h2>Bạn đồng hành</h2>
       <p>{next ? "Còn "+duration(next.at-minutes)+" để kết duyên cùng "+next.name+"." : "Các hộ pháp đã hội tụ. Chọn một hộ pháp đồng hành."}</p>
       <div className="spirit-tabs">{["Dị giới","Nguyên bản","Đã mở"].map(label=><button type="button" key={label} aria-pressed={group===label} onClick={()=>tab(label)}>{label}</button>)}</div>
       <div className="spirit-shelf">
-      {(group==="Dị giới"?gallery:group==="Nguyên bản"?originals:spirits.filter(s=>s.at<=minutes)).map(s=><button type="button" className="spirit-entry" key={s.art}
-        disabled={s.at>minutes} aria-pressed={active===s}
+      {opened && (group==="Dị giới"?gallery:group==="Nguyên bản"?originals:spirits.filter(s=>s.at<=limit)).map(s=><button type="button" className="spirit-entry" key={s.art}
+        disabled={s.at>limit} aria-pressed={active===s}
         onClick={()=>{
           setChoice(s.art);
           try {localStorage.setItem(key,s.art)} catch { /* Session only */ }
           book.current?.close();
         }}>
         <Portrait art={s.art}/><span><b>{s.name}</b><small>{s.lore}</small></span>
-        <em>{s.at>minutes?duration(s.at):active===s?"Hộ pháp":"Chọn"}</em>
+        <em>{s.at>limit?duration(s.at):active===s?"Đang chọn":"Chọn"}</em>
       </button>)}
       </div>
     </dialog>

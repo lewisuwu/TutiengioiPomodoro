@@ -632,7 +632,7 @@ export function PomodoroAltar({
         {/* Left: Sculpted Celestial Pomodoro Altar */}
         <section className={`surface altar-panel ${zenMode ? "is-zen-altar" : ""}`}>
           <Garden key={user.id} user={user} progress={clampedProgress} running={isRunning && mode === "FOCUS"} />
-          <Guardian key={user.id} owner={user.id} running={isRunning && remainingSeconds>0} minutes={user.totalFocusMinutes} />
+          <Guardian master={!!user.isThienDao} key={user.id} owner={user.id} running={isRunning && remainingSeconds>0} minutes={user.totalFocusMinutes} />
           <div className="altar-topbar">
             <div className="mode-switch">
               <button
