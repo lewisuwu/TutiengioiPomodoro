@@ -5593,3 +5593,71 @@ html.perf-lite .app-shell * {
   .dao-phases{font-size:10px;gap:6px}
   .grid-meditation .altar-topbar .mode-btn{font-size:.62rem}
 }
+
+/* V4 • Vân Hải */
+.app-shell[data-land]{--land:url('/images/realms/realm-1.webp')}
+.app-shell[data-land=world]{--land:url('/images/realms/realm-5.webp')}
+.app-shell[data-land=codex]{--land:url('/images/realms/realm-10.webp')}
+.app-shell[data-land=settings]{--land:url('/images/realms/realm-4.webp')}
+.app-shell[data-land=thiendao]{--land:url('/images/realms/realm-9.webp')}
+[data-theme=night] .app-shell[data-land=altar]{--land:url('/images/realms/realm-8.webp')}
+[data-theme=crimson] .app-shell[data-land=altar]{--land:url('/images/realms/realm-3.webp')}
+[data-theme=jade] .app-shell[data-land=altar]{--land:url('/images/realms/realm-2.webp')}
+[data-land] .xianxia-bg-scene{background:var(--land) center/cover;opacity:1;filter:none;animation:none}
+[data-land] .xianxia-bg-veil{background:linear-gradient(#03172291,#03232933 47%,#061821ac)}
+[data-land] .xianxia-bg-mist{opacity:.12}
+[data-land] .hero-backdrop,[data-land] .hero-backdrop:after{background:transparent}
+[data-land] .top-bar-sticky .top-bar,.jade-scroll,.spirit-book,.auth-page .auth-card{
+ border:1px solid #c9a86d;border-radius:4px 21px;
+ box-shadow:inset 0 0 0 4px #051d22,inset 0 0 0 5px #dab57366,0 10px 26px #03182144
+}
+[data-land] .top-bar-sticky .top-bar{background:linear-gradient(110deg,#061b23fa,#104042f5 55%,#061a24fa);backdrop-filter:none}
+[data-land] .top-bar :is(.brand-title,.nav-tab,.brand-sub){color:#f5e5bb;font-family:var(--font-serif),serif}
+[data-land] .top-bar .brand-title{letter-spacing:.05em;color:#ffe09a}
+[data-land] .top-bar .nav-tab:is(:hover,.active){background:linear-gradient(#ad472e,#73251f);color:#fff2c7;border-radius:2px 10px;box-shadow:inset 0 0 0 1px #f3cc86}
+[data-land] .top-bar .seal-mark,.jade-scroll>span{transform:rotate(-5deg);background:#972d22;color:#ffeac3;outline:1px solid #f5c788;outline-offset:-4px}
+[data-land] .status-command-card{
+ background:linear-gradient(100deg,var(--bg-surface) 4%,color-mix(in srgb,var(--bg-surface) 85%,transparent) 53%,var(--bg-surface) 95%),var(--land) center 58%/cover;
+ border-radius:3px;border-block:3px double var(--gold-line);backdrop-filter:none
+}
+[data-land] .surface{border-radius:5px 22px;border-color:var(--gold-line);background-color:color-mix(in srgb,var(--bg-surface) 94%,transparent);backdrop-filter:none;box-shadow:inset 0 0 0 4px var(--bg-surface),inset 0 0 0 5px var(--gold-inner-line),0 10px 24px #00101940}
+[data-land] .companion-panel .daily-vow{border-radius:2px 15px;background:linear-gradient(95deg,#031c2bfa,#06303098),url('/images/realms/realm-7.webp') center/cover}
+[data-land] .altar-panel .dao-garden{border-bottom:3px double #c9a669}
+[data-land] .altar-panel .timer-ring-wrap{box-shadow:0 0 0 4px #05242766,0 0 0 5px #ffdc8c99,0 0 0 10px #092e3544,0 0 32px #68e3cb66}
+[data-land] .altar-controls .btn,[data-land] .preset-chip{font-family:var(--font-serif),serif;border-radius:3px 12px}
+[data-land] .altar-controls .btn-primary{background:linear-gradient(#167364,#063837);color:#fff0c2;box-shadow:inset 0 0 0 1px #ac8547,inset 0 0 0 4px #07382d,inset 0 0 0 5px #ddc48188}
+.jade-scroll{display:flex;align-items:center;gap:18px;padding:22px 6%;margin:0 0 18px;background:linear-gradient(90deg,#021725f5,#05212ac9 39%,transparent),var(--land) center 46%/cover;color:#fff3d7;font-family:var(--font-serif),serif;text-shadow:0 2px 4px #031424}
+.jade-scroll>span{padding:8px 12px;font-size:1.8rem}
+.jade-scroll strong,.spirit-book h2{font:700 clamp(18px,2.3vw,29px) var(--font-serif),serif;color:#ffe09d}
+.jade-scroll p{margin:5px 0 0;font-size:.9rem}
+.auth-page .auth-art-bg{background:url('/images/realms/realm-10.webp') center/cover}
+.auth-page .auth-form-side{background:linear-gradient(#041c2799,#062028b8),url('/images/realms/realm-1.webp') center/cover}
+.auth-page .auth-card{background:var(--bg-surface)}
+.altar-panel .spirit-perch{position:absolute;top:calc(52px + var(--wheel)*.32);left:1%;width:min(23%,164px);z-index:3;display:grid;justify-items:center;background:none;border:none;cursor:pointer;padding:0}
+.spirit-perch i,.spirit-entry i{display:block;width:100%;aspect-ratio:16/9;background:center/contain no-repeat}
+.spirit-perch i{animation:soaring 6s ease-in-out infinite;filter:drop-shadow(0 2px 6px #092e37)}
+@keyframes soaring{50%{transform:translate(3%,-8%) rotate(-4deg)}}
+.spirit-perch span{color:#ffe4a1;border:1px solid #e4c78299;background:#061624dc;padding:4px 9px;border-radius:3px 11px;font:600 12px var(--font-serif),serif}
+.spirit-book{position:fixed;inset:0;margin:auto;width:min(94vw,510px);max-height:89dvh;overflow:auto;padding:24px;color:#ffe5aa;background:linear-gradient(#021922c7,#021a22fa 44%),url('/images/realms/realm-1.webp') center/cover}
+.spirit-book::backdrop{background:#010d17bf}
+.spirit-book form{float:right}
+.spirit-book form button{color:inherit;background:none;font-size:26px;border:0;cursor:pointer}
+.spirit-book h2{margin:6px 0}
+.spirit-book p{font-size:14px;color:#f3eddc;margin:6px 0 16px}
+.spirit-entry{width:100%;display:grid;grid-template-columns:25% 1fr auto;align-items:center;text-align:left;background:#01141e99;color:#ffe6b1;border:1px solid #ceaf725e;padding:9px 7px;margin:6px 0;border-radius:3px 12px;cursor:pointer;gap:6px}
+.spirit-entry[aria-pressed=true],.spirit-entry:enabled:hover{border-color:#ffd38a;background:#144943}
+.spirit-entry b{font:700 15px var(--font-serif),serif}
+.spirit-entry small{display:block;color:#d2e6df;line-height:1.5;margin-top:4px}
+.spirit-entry em{font-size:12px}
+.spirit-entry:disabled{cursor:default}
+.spirit-entry:disabled i{filter:grayscale(.8);opacity:.7}
+.perf-lite .spirit-perch i{animation:none;filter:none}
+@media(prefers-reduced-motion:reduce){.spirit-perch i{animation:none}}
+@media(max-width:600px){
+ .altar-panel .spirit-perch{top:auto;left:auto;position:relative;order:10;margin:8px auto 0;width:auto;display:flex;gap:5px;align-items:center}
+ .spirit-perch i{width:54px;animation:none}
+ .spirit-perch span{font-size:11px;padding:4px}
+ .jade-scroll{padding:17px;gap:10px;background-position:center}
+ .jade-scroll p{font-size:.77rem}
+ .spirit-book{padding:17px}
+}

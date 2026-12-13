@@ -1194,7 +1194,7 @@ export function TuTienApp() {
     }
 
     return (
-      <div className={`app-shell ${zenFocusMode ? "zen-focus-mode" : ""}`}>
+      <div data-land={tab} className={`app-shell ${zenFocusMode ? "zen-focus-mode" : ""}`}>
         <div className="xianxia-backdrop" aria-hidden="true">
           <div className="xianxia-bg-scene" />
           <div className="xianxia-bg-veil" />
@@ -1483,6 +1483,7 @@ export function TuTienApp() {
 
         <main className="main-content">
           <div key={tab} className="tab-stage-panel">
+            {tab !== "altar" && <div className="jade-scroll"><span aria-hidden="true">道</span><div><strong>{{world:"Vân Hải Tông Môn",codex:"Cửu Thiên Tiên Lộ",settings:"Thanh Tĩnh Động Phủ",thiendao:"Thiên Đạo Điện"}[tab]}</strong><p>{{world:"Một người ngộ đạo, vạn hữu đồng hành.",codex:"Qua từng tầng mây, khắc tên mình giữa tinh hà.",settings:"Chỉnh âm, chọn cảnh, dưỡng một niệm an nhiên.",thiendao:"Giữ cân bằng giữa các cõi."}[tab]}</p></div></div>}
             {tab === "altar" && (
               <PomodoroAltar
                 user={user}
