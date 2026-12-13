@@ -1,3 +1,7 @@
+# V16 · Vạn Giới Tiên Đồ — Release Candidate
+
+**Đọc V16-DEPLOYMENT-GUIDE.md trước khi cập nhật.** Phần bên dưới mô tả nền tảng lịch sử V15. Với cơ sở dữ liệu đã có, giữ nguyên biến môi trường và chỉ áp dụng prisma/v16.sql trên bản sao trước. Không tự chạy db push khi build.
+
 # Tĩnh Tâm Tiên Lộ — Pomodoro Tu Tiên Giới
 
 Ứng dụng web Full-stack (Next.js App Router + TypeScript + Vanilla CSS + Prisma) giúp tập trung học tập & làm việc theo phương pháp Pomodoro kết hợp hệ thống tu luyện Tiên Hiệp.
@@ -34,7 +38,7 @@ Tạo `DATABASE_URL` và `JWT_SECRET` trong Vercel Project Settings → Environm
 postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require
 ```
 
-Build command đã tạo Prisma Client, đồng bộ schema và build Next.js. Sau khi đổi biến môi trường, redeploy bản mới nhất.
+V16 tạo Prisma Client và build Next.js. Áp dụng prisma/v16.sql riêng theo hướng dẫn trước khi sử dụng với cơ sở dữ liệu V15.
 
 ## Chạy trên Windows với PostgreSQL
 
@@ -47,7 +51,7 @@ $secret = node -p "require('crypto').randomBytes(32).toString('hex')"
 @('DATABASE_URL="postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require"', "JWT_SECRET=$secret") | Set-Content -Encoding ascii .env
 npm ci
 npx prisma generate
-npx prisma db push --skip-generate
+# Xem V16-DEPLOYMENT-GUIDE.md để áp dụng SQL đúng phiên bản.
 npm run dev
 ```
 
