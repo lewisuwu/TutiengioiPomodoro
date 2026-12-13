@@ -138,6 +138,18 @@ export function ThienDaoPanel({
     setQuoteInput(activeQuote?.message || "");
   }, [activeQuote?.message]);
 
+  useEffect(() => {
+    setTargetLevel(user.realmLevel);
+    setCancelInput(user.preferences.cancelCount || 0);
+    setMortalMinsInput(user.preferences.mortalMinutesDone || 0);
+    setStreakInput(user.streakDays);
+  }, [
+    user.realmLevel,
+    user.preferences.cancelCount,
+    user.preferences.mortalMinutesDone,
+    user.streakDays,
+  ]);
+
   async function callThienDao(payload: Record<string, unknown>) {
     setBusy(true);
     try {

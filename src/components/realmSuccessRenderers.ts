@@ -1426,10 +1426,28 @@ export function renderRealmSuccessStage(
       },
     });
 
-    if (Math.random() < dt * (t < swordImpactT ? 10 : 5.5)) {
+    if (Math.random() < dt * (t < swordImpactT ? 14 : 8.5)) {
       const x1 = thunderDragon ? thunderDragon.headX : midX + (Math.random() - 0.5) * width * 0.6;
       const y1 = thunderDragon ? thunderDragon.headY : stageY * 0.5;
-      cb.spawnBolt(x1, y1, midX + (Math.random() - 0.5) * width * 0.72, stageY + (Math.random() - 0.5) * height * 0.55, Math.random() < 0.55 ? "#d8b4fe" : "#fde047", 2.9);
+      const roll = Math.random();
+      cb.spawnBolt(
+        x1,
+        y1,
+        midX + (Math.random() - 0.5) * width * 0.78,
+        stageY + (Math.random() - 0.5) * height * 0.58,
+        roll < 0.45 ? "#c084fc" : roll < 0.8 ? "#fde047" : "#38bdf8",
+        3.4 + Math.random() * 1.8
+      );
+      if (Math.random() < 0.45) {
+        cb.spawnBolt(
+          midX + (Math.random() - 0.5) * width * 0.72,
+          -12,
+          x1,
+          y1,
+          "#d8b4fe",
+          3.8
+        );
+      }
     }
 
     // 3. Act II Climax (1.45s -> 3.1s): Colossal Ornate Violet-Gold Thunder Sword cleaves & shatters storm!
@@ -1468,6 +1486,18 @@ export function renderRealmSuccessStage(
     if (t >= swordImpactT) {
       if (!state.burstFired) {
         state.burstFired = true;
+        // Radial Nine-Heavens Violet-Gold Lightning Nova bursting from Thunder Sword cleave
+        for (let b = 0; b < 6; b++) {
+          const bAng = (b / 6) * Math.PI * 2 + Math.random() * 0.25;
+          cb.spawnBolt(
+            midX,
+            stageY,
+            midX + Math.cos(bAng) * diag * 0.45,
+            stageY + Math.sin(bAng) * diag * 0.45,
+            b % 2 === 0 ? "#fde047" : "#c084fc",
+            4.8
+          );
+        }
         for (let k = 0; k < 58; k++) {
           const ang = Math.random() * Math.PI * 2;
           const spd = 150 + Math.random() * 480;

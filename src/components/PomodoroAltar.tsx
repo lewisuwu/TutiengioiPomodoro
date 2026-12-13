@@ -51,6 +51,7 @@ interface PomodoroAltarProps {
   dailyQuote?: DailyQuoteItem | null;
   onDailyQuoteUpdated?: (quote: DailyQuoteItem | null) => void;
   onRefreshAll: () => Promise<void>;
+  onRefreshWorld?: () => Promise<void>;
   onNotify: (msg: string) => void;
   onUpdatePreferences: (partial: Record<string, unknown>, immediate?: boolean) => Promise<void>;
   onOpenMiniTimer?: () => void;
@@ -74,6 +75,7 @@ export function PomodoroAltar({
   dailyQuote,
   onDailyQuoteUpdated,
   onRefreshAll,
+  onRefreshWorld,
   onNotify,
   onUpdatePreferences,
   onOpenMiniTimer,
@@ -98,6 +100,13 @@ export function PomodoroAltar({
   const [busy, setBusy] = useState(false);
   const [sideTab, setSideTab] = useState<"tasks" | "fellows" | "leaderboard">("tasks");
   const [taskPickerOpen, setTaskPickerOpen] = useState(false);
+
+  // Sync plannedMinutes immediately if defaultFocusMinutes changes in Settings while idle
+  useEffect(() => {
+    if (!activeSession || activeSession.status !== "IN_PROGRESS") {
+      setPlannedMinutes(user.preferences.defaultFocusMinutes || 25);
+    }
+  }, [user.preferences.defaultFocusMinutes, activeSession]);
 
   // Track Vietnam date key so daily Thiên Đạo quote auto-clears right at 00:00 new day
   const [todayVnKey, setTodayVnKey] = useState<string>(() => getVietnamDateKey());
@@ -330,7 +339,16 @@ export function PomodoroAltar({
 
     tick();
     const interval = setInterval(tick, 1000);
-    return () => clearInterval(interval);
+    const onVis = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        tick();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [activeSession, handleCompleteSession, isPipOpen]);
 
   // Sync volume
@@ -427,8 +445,9 @@ export function PomodoroAltar({
         onNotify(data.error || "Không thể bắt đầu bế quan.");
         return;
       }
-      // Seamlessly swap tempId for persisted DB session
+      // Seamlessly swap tempId for persisted DB session & sync active fellows immediately
       setActiveSession(data.session);
+      void onRefreshWorld?.();
     } catch {
       setActiveSession(null);
       onNotify("Lỗi kết nối khi bắt đầu bế quan.");
@@ -491,6 +510,7 @@ export function PomodoroAltar({
             void onRefreshAll();
           }
         }
+        void onRefreshWorld?.();
       }
     } catch {
       // ignore

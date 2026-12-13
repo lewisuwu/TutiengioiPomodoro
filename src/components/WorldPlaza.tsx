@@ -66,7 +66,7 @@ export function WorldPlaza({
     onNotify(
       `Chúc mừng Chưởng Môn! Đã sáng lập ${data.sect.name} và chiêu mộ ${data.recruited.length} đệ tử Bot.`
     );
-    await onRefreshAll();
+    await Promise.all([onRefreshAll(), onRefreshWorld()]);
   }
 
   async function handleJoinSect(sectId: number, sectName: string) {
@@ -81,7 +81,7 @@ export function WorldPlaza({
       return;
     }
     onNotify(`Bạn đã chính thức gia nhập ${sectName}!`);
-    await onRefreshAll();
+    await Promise.all([onRefreshAll(), onRefreshWorld()]);
   }
 
   async function handleRecruitBot(e: React.FormEvent) {
@@ -102,7 +102,7 @@ export function WorldPlaza({
     }
     setBotNameInput("");
     onNotify(`Đã chiêu mộ ${data.bot.daoHieu} vào ${user.sect?.name ?? "Tông Môn"}!`);
-    await onRefreshAll();
+    await Promise.all([onRefreshAll(), onRefreshWorld()]);
   }
 
   const sects = world?.sectLeaderboard || [];

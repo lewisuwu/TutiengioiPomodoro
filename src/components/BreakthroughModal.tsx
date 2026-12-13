@@ -108,7 +108,7 @@ export function BreakthroughModal({
     setPhase("lightning");
     setVfxRunKey((k) => k + 1);
     if (user.preferences.soundEnabled) {
-      audioEngine.playThunder(false);
+      audioEngine.playThunder(true);
     }
     const t = setTimeout(() => {
       if (previewOutcome === "success") {
@@ -130,7 +130,7 @@ export function BreakthroughModal({
           audioEngine.playSwordShatterFail();
         }
       }
-    }, 1550);
+    }, 2250);
     return () => clearTimeout(t);
   }, [
     previewOutcome,
@@ -190,7 +190,7 @@ export function BreakthroughModal({
     setPhase("lightning");
     setVfxRunKey((k) => k + 1);
     if (user.preferences.soundEnabled) {
-      audioEngine.playThunder(false);
+      audioEngine.playThunder(true);
     }
 
     const startTime = Date.now();
@@ -202,9 +202,9 @@ export function BreakthroughModal({
       });
       const data = await res.json();
 
-      // Ensure lightning animation plays at least 1.55s for dramatic buildup
+      // Ensure 3-Act lightning choreography + colossal Act III strike plays full 2.25s
       const elapsed = Date.now() - startTime;
-      const waitMs = Math.max(0, 1550 - elapsed);
+      const waitMs = Math.max(0, 2250 - elapsed);
       await new Promise((r) => setTimeout(r, waitMs));
 
       if (!res.ok) {

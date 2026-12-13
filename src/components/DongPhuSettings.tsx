@@ -84,6 +84,28 @@ export function DongPhuSettings({
   const [showDriveGuide, setShowDriveGuide] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  React.useEffect(() => {
+    setDaoHieu(user.daoHieu);
+    setSpiritRoot(user.spiritRoot);
+    setNascentForm(user.nascentForm);
+    setDefaultFocusMinutes(user.preferences.defaultFocusMinutes);
+    setShortBreakMinutes(user.preferences.shortBreakMinutes);
+    setLongBreakMinutes(user.preferences.longBreakMinutes);
+    setStrictMode(user.preferences.strictMode);
+    setDriveWebhookUrl(user.preferences.driveWebhookUrl || "");
+    setAutoDriveBackup(Boolean(user.preferences.autoDriveBackup));
+  }, [
+    user.daoHieu,
+    user.spiritRoot,
+    user.nascentForm,
+    user.preferences.defaultFocusMinutes,
+    user.preferences.shortBreakMinutes,
+    user.preferences.longBreakMinutes,
+    user.preferences.strictMode,
+    user.preferences.driveWebhookUrl,
+    user.preferences.autoDriveBackup,
+  ]);
+
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);

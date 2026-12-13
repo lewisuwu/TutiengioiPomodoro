@@ -2,10 +2,17 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+};
+
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) {
-    return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
+    return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401, headers: NO_STORE_HEADERS });
   }
 
   const tasks = await prisma.task.findMany({
@@ -13,7 +20,7 @@ export async function GET() {
     orderBy: [{ status: "desc" }, { createdAt: "desc" }],
   });
 
-  return NextResponse.json({ tasks });
+  return NextResponse.json({ tasks }, { headers: NO_STORE_HEADERS });
 }
 
 export async function POST(request: Request) {

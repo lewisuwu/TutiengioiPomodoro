@@ -267,6 +267,16 @@ export function TuTienApp() {
   }, [user?.preferences.theme]);
 
   const worldFetchInFlightRef = React.useRef(false);
+  const meFetchInFlightRef = React.useRef(false);
+  const syncChannelRef = React.useRef<BroadcastChannel | null>(null);
+
+  const notifyOtherTabsSync = useCallback(() => {
+    try {
+      syncChannelRef.current?.postMessage({ type: "sync", at: Date.now() });
+    } catch {
+      // ignore BroadcastChannel errors
+    }
+  }, []);
 
   const fetchWorld = useCallback(async () => {
     if (worldFetchInFlightRef.current) return;
@@ -312,8 +322,10 @@ export function TuTienApp() {
 
   const fetchAll = useCallback(
     async (isInitialBoot = false) => {
+      if (!isInitialBoot && meFetchInFlightRef.current) return;
+      meFetchInFlightRef.current = true;
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3000);
+      const timeoutId = setTimeout(() => controller.abort(), isInitialBoot ? 8000 : 12000);
 
       try {
         if (isInitialBoot) setBootProgress(42);
@@ -337,8 +349,11 @@ export function TuTienApp() {
         setActiveSession(meData.activeSession || null);
         setRecentSessions(meData.recentSessions || []);
 
-        // Fire tasks in background (world/sync is handled once by the world sync effect)
-        void fetch("/api/tasks", { credentials: "same-origin" })
+        // Fire tasks in background with cache: "no-store" so task edits always stay fresh
+        void fetch("/api/tasks", {
+          credentials: "same-origin",
+          cache: "no-store",
+        })
           .then((r) => (r.ok ? r.json() : null))
           .then((tData) => {
             if (tData?.tasks) setTasks(tData.tasks);
@@ -350,6 +365,7 @@ export function TuTienApp() {
         }
       } finally {
         clearTimeout(timeoutId);
+        meFetchInFlightRef.current = false;
         if (isInitialBoot) {
           triggerGateOpen();
         }
@@ -357,6 +373,11 @@ export function TuTienApp() {
     },
     [triggerGateOpen]
   );
+
+  const syncAllAndWorld = useCallback(async () => {
+    await Promise.all([fetchAll(false), fetchWorld()]);
+    notifyOtherTabsSync();
+  }, [fetchAll, fetchWorld, notifyOtherTabsSync]);
 
   const bootFetchedRef = React.useRef(false);
 
@@ -520,7 +541,10 @@ export function TuTienApp() {
       if (inFlight) return;
       inFlight = true;
       try {
-        const res = await fetch("/api/world/broadcast", { cache: "no-store" });
+        const res = await fetch("/api/world/broadcast", {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
         if (!res.ok) return;
         const data = (await res.json()) as Partial<BroadcastResponse>;
         if (cancelled) return;
@@ -535,6 +559,7 @@ export function TuTienApp() {
 
         let toNotifyJoin: BroadcastItem | null = null;
         let toNotifyTruyenAm: BroadcastItem | null = null;
+        let hasWorldEvent = false;
         const nowMs = Date.now();
 
         // items sắp xếp mới nhất trước -> duyệt từ cũ đến mới, chống lặp triệt để
@@ -542,6 +567,12 @@ export function TuTienApp() {
           const item = items[i];
           if (seenBroadcastIdsRef.current.has(item.id)) continue;
           seenBroadcastIdsRef.current.add(item.id);
+          hasWorldEvent = true;
+
+          // THIEN_DAO_QUOTE chỉ dùng làm tín hiệu đồng bộ realtime, không hiện popup
+          if (item.eventType === "THIEN_DAO_QUOTE") {
+            continue;
+          }
 
           if (item.eventType === "THIEN_DAO") {
             toNotifyTruyenAm = item;
@@ -559,6 +590,11 @@ export function TuTienApp() {
           }
 
           toNotifyJoin = item;
+        }
+
+        // Bất cứ sự kiện mới nào (đột phá, quote, gia nhập, truyền âm) đều đồng bộ ngay thế giới realtime
+        if (hasWorldEvent) {
+          void fetchWorld();
         }
 
         if (toNotifyTruyenAm) {
@@ -604,29 +640,88 @@ export function TuTienApp() {
 
     void pollBroadcast();
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       void pollBroadcast();
     }, 2500);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [currentUserId, pipOpen]);
+  }, [currentUserId, pipOpen, fetchWorld]);
 
-  // Poll /api/world/sync mỗi 30 giây (trì hoãn 250ms lúc mới vào để UI chính vẽ mượt, tạm dừng hoàn toàn khi mở PiP)
+  // Đồng bộ Tu Tiên Giới realtime mỗi 4 giây + đồng bộ trạng thái cá nhân mỗi 10 giây + tự làm mới tức thì khi quay lại tab / online / đổi ở tab khác
   useEffect(() => {
     if (!currentUserId || pipOpen) return;
+    let lastFocusSyncAt = 0;
+
+    const triggerImmediateSync = () => {
+      const now = Date.now();
+      if (now - lastFocusSyncAt < 1200) return;
+      lastFocusSyncAt = now;
+      void fetchWorld();
+      if (Object.keys(pendingPatchRef.current).length === 0) {
+        void fetchAll(false);
+      }
+    };
+
     const initTimer = setTimeout(() => {
       void fetchWorld();
-    }, 250);
-    const timer = setInterval(() => {
+    }, 200);
+
+    const worldTimer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       void fetchWorld();
-    }, 30000);
+    }, 4000);
+
+    const profileTimer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (Object.keys(pendingPatchRef.current).length > 0) return;
+      void fetchAll(false);
+    }, 10000);
+
+    const onVisibility = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        triggerImmediateSync();
+      }
+    };
+    const onFocusOrOnline = () => triggerImmediateSync();
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocusOrOnline);
+    window.addEventListener("online", onFocusOrOnline);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof window !== "undefined" && "BroadcastChannel" in window) {
+      try {
+        bc = new BroadcastChannel("tinh-tam-tien-lo-sync");
+        syncChannelRef.current = bc;
+        bc.onmessage = () => {
+          triggerImmediateSync();
+        };
+      } catch {
+        bc = null;
+      }
+    }
+
     return () => {
       clearTimeout(initTimer);
-      clearInterval(timer);
+      clearInterval(worldTimer);
+      clearInterval(profileTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocusOrOnline);
+      window.removeEventListener("online", onFocusOrOnline);
+      if (bc) {
+        try {
+          bc.close();
+        } catch {
+          // ignore
+        }
+        if (syncChannelRef.current === bc) {
+          syncChannelRef.current = null;
+        }
+      }
     };
-  }, [currentUserId, pipOpen, fetchWorld]);
+  }, [currentUserId, pipOpen, fetchWorld, fetchAll]);
 
   const prefSaveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPatchRef = React.useRef<Record<string, unknown>>({});
@@ -636,15 +731,20 @@ export function TuTienApp() {
     pendingPatchRef.current = {};
     if (Object.keys(payload).length === 0) return;
     try {
-      await fetch("/api/auth/me", {
+      const res = await fetch("/api/auth/me", {
         method: "PATCH",
+        credentials: "same-origin",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (res.ok) {
+        notifyOtherTabsSync();
+      }
     } catch {
       // non-fatal background sync error
     }
-  }, []);
+  }, [notifyOtherTabsSync]);
 
   const handleUpdateProfile = useCallback(
     async (payload: Record<string, unknown>, immediate = true) => {
@@ -724,7 +824,7 @@ export function TuTienApp() {
     setUser((prev) =>
       prev ? { ...prev, preferences: { ...prev.preferences, theme: next } } : prev
     );
-    void handleUpdatePreferences({ theme: next }, false);
+    await handleUpdatePreferences({ theme: next }, true);
     notify(`Đã đổi cảnh giới giao diện: ${THEME_LABELS[next]}`);
   }
 
@@ -736,7 +836,7 @@ export function TuTienApp() {
       return;
     }
     notify(`Đột phá thành công lên ${data.newRealm.fullName}!`);
-    await fetchAll();
+    await syncAllAndWorld();
   }
 
   async function handleLogout() {
@@ -810,7 +910,7 @@ export function TuTienApp() {
           setActiveSession(initialPayload.activeSession || null);
           setRecentSessions(initialPayload.recentSessions || []);
           setTimeout(() => {
-            fetch("/api/tasks", { credentials: "same-origin" })
+            fetch("/api/tasks", { credentials: "same-origin", cache: "no-store" })
               .then((r) => (r.ok ? r.json() : null))
               .then((tData) => {
                 if (tData?.tasks) setTasks(tData.tasks);
@@ -822,7 +922,7 @@ export function TuTienApp() {
           });
           return;
         }
-        await fetchAll();
+        await syncAllAndWorld();
         requestAnimationFrame(() => {
           setTimeout(startWelcomeAudioAndSubtitles, 220);
         });
@@ -888,7 +988,9 @@ export function TuTienApp() {
         if (cancelledTempIdRef.current === tempId) {
           cancelledTempIdRef.current = null;
           if (res.ok && data?.session?.id) {
-            void fetch(`/api/sessions/${data.session.id}/cancel`, { method: "POST" });
+            void fetch(`/api/sessions/${data.session.id}/cancel`, { method: "POST" }).finally(
+              () => void fetchWorld()
+            );
           }
           return;
         }
@@ -903,6 +1005,8 @@ export function TuTienApp() {
             activeSessionRef.current = persisted;
             setActiveSession(persisted);
           }
+          void fetchWorld();
+          notifyOtherTabsSync();
         } else if (activeSessionRef.current?.id === tempId) {
           activeSessionRef.current = null;
           setActiveSession(null);
@@ -947,7 +1051,10 @@ export function TuTienApp() {
       if (sess.id.startsWith("temp_")) {
         cancelledTempIdRef.current = sess.id;
       } else {
-        void fetch(`/api/sessions/${sess.id}/cancel`, { method: "POST" });
+        void fetch(`/api/sessions/${sess.id}/cancel`, { method: "POST" }).finally(() => {
+          void fetchWorld();
+          notifyOtherTabsSync();
+        });
       }
       notify("Đã dừng phiên bế quan từ đồng hồ thu nhỏ.");
     }
@@ -986,7 +1093,7 @@ export function TuTienApp() {
           }
           activeSessionRef.current = null;
           setActiveSession(null);
-          await fetchAll();
+          await syncAllAndWorld();
         }
       } catch {
         // ignore transient error
@@ -1389,8 +1496,10 @@ export function TuTienApp() {
                 onDailyQuoteUpdated={(nextQuote) => {
                   setWorld((prev) => (prev ? { ...prev, dailyQuote: nextQuote } : prev));
                   void fetchWorld();
+                  notifyOtherTabsSync();
                 }}
-                onRefreshAll={fetchAll}
+                onRefreshAll={syncAllAndWorld}
+                onRefreshWorld={fetchWorld}
                 onNotify={notify}
                 onUpdatePreferences={handleUpdatePreferences}
                 onOpenMiniTimer={handleToggleFloatingTimer}
@@ -1410,7 +1519,7 @@ export function TuTienApp() {
                 user={user}
                 world={world}
                 onRefreshWorld={fetchWorld}
-                onRefreshAll={fetchAll}
+                onRefreshAll={syncAllAndWorld}
                 onNotify={notify}
               />
             )}
@@ -1429,7 +1538,7 @@ export function TuTienApp() {
               <DongPhuSettings
                 user={user}
                 recentSessions={recentSessions}
-                onRefreshAll={fetchAll}
+                onRefreshAll={syncAllAndWorld}
                 onUpdateProfile={handleUpdateProfile}
                 onNotify={notify}
               />
@@ -1442,9 +1551,10 @@ export function TuTienApp() {
                 onDailyQuoteUpdated={(nextQuote) => {
                   setWorld((prev) => (prev ? { ...prev, dailyQuote: nextQuote } : prev));
                   void fetchWorld();
+                  notifyOtherTabsSync();
                 }}
                 onRefreshWorld={fetchWorld}
-                onRefreshAll={fetchAll}
+                onRefreshAll={syncAllAndWorld}
                 onNotify={notify}
                 onReplayGate={replayImmortalGate}
                 onReplayWelcomeAudio={startWelcomeAudioAndSubtitles}
@@ -1636,7 +1746,7 @@ export function TuTienApp() {
               setBreakthroughPreviewOutcome(null);
               setBreakthroughPreviewRealmMajor(null);
             }}
-            onCompleted={fetchAll}
+            onCompleted={syncAllAndWorld}
             onNotify={notify}
           />
         )}

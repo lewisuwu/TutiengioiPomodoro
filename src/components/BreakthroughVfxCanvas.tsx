@@ -28,6 +28,7 @@ interface BoltSegment {
   y2: number;
   width: number;
   alpha: number;
+  isMain?: boolean;
 }
 
 interface ActiveBolt {
@@ -35,6 +36,21 @@ interface ActiveBolt {
   life: number;
   maxLife: number;
   color: string;
+  coreColor?: string;
+  endX: number;
+  endY: number;
+  hasImpactFlash?: boolean;
+  isMega?: boolean;
+}
+
+interface ShockwaveRing {
+  x: number;
+  y: number;
+  maxR: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  lineWidth: number;
 }
 
 interface CrackVein {
@@ -89,6 +105,7 @@ interface SparkMote {
   maxLife: number;
   color: string;
   isStar: boolean;
+  isStreak?: boolean;
   rot: number;
   vrot: number;
 }
@@ -112,17 +129,27 @@ function easeOutQuint(x: number): number {
   return 1 - Math.pow(1 - c, 5);
 }
 
-/** Generate a realistic jagged branched lightning bolt via midpoint displacement */
+/** Generate a high-detail fractal branched lightning bolt with secondary forks & fine plasma tendrils */
 function buildLightningBolt(
   x1: number,
   y1: number,
   x2: number,
   y2: number,
   color: string,
-  baseWidth = 3.2,
-  branchChance = 0.34
+  baseWidth = 3.6,
+  branchChance = 0.42,
+  options?: {
+    depth?: number;
+    maxLife?: number;
+    hasImpactFlash?: boolean;
+    isMega?: boolean;
+    coreColor?: string;
+    displacementScale?: number;
+  }
 ): ActiveBolt {
   const segments: BoltSegment[] = [];
+  const depthInit = options?.depth ?? 5;
+  const dispScale = options?.displacementScale ?? 0.16;
 
   const subdivide = (
     ax: number,
@@ -132,10 +159,11 @@ function buildLightningBolt(
     depth: number,
     disp: number,
     width: number,
-    alpha: number
+    alpha: number,
+    isMain: boolean
   ) => {
     if (depth <= 0) {
-      segments.push({ x1: ax, y1: ay, x2: bx, y2: by, width, alpha });
+      segments.push({ x1: ax, y1: ay, x2: bx, y2: by, width, alpha, isMain });
       return;
     }
     const mx = (ax + bx) * 0.5;
@@ -145,84 +173,144 @@ function buildLightningBolt(
     const len = Math.hypot(dx, dy) || 1;
     const nx = -dy / len;
     const ny = dx / len;
+    // Slight angular kink bias makes bolts look sharp & electric rather than wavy
     const offset = (Math.random() - 0.5) * 2 * disp;
     const px = mx + nx * offset;
     const py = my + ny * offset;
 
-    subdivide(ax, ay, px, py, depth - 1, disp * 0.55, width, alpha);
-    subdivide(px, py, bx, by, depth - 1, disp * 0.55, width, alpha);
+    const taper = isMain ? 0.96 : 0.86;
+    subdivide(ax, ay, px, py, depth - 1, disp * 0.54, width, alpha, isMain);
+    subdivide(px, py, bx, by, depth - 1, disp * 0.54, width * taper, alpha, isMain);
 
-    if (depth >= 2 && Math.random() < branchChance) {
-      const ang = Math.atan2(dy, dx) + (Math.random() < 0.5 ? 1 : -1) * (0.35 + Math.random() * 0.55);
-      const bLen = len * (0.35 + Math.random() * 0.35);
+    // Major secondary forks + fine tertiary tendrils
+    if (depth >= 2 && Math.random() < (isMain ? branchChance : branchChance * 0.58)) {
+      const side = Math.random() < 0.5 ? 1 : -1;
+      const spread = isMain ? 0.3 + Math.random() * 0.62 : 0.35 + Math.random() * 0.72;
+      const ang = Math.atan2(dy, dx) + side * spread;
+      const bLen = len * (isMain ? 0.42 + Math.random() * 0.45 : 0.34 + Math.random() * 0.38);
       subdivide(
         px,
         py,
         px + Math.cos(ang) * bLen,
         py + Math.sin(ang) * bLen,
         Math.max(1, depth - 2),
-        disp * 0.4,
-        width * 0.56,
-        alpha * 0.78
+        disp * 0.46,
+        Math.max(0.75, width * 0.52),
+        alpha * 0.78,
+        false
       );
     }
   };
 
   const dist = Math.hypot(x2 - x1, y2 - y1);
-  subdivide(x1, y1, x2, y2, 4, dist * 0.14, baseWidth, 1);
+  subdivide(x1, y1, x2, y2, depthInit, dist * dispScale, baseWidth, 1, true);
 
   return {
     segments,
     life: 0,
-    maxLife: 0.22 + Math.random() * 0.22,
+    maxLife: options?.maxLife ?? (0.28 + Math.random() * 0.24),
     color,
+    coreColor: options?.coreColor ?? "#ffffff",
+    endX: x2,
+    endY: y2,
+    hasImpactFlash: options?.hasImpactFlash ?? true,
+    isMega: options?.isMega ?? false,
   };
 }
 
+/** 4-pass additive plasma lightning renderer with realistic multi-pulse return-stroke re-strike */
 function drawBolt(ctx: CanvasRenderingContext2D, bolt: ActiveBolt) {
   const p = bolt.life / bolt.maxLife;
   if (p >= 1) return;
-  const flicker = p < 0.25 ? 1 : (1 - p) * (0.65 + 0.35 * Math.sin(p * 42));
+
+  // Physics-inspired return-stroke envelope: blinding initial flash -> brief dip -> sharp 2nd re-strike -> ionized fade
+  let intensity = 1;
+  if (p < 0.14) {
+    intensity = 1.0;
+  } else if (p < 0.25) {
+    intensity = 0.52;
+  } else if (p < 0.37) {
+    intensity = bolt.isMega ? 1.08 : 0.92;
+  } else {
+    const tail = (p - 0.37) / 0.63;
+    intensity = Math.pow(1 - tail, 1.55) * (0.72 + 0.28 * Math.sin(p * 62));
+  }
+  intensity = Math.max(0, Math.min(1.15, intensity));
 
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  // Pass 1: Wide outer plasma halo
+  // Pass 1: Wide atmospheric plasma bloom (only main & prominent segments for crisp speed)
   ctx.strokeStyle = bolt.color;
   for (let i = 0; i < bolt.segments.length; i++) {
     const s = bolt.segments[i];
-    ctx.globalAlpha = flicker * s.alpha * 0.32;
-    ctx.lineWidth = s.width * 4.2;
+    if (!s.isMain && s.width < 1.2) continue;
+    ctx.globalAlpha = Math.min(1, intensity * s.alpha * (bolt.isMega ? 0.24 : 0.17));
+    ctx.lineWidth = s.width * (bolt.isMega ? 9.5 : 7.2);
     ctx.beginPath();
     ctx.moveTo(s.x1, s.y1);
     ctx.lineTo(s.x2, s.y2);
     ctx.stroke();
   }
 
-  // Pass 2: Intense mid glow
+  // Pass 2: Intense electric plasma aura
   for (let i = 0; i < bolt.segments.length; i++) {
     const s = bolt.segments[i];
-    ctx.globalAlpha = flicker * s.alpha * 0.72;
-    ctx.lineWidth = s.width * 1.9;
+    ctx.globalAlpha = Math.min(1, intensity * s.alpha * 0.44);
+    ctx.lineWidth = s.width * 3.6;
     ctx.beginPath();
     ctx.moveTo(s.x1, s.y1);
     ctx.lineTo(s.x2, s.y2);
     ctx.stroke();
   }
 
-  // Pass 3: Blinding white core
-  ctx.strokeStyle = "#ffffff";
+  // Pass 3: Razor-bright core sheath
   for (let i = 0; i < bolt.segments.length; i++) {
     const s = bolt.segments[i];
-    ctx.globalAlpha = flicker * s.alpha * 0.96;
-    ctx.lineWidth = Math.max(0.8, s.width * 0.75);
+    ctx.globalAlpha = Math.min(1, intensity * s.alpha * 0.82);
+    ctx.lineWidth = s.width * 1.65;
     ctx.beginPath();
     ctx.moveTo(s.x1, s.y1);
     ctx.lineTo(s.x2, s.y2);
     ctx.stroke();
   }
+
+  // Pass 4: Blinding pure-white incandescent filament
+  ctx.strokeStyle = bolt.coreColor || "#ffffff";
+  for (let i = 0; i < bolt.segments.length; i++) {
+    const s = bolt.segments[i];
+    ctx.globalAlpha = Math.min(1, intensity * s.alpha * 0.98);
+    ctx.lineWidth = Math.max(0.75, s.width * 0.68);
+    ctx.beginPath();
+    ctx.moveTo(s.x1, s.y1);
+    ctx.lineTo(s.x2, s.y2);
+    ctx.stroke();
+  }
+
+  // Impact contact plasma flare right where the lightning strikes
+  if (bolt.hasImpactFlash && p < 0.42) {
+    const flareP = 1 - p / 0.42;
+    const flareR = (bolt.isMega ? 150 : 54) * (0.45 + 0.65 * flareP);
+    const fGrad = ctx.createRadialGradient(
+      bolt.endX,
+      bolt.endY,
+      2,
+      bolt.endX,
+      bolt.endY,
+      flareR
+    );
+    fGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * flareP).toFixed(3)})`);
+    fGrad.addColorStop(0.28, bolt.color);
+    fGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.globalAlpha = flareP * 0.85;
+    ctx.fillStyle = fGrad;
+    ctx.beginPath();
+    ctx.arc(bolt.endX, bolt.endY, flareR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   ctx.restore();
 }
 
@@ -704,72 +792,230 @@ function drawSacredLotusMandala(
   ctx.restore();
 }
 
-/** Draw rotating Heavenly Tribulation Dao Array during lightning buildup */
+const BAGUA_TRIGRAMS = ["☰", "☱", "☲", "☳", "☴", "☵", "☶", "☷"];
+
+/** Render ominous rolling Nine-Heavens Thunderclouds (Kiếp Vân) & overhead swirling Tribulation Sky Eye (Lôi Nhãn) */
+function drawTribulationSkyVortex(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  midX: number,
+  eyeY: number,
+  t: number,
+  flashBoost: number
+) {
+  ctx.save();
+
+  // 1. Abyssal storm sky backdrop that reacts dynamically to internal sheet-lightning flashes
+  const skyGrad = ctx.createRadialGradient(
+    midX,
+    eyeY,
+    18,
+    midX,
+    height * 0.48,
+    Math.max(width, height) * 0.85
+  );
+  const f = clamp01(flashBoost);
+  skyGrad.addColorStop(
+    0,
+    `rgba(${Math.round(92 + f * 125)}, ${Math.round(52 + f * 120)}, ${Math.round(168 + f * 82)}, ${(0.62 + f * 0.3).toFixed(3)})`
+  );
+  skyGrad.addColorStop(
+    0.34,
+    `rgba(${Math.round(28 + f * 58)}, ${Math.round(20 + f * 54)}, ${Math.round(62 + f * 84)}, 0.88)`
+  );
+  skyGrad.addColorStop(0.7, "rgba(8, 10, 22, 0.94)");
+  skyGrad.addColorStop(1, "rgba(3, 4, 10, 0.98)");
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(-35, -35, width + 70, height + 70);
+
+  // 2. Layered tempest cloud banks rolling across upper heavens (lit from underneath by lightning!)
+  const cloudCount = 9;
+  for (let i = 0; i < cloudCount; i++) {
+    const frac = i / (cloudCount - 1);
+    const drift = Math.sin(t * (0.45 + (i % 3) * 0.16) + i * 1.9) * 34;
+    const cx = width * (frac * 1.16 - 0.08) + drift;
+    const cy = height * (0.04 + (i % 3) * 0.065);
+    const rx = width * (0.16 + (i % 4) * 0.045);
+    const ry = height * (0.085 + (i % 3) * 0.032);
+    const cGrad = ctx.createRadialGradient(cx, cy + ry * 0.25, rx * 0.08, cx, cy, rx);
+    const rimAlpha = (0.16 + f * 0.38).toFixed(3);
+    cGrad.addColorStop(0, `rgba(18, 14, 34, 0.92)`);
+    cGrad.addColorStop(0.62, `rgba(${Math.round(46 + f * 110)}, ${Math.round(32 + f * 96)}, ${Math.round(96 + f * 120)}, ${rimAlpha})`);
+    cGrad.addColorStop(1, "rgba(8, 10, 22, 0)");
+    ctx.fillStyle = cGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 3. Swirling Celestial Tribulation Eye (Thiên Kiếp Lôi Nhãn) opening overhead
+  const vortexOpen = easeOutCubic(clamp01(t / 0.55));
+  const vortexR = Math.min(width, height) * 0.23 * vortexOpen;
+  if (vortexR > 6) {
+    ctx.save();
+    ctx.translate(midX, eyeY);
+    ctx.scale(1.65, 0.54); // Perspective foreshortening looking up into the sky rift!
+    ctx.globalCompositeOperation = "lighter";
+
+    // Luminous violet-gold storm funnel aura
+    const eyeGlow = ctx.createRadialGradient(0, 0, vortexR * 0.08, 0, 0, vortexR * 1.65);
+    eyeGlow.addColorStop(0, `rgba(255, 252, 232, ${(0.82 + f * 0.18).toFixed(3)})`);
+    eyeGlow.addColorStop(0.24, `rgba(196, 138, 255, ${(0.56 + f * 0.34).toFixed(3)})`);
+    eyeGlow.addColorStop(0.55, `rgba(74, 184, 255, ${(0.28 + f * 0.24).toFixed(3)})`);
+    eyeGlow.addColorStop(1, "rgba(40, 20, 90, 0)");
+    ctx.fillStyle = eyeGlow;
+    ctx.beginPath();
+    ctx.arc(0, 0, vortexR * 1.65, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Counter-rotating swirling spiral vortex arms inside the rift
+    for (let arm = 0; arm < 5; arm++) {
+      const baseA = (arm / 5) * Math.PI * 2 + t * 2.4;
+      ctx.strokeStyle = arm % 2 === 0 ? "rgba(216, 174, 255, 0.55)" : "rgba(253, 224, 118, 0.5)";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let step = 0; step <= 18; step++) {
+        const u = step / 18;
+        const r = vortexR * (0.16 + u * 1.15);
+        const a = baseA + u * 2.55;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (step === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    // Concentric crackling rift halo rings
+    ctx.save();
+    ctx.rotate(-t * 1.4);
+    ctx.strokeStyle = `rgba(255, 234, 156, ${(0.62 + f * 0.35).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.arc(0, 0, vortexR * 0.92, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/** Draw rotating 3-Tier Nine-Heavens Bagua Thunder Dao Array with live crawling plasma arcs */
 function drawTribulationArray(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   radius: number,
-  t: number
+  t: number,
+  chargeRatio: number,
+  flashBoost: number
 ) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.globalCompositeOperation = "lighter";
 
-  // Pulsing energy core
-  const pulse = 0.78 + 0.22 * Math.sin(t * 9);
-  const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, radius * 1.1);
-  grad.addColorStop(0, `rgba(255, 246, 212, ${(0.34 * pulse).toFixed(3)})`);
-  grad.addColorStop(0.45, `rgba(116, 206, 255, ${(0.18 * pulse).toFixed(3)})`);
-  grad.addColorStop(1, "rgba(116, 206, 255, 0)");
+  const charge = clamp01(chargeRatio);
+  const pulse = 0.78 + 0.22 * Math.sin(t * (10 + charge * 8)) + flashBoost * 0.38;
+
+  // 1. Charged central plasma core
+  const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, radius * 1.25);
+  grad.addColorStop(0, `rgba(255, 252, 235, ${Math.min(0.95, 0.36 * pulse + charge * 0.32).toFixed(3)})`);
+  grad.addColorStop(0.32, `rgba(182, 128, 255, ${Math.min(0.75, 0.24 * pulse + charge * 0.22).toFixed(3)})`);
+  grad.addColorStop(0.65, `rgba(82, 198, 255, ${(0.16 * pulse).toFixed(3)})`);
+  grad.addColorStop(1, "rgba(82, 198, 255, 0)");
   ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.arc(0, 0, radius * 1.1, 0, Math.PI * 2);
+  ctx.arc(0, 0, radius * 1.25, 0, Math.PI * 2);
   ctx.fill();
 
-  // Outer ring + 8 Bagua cardinal ticks
+  // 2. Outer Bagua Rune Ring + 8 Trigrams rotating majestically
   ctx.save();
-  ctx.rotate(t * 0.65);
-  ctx.strokeStyle = "rgba(246, 208, 114, 0.58)";
-  ctx.lineWidth = 1.6;
+  ctx.rotate(t * (0.55 + charge * 0.55));
+  ctx.strokeStyle = `rgba(250, 214, 118, ${Math.min(1, 0.62 + flashBoost * 0.35).toFixed(3)})`;
+  ctx.lineWidth = 2.0;
   ctx.beginPath();
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.setLineDash([6, 8]);
-  ctx.strokeStyle = "rgba(136, 224, 255, 0.45)";
+  ctx.strokeStyle = "rgba(196, 146, 255, 0.56)";
+  ctx.lineWidth = 1.3;
   ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.86, 0, Math.PI * 2);
+  ctx.arc(0, 0, radius * 1.1, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.setLineDash([7, 9]);
+  ctx.strokeStyle = "rgba(125, 224, 255, 0.58)";
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.84, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
 
+  // Render glowing 8 Bagua Trigram glyphs between outer rings
+  const glyphSize = Math.max(13, Math.round(radius * 0.12));
+  ctx.font = `700 ${glyphSize}px serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = `rgba(255, 236, 168, ${Math.min(1, 0.72 + flashBoost * 0.28).toFixed(3)})`;
   for (let i = 0; i < 8; i++) {
-    ctx.rotate(Math.PI / 4);
-    ctx.strokeStyle = "rgba(255, 228, 146, 0.65)";
-    ctx.lineWidth = 1.5;
+    ctx.save();
+    ctx.rotate((i / 8) * Math.PI * 2);
+    ctx.fillText(BAGUA_TRIGRAMS[i], 0, -radius * 0.92);
+    ctx.strokeStyle = "rgba(255, 226, 138, 0.65)";
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(0, -radius * 0.86);
-    ctx.lineTo(0, -radius * 1.06);
+    ctx.moveTo(0, -radius * 1.0);
+    ctx.lineTo(0, -radius * 1.12);
     ctx.stroke();
+    ctx.restore();
   }
   ctx.restore();
 
-  // Inner counter-rotating octagon
+  // 3. Inner counter-rotating Twin Sacred Octagram Star
   ctx.save();
-  ctx.rotate(-t * 1.05);
-  ctx.strokeStyle = "rgba(156, 232, 255, 0.42)";
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const x = Math.cos(a) * radius * 0.72;
-    const y = Math.sin(a) * radius * 0.72;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+  ctx.rotate(-t * (0.95 + charge * 0.85));
+  for (let s = 0; s < 2; s++) {
+    ctx.save();
+    ctx.rotate((s * Math.PI) / 4);
+    ctx.strokeStyle = s === 0 ? "rgba(156, 232, 255, 0.56)" : "rgba(216, 162, 255, 0.52)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const x = Math.cos(a) * radius * 0.74;
+      const y = Math.sin(a) * radius * 0.74;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
   }
-  ctx.closePath();
-  ctx.stroke();
   ctx.restore();
+
+  // 4. Live high-voltage plasma arcs crawling dynamically around the Bagua circumference
+  const arcCount = 3 + Math.floor(charge * 3);
+  for (let aIdx = 0; aIdx < arcCount; aIdx++) {
+    const startA = t * (2.6 + aIdx * 0.7) + aIdx * 2.1;
+    const spanA = 0.55 + 0.35 * Math.sin(t * 7 + aIdx);
+    const steps = 8;
+    ctx.strokeStyle = aIdx % 2 === 0 ? "rgba(186, 238, 255, 0.86)" : "rgba(232, 184, 255, 0.86)";
+    ctx.lineWidth = 1.8 + charge * 1.1;
+    ctx.beginPath();
+    for (let s = 0; s <= steps; s++) {
+      const ang = startA + (s / steps) * spanA;
+      const jitterR = radius * (0.98 + (Math.random() - 0.5) * 0.14);
+      const px = Math.cos(ang) * jitterR;
+      const py = Math.sin(ang) * jitterR;
+      if (s === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
 
   ctx.restore();
 }
@@ -825,6 +1071,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
     let realmScene: RealmSceneState | null = null;
     const bolts: ActiveBolt[] = [];
     const motes: SparkMote[] = [];
+    const shockwaves: ShockwaveRing[] = [];
 
     const resize = () => {
       width = window.innerWidth || canvas.clientWidth || 1024;
@@ -857,9 +1104,10 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       color: string,
       size: number,
       maxLife: number,
-      isStar: boolean
+      isStar: boolean,
+      isStreak = false
     ) => {
-      if (motes.length > 140) motes.shift();
+      if (motes.length > 180) motes.shift();
       motes.push({
         x,
         y,
@@ -870,14 +1118,32 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         maxLife,
         color,
         isStar,
+        isStreak,
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 3.2,
       });
     };
 
+    const spawnShockwave = (
+      x: number,
+      y: number,
+      maxR: number,
+      color: string,
+      maxLife = 0.55,
+      lineWidth = 6
+    ) => {
+      if (shockwaves.length > 18) shockwaves.shift();
+      shockwaves.push({ x, y, maxR, life: 0, maxLife, color, lineWidth });
+    };
+
     let burstFired = false;
+    let megaStrikeFired = false;
+    let midVolleyFired = false;
     let boltAccum = 0;
+    let sheetAccum = 0;
     let moteAccum = 0;
+    let skyFlash = 0;
+    let impactShake = 0;
     const startMs = performance.now();
     let prevMs = startMs;
 
@@ -894,7 +1160,10 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       const midX = cx();
       const midY = cy();
 
-      // Physical screen-shake offset on sword impact
+      skyFlash *= Math.exp(-6.2 * dt);
+      impactShake *= Math.exp(-5.4 * dt);
+
+      // Physical screen-shake offset on lightning strikes & sword impacts
       let shakeX = 0;
       let shakeY = 0;
       if (phase === "fail" && t >= 0.22 && t < 1.35) {
@@ -908,9 +1177,9 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         shakeX = Math.sin(t * 68) * amp;
         shakeY = Math.cos(t * 58) * amp;
       } else if (phase === "lightning") {
-        const amp = 2.8 * Math.min(1, t / 1.2);
-        shakeX = (Math.random() - 0.5) * amp;
-        shakeY = (Math.random() - 0.5) * amp;
+        const baseAmp = 2.4 * Math.min(1, t / 1.1) + impactShake;
+        shakeX = Math.sin(t * 92) * baseAmp * 0.6 + (Math.random() - 0.5) * baseAmp * 1.1;
+        shakeY = Math.cos(t * 84) * baseAmp * 0.6 + (Math.random() - 0.5) * baseAmp * 1.1;
       }
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -919,73 +1188,255 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       ctx.translate(shakeX, shakeY);
 
       // =====================================================================
-      // PHASE 1: HEAVENLY LIGHTNING TRIBULATION BUILDUP
+      // PHASE 1: CỬU THIÊN LÔI KIẾP — 3-ACT HEAVENLY LIGHTNING TRIBULATION!
       // =====================================================================
       if (phase === "lightning") {
-        // Storm cloud radial atmosphere
-        const skyGrad = ctx.createRadialGradient(midX, midY * 0.55, 20, midX, midY, Math.max(width, height) * 0.75);
-        skyGrad.addColorStop(0, "rgba(38, 52, 88, 0.52)");
-        skyGrad.addColorStop(0.55, "rgba(12, 16, 30, 0.86)");
-        skyGrad.addColorStop(1, "rgba(4, 6, 12, 0.96)");
-        ctx.fillStyle = skyGrad;
-        ctx.fillRect(-30, -30, width + 60, height + 60);
+        const eyeY = height * 0.14;
+        const arrayY = height * 0.53;
+        const arrayR = Math.min(width, height) * 0.26;
+        const chargeRatio = clamp01(t / 1.55);
 
-        // Rotating Heavenly Tribulation Dao Array at center
-        drawTribulationArray(ctx, midX, midY, Math.min(width, height) * 0.28, t);
+        // 1. Storm clouds & swirling Celestial Tribulation Eye reacting dynamically to every flash
+        drawTribulationSkyVortex(ctx, width, height, midX, eyeY, t, skyFlash);
 
-        // Spawn multi-forked heavenly lightning bolts converging toward center
-        boltAccum += dt * (4.5 + t * 3.5);
-        while (boltAccum >= 1) {
-          boltAccum -= 1;
-          const startX = midX + (Math.random() - 0.5) * width * 0.88;
-          const targetX = midX + (Math.random() - 0.5) * 180;
-          const targetY = midY + (Math.random() - 0.5) * 140;
-          const isGold = Math.random() < 0.55;
+        // 2. Rotating 3-Tier Bagua Thunder Dao Array with live perimeter plasma arcs
+        drawTribulationArray(ctx, midX, arrayY, arrayR, t, chargeRatio, skyFlash);
+
+        // Horizontal cloud-to-cloud sheet lightning tearing across the upper storm sky
+        sheetAccum += dt * (2.6 + chargeRatio * 3.8);
+        while (sheetAccum >= 1) {
+          sheetAccum -= 1;
+          const sx1 = width * (0.06 + Math.random() * 0.38);
+          const sx2 = sx1 + width * (0.22 + Math.random() * 0.36);
+          const sy1 = height * (0.04 + Math.random() * 0.14);
+          const sy2 = height * (0.04 + Math.random() * 0.16);
+          const col = Math.random() < 0.6 ? "#c084fc" : "#7dd3fc";
+          if (bolts.length > 26) bolts.shift();
           bolts.push(
-            buildLightningBolt(
-              startX,
-              -10,
-              targetX,
-              targetY,
-              isGold ? "#ffd872" : "#7ad8ff",
-              2.6 + Math.random() * 1.4,
-              0.38
-            )
+            buildLightningBolt(sx1, sy1, sx2, sy2, col, 2.2 + Math.random() * 1.4, 0.45, {
+              depth: 4,
+              maxLife: 0.22 + Math.random() * 0.16,
+              hasImpactFlash: false,
+            })
           );
-          for (let k = 0; k < 4; k++) {
+          skyFlash = Math.max(skyFlash, 0.34);
+        }
+
+        // Act II Escalation Volley at t = 0.72s: Twin Violet-Gold Tribulation Bolts flank the Dao Array
+        if (!midVolleyFired && t >= 0.72) {
+          midVolleyFired = true;
+          skyFlash = 0.85;
+          impactShake = Math.max(impactShake, 11);
+          const flanks = [-1, 1];
+          for (const dir of flanks) {
+            const tx = midX + dir * arrayR * 0.62;
+            const ty = arrayY + (Math.random() - 0.5) * 32;
+            bolts.push(
+              buildLightningBolt(
+                midX + dir * width * 0.22,
+                eyeY * 0.4,
+                tx,
+                ty,
+                dir < 0 ? "#c084fc" : "#fde047",
+                5.4,
+                0.52,
+                { depth: 5, maxLife: 0.46, hasImpactFlash: true }
+              )
+            );
+            spawnShockwave(tx, ty, arrayR * 1.15, dir < 0 ? "#c084fc" : "#fde047", 0.5, 5.5);
+            for (let k = 0; k < 18; k++) {
+              const ang = Math.random() * Math.PI * 2;
+              const spd = 160 + Math.random() * 340;
+              spawnMote(
+                tx,
+                ty,
+                Math.cos(ang) * spd,
+                Math.sin(ang) * spd - 40,
+                k % 2 === 0 ? "#f5d0fe" : "#fef08a",
+                2.2 + Math.random() * 2.4,
+                0.42 + Math.random() * 0.36,
+                false,
+                true
+              );
+            }
+          }
+        }
+
+        // Act III CLIMAX at t = 1.48s: COLOSSAL SKY-SPLITTING TRIPLE-BRAIDED JUDGMENT PILLAR!
+        if (!megaStrikeFired && t >= 1.48) {
+          megaStrikeFired = true;
+          skyFlash = 1.25;
+          impactShake = 26;
+
+          // Primary blinding Judgment Pillar dead-center from Tribulation Eye -> Dao Array Core
+          bolts.push(
+            buildLightningBolt(midX, eyeY, midX, arrayY, "#fde047", 9.2, 0.58, {
+              depth: 5,
+              maxLife: 0.72,
+              hasImpactFlash: true,
+              isMega: true,
+              displacementScale: 0.085,
+            })
+          );
+          // Braided Twin Violet-Cyan Helical Pillars wrapping around the main Judgment Bolt
+          bolts.push(
+            buildLightningBolt(midX - 46, eyeY - 10, midX + 12, arrayY, "#c084fc", 6.0, 0.55, {
+              depth: 5,
+              maxLife: 0.68,
+              hasImpactFlash: true,
+              isMega: true,
+              displacementScale: 0.14,
+            })
+          );
+          bolts.push(
+            buildLightningBolt(midX + 46, eyeY - 10, midX - 12, arrayY, "#38bdf8", 5.2, 0.52, {
+              depth: 5,
+              maxLife: 0.64,
+              hasImpactFlash: false,
+              isMega: true,
+              displacementScale: 0.15,
+            })
+          );
+
+          // 6 Ground-Crawling Radial Electric Shock-Veins exploding outward from impact to viewport edges!
+          for (let r = 0; r < 6; r++) {
+            const ang = (r / 6) * Math.PI * 2 + (Math.random() - 0.5) * 0.32;
+            const reach = Math.hypot(width, height) * (0.34 + Math.random() * 0.16);
+            bolts.push(
+              buildLightningBolt(
+                midX,
+                arrayY,
+                midX + Math.cos(ang) * reach,
+                arrayY + Math.sin(ang) * reach,
+                r % 3 === 0 ? "#fde047" : r % 3 === 1 ? "#c084fc" : "#38bdf8",
+                3.4,
+                0.48,
+                { depth: 4, maxLife: 0.56, hasImpactFlash: false }
+              )
+            );
+          }
+
+          // Triple expanding electric shockwave rings
+          spawnShockwave(midX, arrayY, Math.hypot(width, height) * 0.56, "#ffffff", 0.62, 10);
+          spawnShockwave(midX, arrayY, Math.hypot(width, height) * 0.48, "#c084fc", 0.72, 7);
+          spawnShockwave(midX, arrayY, Math.hypot(width, height) * 0.36, "#fde047", 0.54, 5.5);
+
+          // Massive shower of high-speed molten plasma spark streaks
+          for (let k = 0; k < 64; k++) {
             const ang = Math.random() * Math.PI * 2;
-            const spd = 60 + Math.random() * 140;
+            const spd = 220 + Math.random() * 620;
             spawnMote(
-              targetX,
-              targetY,
+              midX,
+              arrayY,
               Math.cos(ang) * spd,
-              Math.sin(ang) * spd,
-              isGold ? "#ffe494" : "#9cf0ff",
-              2.5 + Math.random() * 3,
-              0.45 + Math.random() * 0.35,
-              true
+              Math.sin(ang) * spd - 60,
+              k % 3 === 0 ? "#ffffff" : k % 3 === 1 ? "#e9d5ff" : "#fde047",
+              2.2 + Math.random() * 3.0,
+              0.48 + Math.random() * 0.45,
+              k % 5 === 0,
+              k % 5 !== 0
             );
           }
         }
 
-        // Converging spirit sparks pulled inward toward the Dao Array
-        moteAccum += dt * 36;
+        // Ongoing escalating multi-forked Heavenly Lightning Barrage from Sky Vortex -> Bagua Array
+        const boltRate = t < 0.65 ? 5.2 : t < 1.48 ? 9.5 : 7.5;
+        boltAccum += dt * boltRate;
+        while (boltAccum >= 1) {
+          boltAccum -= 1;
+          const fromVortex = Math.random() < 0.72;
+          const startX = fromVortex
+            ? midX + (Math.random() - 0.5) * Math.min(width * 0.42, 320)
+            : midX + (Math.random() - 0.5) * width * 0.92;
+          const startY = fromVortex ? eyeY + (Math.random() - 0.5) * 24 : -12;
+          const hitRim = Math.random() < 0.55;
+          const hitAng = Math.random() * Math.PI * 2;
+          const targetX = hitRim
+            ? midX + Math.cos(hitAng) * arrayR * (0.72 + Math.random() * 0.32)
+            : midX + (Math.random() - 0.5) * arrayR * 0.85;
+          const targetY = hitRim
+            ? arrayY + Math.sin(hitAng) * arrayR * (0.72 + Math.random() * 0.32)
+            : arrayY + (Math.random() - 0.5) * arrayR * 0.72;
+
+          const paletteRoll = Math.random();
+          const boltCol =
+            paletteRoll < 0.42 ? "#c084fc" : paletteRoll < 0.76 ? "#fde047" : "#38bdf8";
+          const bw = 3.0 + chargeRatio * 2.2 + Math.random() * 1.4;
+
+          if (bolts.length > 28) bolts.shift();
+          bolts.push(
+            buildLightningBolt(startX, startY, targetX, targetY, boltCol, bw, 0.46, {
+              depth: 5,
+              maxLife: 0.28 + Math.random() * 0.22,
+              hasImpactFlash: true,
+            })
+          );
+
+          skyFlash = Math.max(skyFlash, 0.46 + chargeRatio * 0.26);
+          impactShake = Math.max(impactShake, 4.2 + chargeRatio * 5.0);
+
+          if (Math.random() < 0.62) {
+            spawnShockwave(targetX, targetY, arrayR * (0.42 + Math.random() * 0.35), boltCol, 0.36, 3.6);
+          }
+
+          for (let k = 0; k < 8; k++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 110 + Math.random() * 280;
+            spawnMote(
+              targetX,
+              targetY,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd - 30,
+              boltCol,
+              2.0 + Math.random() * 2.6,
+              0.35 + Math.random() * 0.32,
+              k % 4 === 0,
+              k % 4 !== 0
+            );
+          }
+        }
+
+        // Converging high-voltage spirit sparks pulled inward toward the Dao Array core
+        moteAccum += dt * (44 + chargeRatio * 34);
         while (moteAccum >= 1) {
           moteAccum -= 1;
           const a = Math.random() * Math.PI * 2;
-          const r = Math.min(width, height) * (0.34 + Math.random() * 0.22);
+          const r = Math.min(width, height) * (0.32 + Math.random() * 0.24);
           const sx = midX + Math.cos(a) * r;
-          const sy = midY + Math.sin(a) * r;
+          const sy = arrayY + Math.sin(a) * r;
           spawnMote(
             sx,
             sy,
-            -Math.cos(a) * 190,
-            -Math.sin(a) * 190,
-            Math.random() < 0.5 ? "#ffe38c" : "#8ae8ff",
-            2.2 + Math.random() * 2.5,
-            0.55 + Math.random() * 0.35,
-            true
+            -Math.cos(a) * (210 + chargeRatio * 140),
+            -Math.sin(a) * (210 + chargeRatio * 140),
+            Math.random() < 0.38 ? "#fde047" : Math.random() < 0.72 ? "#d8b4fe" : "#7dd3fc",
+            2.1 + Math.random() * 2.4,
+            0.48 + Math.random() * 0.32,
+            true,
+            false
           );
+        }
+
+        // Blinding chromatic lightning impact flash at Act III Mega-Strike (t = 1.48s)
+        if (t >= 1.48 && t < 1.92) {
+          const fp = (t - 1.48) / 0.44;
+          const fa = Math.pow(1 - fp, 2.2) * 0.84;
+          const flashGrad = ctx.createRadialGradient(
+            midX,
+            arrayY,
+            20,
+            midX,
+            arrayY,
+            Math.hypot(width, height) * 0.72
+          );
+          flashGrad.addColorStop(0, `rgba(255, 255, 255, ${fa.toFixed(3)})`);
+          flashGrad.addColorStop(0.45, `rgba(220, 180, 255, ${(fa * 0.72).toFixed(3)})`);
+          flashGrad.addColorStop(1, `rgba(253, 224, 71, ${(fa * 0.28).toFixed(3)})`);
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          ctx.fillStyle = flashGrad;
+          ctx.fillRect(-35, -35, width + 70, height + 70);
+          ctx.restore();
         }
       }
 
@@ -999,8 +1450,13 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
           drawFourPointStar,
           spawnMote,
           spawnBolt: (x1, y1, x2, y2, color, boltW) => {
-            if (bolts.length > 18) bolts.shift();
-            bolts.push(buildLightningBolt(x1, y1, x2, y2, color, boltW, 0.36));
+            if (bolts.length > 24) bolts.shift();
+            bolts.push(
+              buildLightningBolt(x1, y1, x2, y2, color, boltW, 0.44, {
+                depth: 5,
+                hasImpactFlash: true,
+              })
+            );
           },
         });
       }
@@ -1235,8 +1691,40 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       }
 
       // =====================================================================
-      // SHARED: DRAW ACTIVE LIGHTNING BOLTS & SPARK MOTES
+      // SHARED: DRAW ELECTRIC SHOCKWAVES, LIGHTNING BOLTS & SPARK STREAKS
       // =====================================================================
+      if (shockwaves.length > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.life += dt;
+          const sp = sw.life / sw.maxLife;
+          if (sp >= 1) {
+            shockwaves.splice(i, 1);
+            continue;
+          }
+          const curR = sw.maxR * easeOutCubic(sp);
+          const alpha = Math.pow(1 - sp, 1.45);
+          // Outer colored plasma ring
+          ctx.globalAlpha = alpha * 0.72;
+          ctx.strokeStyle = sw.color;
+          ctx.lineWidth = Math.max(1.2, sw.lineWidth * (1 - sp * 0.72));
+          ctx.beginPath();
+          ctx.arc(sw.x, sw.y, curR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Inner white crisp electric edge
+          ctx.globalAlpha = alpha * 0.88;
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = Math.max(0.7, sw.lineWidth * 0.34 * (1 - sp * 0.7));
+          ctx.beginPath();
+          ctx.arc(sw.x, sw.y, curR, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       for (let i = bolts.length - 1; i >= 0; i--) {
         const b = bolts[i];
         b.life += dt;
@@ -1263,7 +1751,29 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         m.rot += m.vrot * dt;
 
         const mAlpha = Math.sin(mp * Math.PI);
-        if (m.isStar) {
+        if (m.isStreak) {
+          const tailScale = 0.042;
+          const tx = m.x - m.vx * tailScale;
+          const ty = m.y - m.vy * tailScale;
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          ctx.lineCap = "round";
+          ctx.strokeStyle = m.color;
+          ctx.globalAlpha = mAlpha * 0.9;
+          ctx.lineWidth = Math.max(1.2, m.size * 0.85);
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(m.x, m.y);
+          ctx.stroke();
+          ctx.strokeStyle = "#ffffff";
+          ctx.globalAlpha = mAlpha * 0.95;
+          ctx.lineWidth = Math.max(0.7, m.size * 0.36);
+          ctx.beginPath();
+          ctx.moveTo((tx + m.x) * 0.5, (ty + m.y) * 0.5);
+          ctx.lineTo(m.x, m.y);
+          ctx.stroke();
+          ctx.restore();
+        } else if (m.isStar) {
           ctx.save();
           ctx.globalCompositeOperation = "lighter";
           drawFourPointStar(ctx, m.x, m.y, m.size * (0.55 + mAlpha * 0.65), m.rot, m.color, mAlpha * 0.95);

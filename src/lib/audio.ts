@@ -345,39 +345,91 @@ class XianxiaAudioEngine {
     });
   }
 
-  /** Synthesize a dramatic low thunder crack & rumble for breakthrough lightning */
+  /** Synthesize a dramatic multi-stage Heavenly Tribulation thunderclap & high-voltage electric crack */
   playThunder(intense = false) {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const dur = intense ? 2.4 : 1.5;
+    const now = ctx.currentTime;
+    const vol = Math.max(0.28, Math.min(0.85, this.volume));
+    const dur = intense ? 2.8 : 1.9;
+
+    // Helper: spawn a crisp high-voltage lightning whip-crack + low boom at offsetSec
+    const fireStrike = (offsetSec: number, gainScale: number, boomFreq: number) => {
+      const t0 = now + offsetSec;
+
+      // 1. High-voltage plasma crackle (bandpass white noise snap)
+      const crackDur = 0.24;
+      const crackBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * crackDur), ctx.sampleRate);
+      const cData = crackBuf.getChannelData(0);
+      for (let i = 0; i < cData.length; i++) {
+        const p = i / cData.length;
+        const jitter = p < 0.12 ? 1.0 : Math.pow(1 - p, 2.4) * (0.65 + 0.35 * Math.sin(p * 110));
+        cData[i] = (Math.random() * 2 - 1) * jitter;
+      }
+      const crackSrc = ctx.createBufferSource();
+      crackSrc.buffer = crackBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(2400, t0);
+      bp.frequency.exponentialRampToValueAtTime(680, t0 + crackDur);
+      bp.Q.value = 1.1;
+      const cGain = ctx.createGain();
+      cGain.gain.setValueAtTime(0.32 * gainScale * vol, t0);
+      cGain.gain.exponentialRampToValueAtTime(0.001, t0 + crackDur);
+      crackSrc.connect(bp);
+      bp.connect(cGain);
+      cGain.connect(ctx.destination);
+      crackSrc.start(t0);
+
+      // 2. Sub-bass thunder shockwave drop
+      const osc = ctx.createOscillator();
+      const oGain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(boomFreq, t0);
+      osc.frequency.exponentialRampToValueAtTime(26, t0 + 0.65);
+      oGain.gain.setValueAtTime(0.001, t0);
+      oGain.gain.exponentialRampToValueAtTime(0.38 * gainScale * vol, t0 + 0.025);
+      oGain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.72);
+      osc.connect(oGain);
+      oGain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.75);
+    };
+
+    // Rolling dark thundercloud rumble bed across the entire tribulation buildup
     const bufferSize = Math.floor(ctx.sampleRate * dur);
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     let lastOut = 0;
-
     for (let i = 0; i < bufferSize; i++) {
       const white = Math.random() * 2 - 1;
-      data[i] = (lastOut + 0.08 * white) / 1.08;
+      data[i] = (lastOut + 0.075 * white) / 1.075;
       lastOut = data[i];
-      const env = Math.pow(1 - i / bufferSize, intense ? 1.3 : 1.8);
-      data[i] *= env * 3.5;
+      const p = i / bufferSize;
+      const swell = p < 0.55 ? 0.55 + p * 0.9 : Math.pow(1 - (p - 0.55) / 0.45, 1.35);
+      data[i] *= swell * 3.8;
     }
+    const rumbleSrc = ctx.createBufferSource();
+    rumbleSrc.buffer = buffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(intense ? 340 : 260, now);
+    lp.frequency.linearRampToValueAtTime(intense ? 560 : 340, now + 1.5);
+    lp.frequency.exponentialRampToValueAtTime(160, now + dur);
+    const rGain = ctx.createGain();
+    rGain.gain.setValueAtTime((intense ? 0.46 : 0.34) * vol, now);
+    rumbleSrc.connect(lp);
+    lp.connect(rGain);
+    rGain.connect(ctx.destination);
+    rumbleSrc.start(now);
 
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.value = intense ? 420 : 280;
-
-    const gain = ctx.createGain();
-    gain.gain.value = (intense ? 0.55 : 0.38) * Math.max(0.3, this.volume);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    src.start();
+    // Synchronized 3-Act lightning cracks matching BreakthroughVfxCanvas (0.04s, 0.72s, 1.48s Mega-Strike!)
+    fireStrike(0.04, 0.72, 86);
+    if (intense) {
+      fireStrike(0.72, 0.92, 98);
+      fireStrike(1.48, 1.35, 118);
+    }
   }
 
   /** Synthesize Per-Realm 3.6s Mythic Ascension Audio (Qi/Wing Sweep + Temple Gong + Cascading Pentatonic Chimes) */

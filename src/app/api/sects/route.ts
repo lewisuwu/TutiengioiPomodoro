@@ -4,6 +4,13 @@ import { prisma } from "@/lib/prisma";
 import { ensureWorldSeeded, RECRUITABLE_BOT_NAMES } from "@/lib/seedData";
 import { getRealmByLevel } from "@/lib/realms";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+};
+
 export async function GET() {
   try {
     await ensureWorldSeeded();
@@ -34,10 +41,13 @@ export async function GET() {
       })),
     }));
 
-    return NextResponse.json({ sects: formatted });
+    return NextResponse.json({ sects: formatted }, { headers: NO_STORE_HEADERS });
   } catch (err) {
     console.error("GET /api/sects error:", err);
-    return NextResponse.json({ error: "Lỗi tải danh sách Tông Môn." }, { status: 500 });
+    return NextResponse.json(
+      { error: "Lỗi tải danh sách Tông Môn." },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }
 

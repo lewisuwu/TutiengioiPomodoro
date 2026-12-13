@@ -39,7 +39,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
   const [newPassword, setNewPassword] = useState("");
 
   useEffect(() => {
-    fetch("/api/sects")
+    fetch("/api/sects", { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
         if (Array.isArray(data.sects)) {

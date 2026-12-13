@@ -4,7 +4,13 @@ import { prisma } from "@/lib/prisma";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const BROADCAST_EVENT_TYPES = ["USER_JOINED", "BREAKTHROUGH", "DEVIATION", "THIEN_DAO"];
+const BROADCAST_EVENT_TYPES = [
+  "USER_JOINED",
+  "BREAKTHROUGH",
+  "DEVIATION",
+  "THIEN_DAO",
+  "THIEN_DAO_QUOTE",
+];
 
 /**
  * Thông Báo Toàn Tu Tiên Giới — API siêu nhẹ.
