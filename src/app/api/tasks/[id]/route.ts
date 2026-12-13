@@ -24,6 +24,7 @@ export async function PATCH(
     const data: Record<string, unknown> = {};
     if (typeof body.status === "string" && ["TODO", "DONE"].includes(body.status)) {
       data.status = body.status;
+      if (existing.status !== body.status) data.completedAt = body.status === "DONE" ? new Date() : null;
     }
     if (typeof body.title === "string" && body.title.trim()) {
       data.title = body.title.trim().slice(0, 120);

@@ -1,5 +1,6 @@
 "use client";
 
+import { Journal } from "./Journal";
 import { Guardian } from "./Guardian";
 import { Garden, DailyVow } from "./DaoGarden";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -103,7 +104,7 @@ export function PomodoroAltar({
   );
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sideTab, setSideTab] = useState<"tasks" | "fellows" | "leaderboard">("tasks");
+  const [sideTab, setSideTab] = useState<"journal" | "tasks" | "fellows" | "leaderboard">("tasks");
   const [taskPickerOpen, setTaskPickerOpen] = useState(false);
 
   // Sync plannedMinutes immediately if defaultFocusMinutes changes in Settings while idle
@@ -616,17 +617,13 @@ export function PomodoroAltar({
 
   async function handleToggleTask(task: TaskItem) {
     const nextStatus = task.status === "DONE" ? "TODO" : "DONE";
-    // 0ms Optimistic toggle
-    setTasks((prev) =>
-      prev.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t))
-    );
-    if (!task.id.startsWith("temp_task_")) {
-      void fetch(`/api/tasks/${task.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-    }
+    if(task.id.startsWith("temp_task_")) return;
+    try {
+      const res=await fetch("/api/tasks/"+task.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({status:nextStatus})});
+      if(!res.ok) throw Error();
+      const {task:saved}=await res.json();
+      setTasks(prev=>prev.map(t=>t.id===task.id?saved:t));
+    } catch {onNotify("Chưa lưu được nhiệm vụ. Hãy thử lại.")}
   }
 
   async function handleDeleteTask(taskId: string) {
@@ -1540,6 +1537,7 @@ export function PomodoroAltar({
                 <span>Nhiệm Vụ</span>
                 <span className="companion-tab-count font-mono">{todoTasks.length}</span>
               </button>
+              <button type="button" role="tab" aria-selected={sideTab==="journal"} className={`companion-tab ${sideTab==="journal"?"active":""}`} onClick={()=>setSideTab("journal")}>Nhật ký</button>
               <button
                 type="button"
                 role="tab"
@@ -1567,6 +1565,7 @@ export function PomodoroAltar({
             </div>
 
             <div key={sideTab} className="companion-body">
+              {sideTab==="journal" && <Journal today={todayVnKey} revision={[user.totalFocusMinutes,...tasks.map(t=>t.id+t.status)].join("|")}/>}
               {sideTab === "tasks" && (
                 <div className="stack-md">
                   <div className="companion-subhead">
@@ -1679,17 +1678,17 @@ export function PomodoroAltar({
                       </div>
                     )}
 
-                    {doneTasks.slice(0, 5).map((t) => (
+                    {doneTasks.map((t) => (
                       <div key={t.id} className="task-card-row is-done">
                         <div className="task-card-main">
                           <div
                             className="list-item-title"
-                            style={{ textDecoration: "line-through" }}
+                            
                           >
                             {t.title}
                           </div>
                           <div className="list-item-sub">
-                            Viên mãn · {t.completedSessions} phiên
+                            ✓ Viên mãn · {t.completedSessions} phiên
                           </div>
                         </div>
                         <button

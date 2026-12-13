@@ -5704,3 +5704,32 @@ dialog.theme-popover-menu::backdrop{background:#020f1cc4}
 .long-an{display:block;font:600 clamp(9px,2.4vw,11px)/1.6 var(--font-sans),sans-serif;color:#ffde91;letter-spacing:.11em;margin-top:3px}
 .td-epic-anchor .td-aura-canvas-popup{width:900px;max-width:100vw;height:425px}
 @media(max-width:640px){.td-epic-anchor .td-aura-canvas-popup{height:340px}.app-shell .theme-grid{grid-template-columns:1fr}.theme-picker-anchor .theme-quick-btn{min-width:36px;min-height:36px}}
+
+/* Nhật ký và độ tương phản của thanh điều hướng */
+[data-land] .top-bar .nav-tabs{background:#071e28;border-color:#b69760}
+[data-land] .top-bar .nav-tabs .nav-tab:not(.active):not(:hover){color:#fff1ce;background:#071e28}
+[data-land] .top-bar .nav-tabs .nav-tab{opacity:1}
+.companion-panel .companion-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+.companion-panel .task-card-row.is-done{opacity:1;background:var(--bg-surface-alt)}
+.companion-panel .task-card-main{min-width:0;overflow-wrap:anywhere}
+.companion-panel .task-card-row .list-item-title{color:var(--text-primary);text-decoration:none;white-space:normal;overflow:visible}
+.companion-panel :is(.task-done-divider,.list-item-sub){color:var(--text-secondary);opacity:1}
+.companion-panel input::placeholder{color:var(--text-secondary);opacity:.86}
+.chronicle{display:grid;gap:12px;min-width:0;color:var(--text-primary)}
+.chronicle small{display:block;line-height:1.55;color:var(--text-secondary)}
+.chronicle input.input{width:148px;padding:7px;max-width:100%}
+.chronicle h4{margin:0 0 7px;padding:18px 12px;border-radius:4px 15px;background:center 45%/cover;color:#fff2ca;font:700 16px/1.5 var(--font-serif),serif;text-shadow:0 1px 4px #000}
+.chronicle table{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed;text-align:left}
+.chronicle :is(th,td){padding:8px 4px;overflow-wrap:anywhere;border-bottom:1px solid var(--border-subtle)}
+.chronicle tr>:first-child{width:29%;font-variant-numeric:tabular-nums}
+.chronicle tr>:last-child{width:26%;text-align:right}
+.theme-grid .theme-option:before{content:"";display:block;width:100%;height:68px;background:var(--painting) center/cover;border-radius:3px 12px}
+.theme-popover-menu .theme-swatch-badge{width:52px;height:50px;background:var(--painting) center/cover!important}
+#btn-theme-ink,.theme-popover-list button:nth-child(1){--painting:url('/images/realms/realm-1.webp')}
+#btn-theme-night,.theme-popover-list button:nth-child(2){--painting:url('/images/realms/realm-8.webp')}
+#btn-theme-jade,.theme-popover-list button:nth-child(3){--painting:url('/images/realms/realm-2.webp')}
+#btn-theme-crimson,.theme-popover-list button:nth-child(4){--painting:url('/images/realms/realm-3.webp')}
+#btn-theme-lotus,.theme-popover-list button:nth-child(5){--painting:url('/images/realms/realm-6.webp')}
+#btn-theme-frost,.theme-popover-list button:nth-child(6){--painting:url('/images/realms/realm-4.webp')}
+#btn-theme-bamboo,.theme-popover-list button:nth-child(7){--painting:url('/images/realms/realm-7.webp')}
+#btn-theme-sun,.theme-popover-list button:nth-child(8){--painting:url('/images/realms/realm-5.webp')}
