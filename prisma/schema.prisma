@@ -69,6 +69,9 @@ model FocusSession {
   taskId             String?
   task               Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
   mode               String    @default("FOCUS")
+  pausedAt DateTime?
+  subjectCode String?
+  companionCode String?
   plannedMinutes     Int       @default(25)
   startedAt          DateTime  @default(now())
   endedAt            DateTime?

@@ -1122,7 +1122,7 @@ export const ThienDaoAuraCanvas = React.memo(function ThienDaoAuraCanvas({
     const frame = (now: number) => {
       rafId = requestAnimationFrame(frame);
       if (
-        document.hidden ||
+        document.hidden || document.documentElement.dataset.motion==="off" || document.documentElement.dataset.v15Quality==="low" || document.querySelector("dialog[open]") ||
         (mode === "title" && document.documentElement.classList.contains("perf-lite")) ||
         (mode === "title" && activePopupCanvasCount > 0) ||
         width < 10 ||

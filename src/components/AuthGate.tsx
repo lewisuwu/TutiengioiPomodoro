@@ -17,8 +17,7 @@ interface AuthGateProps {
 }
 
 export function AuthGate({ onAuthenticated }: AuthGateProps) {
-  const [greeting,setGreeting] = useState(false);
-  useEffect(()=>{try {setGreeting(localStorage.getItem("tienlo:greeting")==="yes")} catch {}},[]);
+  const [greeting,setGreeting] = useState(()=>{try{return localStorage.getItem("tienlo:greeting")==="yes"}catch{return false}});
   const [tab, setTab] = useState<"register" | "login" | "recover">("register");
   const [sects, setSects] = useState<SectSummary[]>([]);
   const [loading, setLoading] = useState(false);

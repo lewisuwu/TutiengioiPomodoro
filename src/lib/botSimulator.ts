@@ -140,7 +140,7 @@ export async function simulateWorldBots(): Promise<void> {
       }
     }
 
-    let nextExp = bot.currentExp + earnedExp;
+    const nextExp = bot.currentExp + earnedExp;
     let nextLevel = bot.realmLevel;
 
     // Auto breakthrough for bots when crossing EXP thresholds

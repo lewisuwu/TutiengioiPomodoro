@@ -1,0 +1,830 @@
+:root {
+  --ivory16: #ffedc0;
+  --line16: #d8b47e70;
+  --ink16: #071b24;
+  --width16: min(1392px, calc(100% - clamp(24px, 5vw, 80px)));
+}
+button:not(:disabled):active {
+  scale: 0.972;
+  transition-duration: 0s !important;
+}
+button,
+a,
+input,
+textarea,
+select {
+  transition-delay: 0s !important;
+}
+:focus-visible {
+  outline: 3px solid #efbc63 !important;
+  outline-offset: 3px;
+}
+[data-land]
+  :is(
+    .hero-backdrop .top-bar,
+    .hero-backdrop .status-ribbon,
+    .main-content,
+    .tools16
+  ) {
+  width: var(--width16) !important;
+  max-width: none;
+  margin-inline: auto !important;
+  padding-inline: 0 !important;
+  box-sizing: border-box;
+}
+[data-land] .top-bar-sticky {
+  padding-inline: 0;
+}
+[data-land] .status-command-card {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+  border-inline: 1px solid var(--line16);
+  border-radius: 3px 23px;
+  background-image:
+    linear-gradient(97deg, #041821f5, #06273494 46%, #031824d6), var(--land);
+  background-size: cover;
+  color: #fff5d9;
+}
+[data-land] .status-command-card .exp-ribbon-box {
+  padding: 14px 18px;
+  background: #00141ddd;
+  border: 1px solid var(--line16);
+  border-radius: 3px 16px;
+  box-sizing: border-box;
+  color: var(--ivory16);
+}
+[data-land]
+  .status-command-card
+  :is(.stat-chip, .stat-chip-muted, .exp-ribbon-top, .exp-ribbon-top *) {
+  color: #ffedcc;
+}
+[data-land] .status-command-card .stat-chip {
+  background: #05222bc4;
+}
+[data-land] .progress-track-meridian .progress-fill {
+  background: linear-gradient(105deg, #168177, #82f6da, #ffe698);
+  box-shadow: 0 0 8px #62dbac66;
+}
+[data-land] .exp-ribbon-box:has(.btn-gold) .progress-track-meridian {
+  outline: 1px solid #ffe096;
+}
+.tools16 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  position: relative;
+  border-block: 1px solid var(--line16);
+  background: linear-gradient(90deg, #071d26f7, #062132cb);
+  color: var(--ivory16);
+}
+.tools16 button,
+.atlas16 button,
+.skip16,
+.edict16 button {
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #e5f5ef;
+  padding: 9px 12px;
+  min-height: 38px;
+  border: 1px solid var(--line16);
+  border-radius: 3px 11px;
+  background: #0e3742;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.tools16 button {
+  background: none;
+  border-color: transparent;
+}
+.tools16 button:hover,
+.atlas16 button:is(:hover, [aria-pressed="true"]) {
+  background-color: #15514f;
+  color: #ffdf9f;
+  border-color: #f8d792;
+}
+.atlas16 button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.title16 {
+  font: 600 14px var(--font-serif);
+  margin: 0 auto 0 18px;
+  letter-spacing: 0.04em;
+}
+.title16:before {
+  content: "◆";
+  margin-right: 9px;
+  color: #e0b665;
+}
+.atlas16 {
+  margin: auto;
+  position: fixed;
+  box-sizing: border-box;
+  padding: 0 clamp(14px, 3vw, 36px) 30px;
+  max-height: 90dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  width: min(920px, 95vw);
+  max-width: 95vw;
+  border: 3px double #c8a36b;
+  border-radius: 4px 28px;
+  background:
+    radial-gradient(ellipse at 100% 0, #104248, transparent 53%), var(--ink16);
+  box-shadow: 0 28px 100px #000b;
+  color: #dcf1ec;
+  line-height: 1.65;
+  scrollbar-color: #92764e transparent;
+}
+.atlas16::backdrop,
+.tribulation-backdrop::backdrop {
+  background: #010c17af;
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+.atlas16 header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-block: 17px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line16);
+  background: #071b24fa;
+  z-index: 6;
+}
+.atlas16 header span,
+.atlas16 small {
+  color: #c6dad5;
+  font-size: 12px;
+}
+.atlas16 header button {
+  margin-left: auto;
+}
+.atlas16 :is(h2, h3),
+.edict16 strong {
+  font:
+    600 24px var(--font-serif),
+    serif;
+  color: var(--ivory16);
+}
+.atlas16 h3 {
+  font-size: 20px;
+  margin: 18px 0 9px;
+}
+.atlas16 p {
+  font-size: 14px;
+  margin: 10px 0;
+  max-width: 54ch;
+  color: #d3e3e3;
+}
+.atlas16 :is(select, input:not([type="checkbox"], [type="range"]), textarea) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 11px;
+  color: #f1f6ed;
+  background: #06151c;
+  border: 1px solid #74989399;
+  border-radius: 6px;
+  outline-offset: 1px;
+  color-scheme: dark;
+  font-size: 15px;
+}
+.atlas16 label {
+  display: block;
+  min-width: 0;
+  margin: 9px 0;
+  font-size: 14px;
+}
+.atlas16 input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+.atlas16 input[type="range"] {
+  width: min(48%, 320px);
+  margin-left: auto;
+}
+.atlas16 .line16,
+.row16 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid #759a9740;
+  flex-wrap: wrap;
+}
+.row16 > * {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.row16 button {
+  flex: 0 0 auto;
+}
+.atlas16 progress {
+  width: 100%;
+  height: 7px;
+  accent-color: #65d7b6;
+  margin: 9px auto;
+}
+.cols16,
+.map16,
+.friends16,
+.stats16,
+.heat16 {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  margin: 12px 0;
+}
+.map16 {
+  grid-template-columns: repeat(5, 1fr);
+  gap: 7px;
+  position: relative;
+}
+.map16:before {
+  content: "";
+  position: absolute;
+  inset: 26% 0;
+  border: 1px solid #fcdb98;
+  border-radius: 10px;
+}
+.map16 button,
+.land16 {
+  position: relative;
+  background-position: center;
+  background-size: cover;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: end;
+  min-height: 104px;
+  padding: 10px;
+  font: 600 15px var(--font-serif);
+  text-shadow: 0 2px 5px black;
+  color: white;
+}
+.map16 button:nth-child(n + 6) {
+  grid-row: 2;
+  grid-column: calc(11 - var(--number));
+}
+.map16 button[aria-pressed="true"] {
+  outline: 2px solid #ffd483;
+  outline-offset: 1px;
+}
+.land16 {
+  display: block;
+  min-height: 210px;
+  padding: 20px;
+  border: 1px solid var(--line16);
+  border-radius: 2px 23px;
+  margin-bottom: 12px;
+}
+.land16 p {
+  line-height: 1.6;
+  font-family: var(--font-sans);
+}
+.atlas16 .relic16,
+.friends16 button {
+  flex-direction: column;
+  background: radial-gradient(ellipse at top, #21615b77, #02141f);
+  padding: 16px 2px;
+}
+.relic16 svg {
+  filter: drop-shadow(0 0 10px #65d3ef88);
+}
+.friends16 {
+  grid-template-columns: repeat(auto-fit, minmax(94px, 1fr));
+}
+.friends16 canvas.companion-sprite {
+  position: static;
+  width: auto;
+  height: 66px;
+  max-width: 86px;
+  animation: none;
+  object-fit: contain;
+}
+.preview16 {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  justify-content: center;
+  min-height: 180px;
+  padding: 12px;
+  background: radial-gradient(ellipse, #30696770, transparent);
+  flex-wrap: wrap;
+}
+.preview16 canvas.companion-sprite,
+.preview16 > i {
+  position: static;
+  width: 150px;
+  height: 154px;
+  object-fit: contain;
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+.atlas16 .surface {
+  color: inherit;
+  background: var(--ink16);
+  border: 0;
+  padding: 12px 0;
+}
+.atlas16 .root16 b {
+  font: 26px var(--font-serif);
+}
+.atlas16 button {
+  margin: 2px;
+}
+.stats16 {
+  grid-template-columns: repeat(4, 1fr);
+  text-align: center;
+  padding: 15px 0;
+  border-block: 1px solid var(--line16);
+  font-size: 13px;
+}
+.stats16 strong {
+  display: block;
+  font: 600 19px var(--font-serif);
+  color: #ffe4aa;
+}
+.heat16 {
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+.heat16 button {
+  padding: 4px;
+  border-radius: 3px;
+}
+.atlas16 textarea {
+  min-height: 74px;
+  resize: vertical;
+}
+.film16 {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 65;
+}
+dialog.tribulation-backdrop {
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  color: inherit;
+  margin: 0;
+  border: 0;
+  box-sizing: border-box;
+}
+.tribulation-backdrop .film16 {
+  z-index: 2;
+}
+.tribulation-backdrop .tribulation-card {
+  max-height: 86dvh;
+  overflow: auto;
+}
+.skip16,
+.v15-skip {
+  position: fixed !important;
+  top: 12px !important;
+  right: 12px !important;
+  bottom: auto !important;
+  z-index: 150 !important;
+}
+.stage16,
+#pointerAlert,
+.edict16 {
+  position: fixed;
+  z-index: 140;
+  bottom: 8%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #081e2df5;
+  color: #ffe19d;
+  font: 600 18px var(--font-serif);
+  border-block: 2px solid #ad8950;
+  padding: 14px 28px;
+  text-align: center;
+  max-width: 94vw;
+}
+.stage16 {
+  pointer-events: none;
+}
+.edict16 {
+  width: min(450px, 94vw);
+  animation: unfold16 0.4s ease-out;
+  background: linear-gradient(
+    90deg,
+    #604128,
+    #e6c795 3%,
+    #fff1d0 50%,
+    #e6c795 97%,
+    #604128
+  );
+  color: #3d211c;
+}
+.edict16 strong {
+  color: #532c23;
+}
+.edict16:after {
+  content: "印";
+  display: inline-block;
+  border: 2px solid #a13021;
+  color: #a13021;
+  rotate: -9deg;
+  padding: 4px;
+  margin-left: 10px;
+}
+@keyframes unfold16 {
+  from {
+    clip-path: inset(0 48%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+.placed16 {
+  position: fixed;
+  bottom: 6%;
+  animation: v15float 8s infinite ease-in-out;
+}
+.weather-firefly > i {
+  background: #d1ff7b !important;
+  box-shadow: 0 0 8px #d1ff77;
+  animation: v15float 4s infinite ease-in-out;
+}
+html[data-trim="gold"] .spirit-perch canvas {
+  filter: drop-shadow(0 0 6px #fcbe44);
+}
+.spirit-perch[data-mood="focus"] {
+  animation: breath16 3s infinite;
+}
+.spirit-perch[data-mood="rest"] {
+  animation: breath16 6s reverse infinite;
+}
+.spirit-perch[data-mood="sleep"] {
+  rotate: -9deg;
+  opacity: 0.78;
+}
+.spirit-perch:is([data-mood="cheer"], [data-mood="success"]) {
+  animation: cheer16 0.55s 3;
+}
+.spirit-perch[data-mood="fail"] {
+  rotate: 10deg;
+  filter: grayscale(0.7);
+}
+.spirit-perch[data-mood="lightning"] {
+  filter: drop-shadow(0 0 9px #c5a4ff);
+}
+@keyframes cheer16 {
+  50% {
+    translate: 0 -17px;
+    rotate: 6deg;
+  }
+}
+@keyframes breath16 {
+  50% {
+    scale: 1.035;
+    translate: 0 -4px;
+  }
+}
+[data-land="thiendao"] .tab-stage-panel > .stack-lg > section:first-child,
+.auth-art-bg {
+  background-image:
+    linear-gradient(100deg, #021729f2, #04253855),
+    url(/images/realms/realm-10.webp) !important;
+  background-size: cover;
+  background-position: center;
+  color: #ffe7b7;
+  border-block: 3px double #dfb469;
+}
+.auth-page input {
+  min-width: 0;
+}
+.zen-focus-mode .tools16,
+html[data-v15-shot="on"] .app-thien-dao-footer {
+  display: none !important;
+}
+html[data-v15-shot="on"] .tools16 {
+  width: auto !important;
+  background: none;
+  border: none;
+  opacity: 0.62;
+}
+html[data-v15-shot="on"] .xianxia-bg-scene {
+  opacity: 1 !important;
+  filter: none !important;
+}
+html[data-motion="off"] *,
+html[data-motion="off"] *::before,
+html[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+html.v15-hidden * {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::after,
+  *::before {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+@media (max-width: 900px) {
+  .title16 {
+    display: none;
+  }
+  .tools16 {
+    justify-content: center;
+  }
+  .map16 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .map16 button:nth-child(n + 6) {
+    grid-row: auto;
+    grid-column: auto;
+  }
+  .map16:before {
+    display: none;
+  }
+  .atlas16 header span {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .stats16 {
+    grid-template-columns: 1fr 1fr;
+  }
+  .tools16 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+  }
+  .tools16 button {
+    flex-direction: column;
+    font-size: 11px;
+    gap: 3px;
+    padding: 5px 0;
+    min-height: 49px;
+  }
+  .atlas16 header {
+    padding-block: 9px;
+  }
+  .atlas16 .preview16 {
+    gap: 4px;
+  }
+  .atlas16 .preview16 canvas {
+    height: 110px;
+  }
+  .root16 {
+    padding: 5px;
+  }
+  .main-content *,
+  [data-land] .status-command-card * {
+    min-width: 0;
+  }
+  .atlas16 .row16 input {
+    flex-basis: 100%;
+  }
+  .placed16 {
+    left: unset !important;
+    right: 3%;
+  }
+  .stage16 {
+    width: max-content;
+    max-width: 92vw;
+  }
+  .tribulation-backdrop .v15-skip {
+    font-size: 12px;
+    top: auto !important;
+    bottom: 17% !important;
+  }
+}
+[data-land] .cultivator-heading .td-title-text {
+  z-index: 6;
+  color: #ffe8a5;
+  background: none;
+  -webkit-text-fill-color: #ffe8a5;
+  text-shadow:
+    0 2px 5px #051519,
+    0 0 9px #0b2735;
+}
+[data-land] .td-aura-canvas-title {
+  opacity: 0.78;
+  pointer-events: none;
+}
+html[data-retreat^="land"] .dao-view {
+  background-image: var(--v15-realm-art) !important;
+}
+html[data-retreat^="land"] .dao-picker {
+  display: none;
+}
+.scenic16,
+.scenic16 div,
+.root-aura16 {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.scenic16 div:first-child {
+  background: linear-gradient(#0a132810, transparent 70%, #00152388);
+}
+.scenic16 div:nth-child(2) {
+  background: radial-gradient(ellipse at 35% 90%, #b8ffff47, transparent 42%);
+  animation: drift16 18s infinite alternate;
+}
+.scenic16 div:last-child {
+  background: radial-gradient(ellipse at 72% 105%, #d7e9ff52, transparent 36%);
+  animation: drift16 11s infinite reverse alternate;
+}
+@keyframes drift16 {
+  from {
+    translate: -18% 0;
+  }
+  to {
+    translate: 18% -5%;
+  }
+}
+.root-aura16 {
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  animation: circle16 110s linear infinite;
+  color: var(--v15-element);
+}
+.root-aura16 b {
+  display: block;
+  position: absolute;
+  transform-origin: center 39vmin;
+  top: -39vmin;
+  width: 14px;
+  height: 28px;
+  background: currentColor;
+  border-radius: 90% 0;
+  box-shadow: 0 0 12px;
+  opacity: 0.64;
+}
+.el1 b {
+  clip-path: polygon(
+    50% 0,
+    75% 68%,
+    100% 62%,
+    70% 80%,
+    50% 100%,
+    30% 80%,
+    0 62%,
+    25% 68%
+  );
+}
+.el2 b {
+  background: transparent;
+  border: 3px double;
+  border-width: 0 0 5px;
+  width: 48px;
+  border-radius: 50%;
+}
+.el3 b {
+  clip-path: polygon(
+    50% 0,
+    70% 64%,
+    100% 37%,
+    90% 93%,
+    20% 100%,
+    0 46%,
+    40% 66%
+  );
+}
+.el4 b {
+  border-radius: 3px;
+  box-shadow:
+    0 0 0 2px #382812,
+    0 0 0 3px;
+}
+@keyframes circle16 {
+  to {
+    transform: rotate(360deg);
+  }
+}
+html[data-v15-quality="low"]
+  :is(.root-aura16, .scenic16, .td-aura-canvas-title) {
+  display: none;
+}
+body:has(dialog[open])
+  .app-shell
+  :is(.v15-atmosphere, .hero-backdrop, .main-content)
+  * {
+  animation-play-state: paused !important;
+}
+@media (max-width: 600px) {
+  .td-title-stage .td-title-text {
+    font-size: clamp(21px, 6vw, 32px) !important;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .td-title-stage .td-aura-canvas-title {
+    max-width: 75vw;
+    opacity: 0.5;
+  }
+}
+.size16 {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.size16 small {
+  width: 100%;
+  text-align: center;
+}
+.size16 button {
+  flex-direction: column;
+  min-width: 90px;
+  min-height: 130px;
+  padding: 6px;
+}
+.size16 i {
+  display: block;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+.oracle16 {
+  display: block;
+  position: absolute;
+  left: 7%;
+  bottom: 15%;
+  z-index: 3;
+  pointer-events: none;
+}
+.oracle16 .companion-sprite {
+  position: static;
+  width: 88px;
+  height: 95px;
+  object-fit: contain;
+}
+.phase-lightning .oracle16 {
+  filter: drop-shadow(0 0 8px #8afaff);
+}
+.phase-success .oracle16 {
+  animation: cheer16 0.52s 4;
+}
+.phase-fail .oracle16 {
+  filter: grayscale(0.8);
+  rotate: 15deg;
+  translate: 0 12px;
+}
+.error16 {
+  pointer-events: auto;
+}
+html[data-v15-quality="low"]
+  .app-shell
+  :is(.dao-fireflies, .xianxia-qi-mote, .td-title-spark, .v15-sky) {
+  display: none;
+}
+html[data-v15-quality="low"]
+  .app-shell
+  :is(.surface, .hero-backdrop, .top-bar, .v15-atmosphere) {
+  backdrop-filter: none !important;
+}
+html[data-v15-quality="low"]
+  .app-shell
+  :is(
+    .td-title-text,
+    .td-title-aura,
+    .dao-view,
+    .dao-view:before,
+    .progress-fill-flow
+  ) {
+  animation: none !important;
+}
+html[data-v15-quality="low"] .app-shell .v15-atmosphere {
+  filter: none;
+}
+@media (max-width: 550px) {
+  .size16 {
+    gap: 2px;
+  }
+  .size16 button {
+    min-width: 60px;
+  }
+  .oracle16 .companion-sprite {
+    width: 52px;
+    height: 60px;
+  }
+}

@@ -1,7 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { audioEngine } from "@/lib/audio";
+import {sessionMeta} from "@/lib/study16";
+import {accessible} from "./gallery";
+import {CompanionSprite} from "./CompanionSprite";
+import {Cinema16} from "./Cinema16";
 import {
   BREAKTHROUGH_BOOST_STEP_PCT,
   getBreakthroughStoneCostPer5Pct,
@@ -50,6 +53,7 @@ export function BreakthroughModal({
   onCompleted,
   onNotify,
 }: BreakthroughModalProps) {
+  const [buddy]=useState(()=>sessionMeta(user.id).companionCode)
   const initialMajor =
     previewRealmMajor ?? user.nextRealm?.majorIndex ?? (previewOutcome ? 3 : user.realm.majorIndex ?? 10);
   const initialTheme = getRealmBreakthroughTheme(initialMajor);
@@ -58,7 +62,18 @@ export function BreakthroughModal({
   const [phase, setPhase] = useState<ModalPhase>(
     previewOutcome ? "lightning" : "confirm"
   );
-  const [skip, setSkip] = useState(false);
+  const [skip, setSkip] = useState(()=>matchMedia("(prefers-reduced-motion:reduce)").matches||document.documentElement.dataset.motion==="off");
+  const sending=React.useRef(false),box=React.useRef<HTMLDialogElement>(null)
+  const [minor,setMinor]=useState(false)
+  const duration=minor?1100:phase==="fail"?2550:initialTheme.cinemaDurationMs
+  useEffect(()=>{const el=box.current;el?.showModal();return()=>el?.close()},[])
+  useEffect(()=>{
+   window.dispatchEvent(new CustomEvent("spirit16",{detail:phase}))
+   const hide=()=>{if(document.hidden&&phase!=="confirm")setSkip(true)}
+   document.addEventListener("visibilitychange",hide)
+   return ()=>document.removeEventListener("visibilitychange",hide)
+  },[phase])
+
   const [resultText, setResultText] = useState("");
   const [subText, setSubText] = useState("");
   const [boostSteps, setBoostSteps] = useState(0);
@@ -82,7 +97,7 @@ export function BreakthroughModal({
 
   // Preload high-res realm paintings & mythic bird/dragon sprites immediately during confirm/lightning!
   useEffect(() => {
-    preloadRealmCinemaAssets(activeMajorIndex, previewOutcome === "success");
+    preloadRealmCinemaAssets(activeMajorIndex,false);
   }, [activeMajorIndex, previewOutcome]);
 
   useEffect(() => {
@@ -96,10 +111,11 @@ export function BreakthroughModal({
   // Full 3.6-4.0s unobstructed cinema showcase when entering a new Realm Ascension Stage
   useEffect(() => {
     if (phase === "confirm" || phase === "lightning") return;
-    const delayMs = phase === "fail" ? 1100 : realmTheme.cinemaDurationMs;
+    if(skip)return;
+    const delayMs=duration;
     const t = setTimeout(() => setRevealedRun(vfxRunKey), delayMs);
     return () => clearTimeout(t);
-  }, [phase, vfxRunKey, realmTheme.cinemaDurationMs]);
+  }, [phase,vfxRunKey,duration,skip]);
 
   useEffect(() => {
     if (!previewOutcome) return;
@@ -108,10 +124,8 @@ export function BreakthroughModal({
       Math.min(10, previewRealmMajor ?? user.nextRealm?.majorIndex ?? 3)
     );
     const theme = getRealmBreakthroughTheme(targetMajor);
-    if (user.preferences.soundEnabled) {
-      audioEngine.playThunder(true);
-    }
-    const t = setTimeout(() => {
+
+    const t = requestAnimationFrame(() => {
       setActiveMajorIndex(targetMajor);
       setActiveRealmLevel(theme.sampleLevel);
       setAchievedRealmName(theme.sampleFullName);
@@ -120,9 +134,7 @@ export function BreakthroughModal({
         setVfxRunKey((k) => k + 1);
         setResultText(`[${theme.majorName}] ${theme.effectTitle}`);
         setSubText(`${theme.poemLine} (Chế độ xem thử Thiên Đạo — chọn 10 cảnh giới bên dưới)`);
-        if (user.preferences.soundEnabled) {
-          audioEngine.playSwordAscension(targetMajor);
-        }
+
       } else {
         setPhase("fail");
         setVfxRunKey((k) => k + 1);
@@ -130,12 +142,10 @@ export function BreakthroughModal({
         setSubText(
           "Huyết Lôi Tru Tiên Kiếm giáng xuống làm vỡ nát không gian, phản phệ hạ 1 bậc cảnh giới! (Chế độ xem thử Thiên Đạo)"
         );
-        if (user.preferences.soundEnabled) {
-          audioEngine.playSwordShatterFail();
-        }
+
       }
-    }, 5600);
-    return () => clearTimeout(t);
+    });
+    return () => cancelAnimationFrame(t);
   }, [
     previewOutcome,
     previewRealmMajor,
@@ -164,15 +174,13 @@ export function BreakthroughModal({
 
   function replayClimaxVfx() {
     if (phase !== "success" && phase !== "fail") return;
-    setSkip(false);
+    setSkip(matchMedia("(prefers-reduced-motion:reduce)").matches||document.documentElement.dataset.motion==="off");
     setVfxRunKey((k) => k + 1);
-    if (user.preferences.soundEnabled) {
-      if (phase === "success") audioEngine.playSwordAscension(activeMajorIndex);
-      else audioEngine.playSwordShatterFail();
-    }
+
   }
 
   function switchPreviewRealm(majorIdx: number) {
+    setSkip(matchMedia("(prefers-reduced-motion:reduce)").matches||document.documentElement.dataset.motion==="off");
     const theme = getRealmBreakthroughTheme(majorIdx);
     setActiveMajorIndex(majorIdx);
     setActiveRealmLevel(theme.sampleLevel);
@@ -180,14 +188,14 @@ export function BreakthroughModal({
     setResultText(`[${theme.majorName}] ${theme.effectTitle}`);
     setSubText(`${theme.poemLine} (Chế độ xem thử Thiên Đạo)`);
     setVfxRunKey((k) => k + 1);
-    if (user.preferences.soundEnabled) {
-      audioEngine.playSwordAscension(majorIdx);
-    }
+
   }
 
   async function handleConfirmBreakthrough() {
-    setSkip(false);
-    if (!canAttempt || !nextRealm) return;
+    if (!canAttempt || !nextRealm || sending.current) return;
+    sending.current=true
+    setMinor(user.realm.majorIndex===nextRealm.majorIndex)
+
 
     // Phase 1: Heavenly Lightning Tribulation strikes!
     setActiveMajorIndex(nextRealm.majorIndex);
@@ -195,26 +203,19 @@ export function BreakthroughModal({
     setAchievedRealmName(nextRealm.fullName);
     setPhase("lightning");
     setVfxRunKey((k) => k + 1);
-    if (user.preferences.soundEnabled) {
-      audioEngine.playThunder(true);
-    }
 
-    const startTime = Date.now();
+
+
     try {
       const res = await fetch("/api/cultivation/breakthrough", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ boostSteps: safeBoostSteps }),
+        signal:AbortSignal.timeout(15000),body: JSON.stringify({ boostSteps: safeBoostSteps }),
       });
       const data = await res.json();
 
-      // Ensure 3-Act lightning choreography + colossal Act III strike plays full 5.6s
-      const elapsed = Date.now() - startTime;
-      const waitMs = Math.max(0, 5600 - elapsed);
-      await new Promise((r) => setTimeout(r, waitMs));
-
       if (!res.ok) {
-        setPhase("confirm");
+        sending.current=false;setPhase("confirm");
         onNotify(data.error || "Chưa thể đột phá lúc này.");
         return;
       }
@@ -231,29 +232,24 @@ export function BreakthroughModal({
         setVfxRunKey((k) => k + 1);
         setResultText(`Đột Phá Thành Công — ${newFull}!`);
         setSubText(
-          `${theme.poemLine} Nhận thưởng +${data.bonusStones} Linh Thạch và +${data.bonusContribution} Cống Hiến Tông Môn.`
+          `${user.realm.fullName} → ${newFull} · EXP ${data.currentExp} · Linh Thạch −${data.stonesSpent} +${data.bonusStones} · Cống hiến +${data.bonusContribution}. ${theme.poemLine}`
         );
-        if (user.preferences.soundEnabled) {
-          audioEngine.playSwordAscension(newMajor);
-        }
+
         onNotify(`Đột phá thành công lên ${newFull}!`);
       } else {
         setPhase("fail");
         setVfxRunKey((k) => k + 1);
         setResultText(`Độ Kiếp Thất Bại — Tru Tiên Kiếm Phản Phệ!`);
         setSubText(
-          `Thiên lôi quá mãnh liệt (tỉ lệ ${Math.round(data.successRate)}%), Huyết Lôi Kiếm đánh vỡ đạo tâm khiến đạo hữu hạ 1 bậc xuống ${data.droppedRealm.fullName}. Hãy tĩnh tâm củng cố căn cơ rồi xung kích lại!`
+          `${user.realm.fullName} → ${data.droppedRealm.fullName} · EXP ${user.currentExp} → ${data.currentExp} · Linh Thạch −${data.stonesSpent}. Hãy tĩnh tâm củng cố căn cơ rồi xung kích lại!`
         );
-        if (user.preferences.soundEnabled) {
-          audioEngine.playSwordShatterFail();
-        }
+
         onNotify(`Đột phá thất bại! Hạ xuống ${data.droppedRealm.fullName}.`);
       }
 
-      await onCompleted();
+      void onCompleted();
     } catch {
-      setPhase("confirm");
-      onNotify("Lỗi kết nối khi đột phá.");
+      void onCompleted(); onClose(); onNotify("Đang đồng bộ kết quả. Kiểm tra cảnh giới trước khi thử lại.");
     }
   }
 
@@ -271,25 +267,25 @@ export function BreakthroughModal({
       : undefined;
 
   return (
-    <div
+    <dialog ref={box} onCancel={e=>{e.preventDefault();if(!skip&&phase!=="confirm")setSkip(true);else if(phase!=="lightning")onClose()}}
       className={`tribulation-backdrop phase-${phase}${
         phase === "success" ? ` realm-stage realm-stage-${activeMajorIndex}` : ""
       }`}
-      style={stageStyleVars}
+      style={{...stageStyleVars,...(phase!=="confirm"?{backgroundImage:"linear-gradient(#0015299e,#041021b3),url('/images/realms/realm-"+activeMajorIndex+".webp')",backgroundSize:"cover",backgroundPosition:"center"}:{})}}
       role="dialog"
       aria-modal="true"
       aria-label="Đột phá cảnh giới"
     >
-      {/* Full-Screen 60fps 10-Realm Ascension Stage, Lightning Tribulation & Sword Shatter VFX */}
-      {!skip && <BreakthroughVfxCanvas
+      {buddy&&accessible(buddy,user.totalFocusMinutes,!!user.isThienDao)&&!skip&&<span aria-hidden className="oracle16"><CompanionSprite id={Number(buddy.slice(5))}/></span>}
+      {!skip && phase!=="confirm"&&(!cardRevealed||cardMinimized||phase==="lightning")&&document.documentElement.dataset.flash!=="off"&&document.documentElement.dataset.v15Quality!=="low"&&!minor&& <BreakthroughVfxCanvas
         phase={phase}
         runKey={vfxRunKey}
         covered={phase !== "lightning" && cardRevealed && !cardMinimized}
         targetMajorIndex={activeMajorIndex}
         targetRealmLevel={activeRealmLevel}
       />}
-      {!skip && phase !== "confirm" && <button type="button" className="btn btn-secondary v15-skip" onClick={()=>setSkip(true)}>Bỏ qua hình ảnh</button>}
-      {!skip && phase === "success" && <div className="v15-heaven-gate" aria-hidden="true"><i/><i/><span>天門</span></div>}
+      {!skip && phase !== "confirm" && <button type="button" className="btn btn-secondary v15-skip" onClick={()=>{setSkip(true);setMinimizedRun(0)}}>Bỏ qua hình ảnh</button>}
+      {!skip && (phase==="success"||phase==="fail")&&(!cardRevealed||cardMinimized)&&<Cinema16 key={vfxRunKey} idx={activeMajorIndex} duration={duration} sound={user.preferences.soundEnabled} fail={phase==="fail"}/>}
 
       {/* Full-Screen Cinematic Realm Title Banner on Success Scene Cut */}
       {phase === "success" && (
@@ -343,10 +339,10 @@ export function BreakthroughModal({
           <h2 className="font-serif" style={{letterSpacing:".1em"}}>{["Thanh Lôi Kiếp","Kim Lôi Kiếp","Hỏa Lôi Kiếp","Tâm Ma Kiếp","Tử Lôi Kiếp","Hư Không Kiếp","Vạn Kiếm Kiếp","Thần Long Kiếp","Cửu Thiên Lôi Kiếp","Phi Thăng Thiên Kiếp"][activeMajorIndex-1]}</h2>
           <div className="tribulation-v14-stage" style={{color:realmTheme.titleColor}}>{realmTheme.majorName} · {realmTheme.emblem}</div>
           <div className="tribulation-v14-progress" aria-hidden="true"><i /></div>
-          <span>01 Tụ linh · 02 Lôi vân · 03 Thiên lôi · 04 Phá cảnh</span>
+          <span>Đang chờ kết quả từ tiên giới…</span>
         </div>
       )}
-      <div style={phase==="lightning"?{display:"none"}:undefined}
+      <div inert={!cardRevealed||cardMinimized} style={phase==="lightning"?{display:"none"}:undefined}
         className={`tribulation-card phase-${phase} ${
           cardRevealed && !cardMinimized ? "is-revealed" : "is-hidden-for-vfx"
         }${phase === "success" ? " is-realm-stage-card" : ""}`}
@@ -664,6 +660,6 @@ export function BreakthroughModal({
           </div>
         </nav>
       )}
-    </div>
+    </dialog>
   );
 }

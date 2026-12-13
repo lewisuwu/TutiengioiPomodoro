@@ -950,7 +950,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
     const tier = Math.max(1,Math.min(10,targetMajorIndex));
     const power = .48 + tier * .052;
     const realmColor = getRealmBreakthroughTheme(tier).accentHex;
-    let budget = lite ? 920000 : 2200000;
+    let budget = ({low:480000,medium:920000,high:1500000,ultra:2200000} as Record<string,number>)[document.documentElement.dataset.v15Quality||"high"]||1500000;
     let slowFrames = 0;
     const resize = () => {
       width = window.innerWidth || canvas.clientWidth || 1024;

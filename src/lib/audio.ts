@@ -1,4 +1,5 @@
 "use client";
+import {volume16} from "./sound16";
 
 export interface SubtitleLine {
   /** Optional exact start time in seconds inside /daohuu.mp3 (if omitted, auto-divided evenly by audio duration) */
@@ -308,6 +309,7 @@ class XianxiaAudioEngine {
     if (!ctx) return;
 
     const now = ctx.currentTime;
+    if(!volume16("bell"))return;
     const freqs =
       type === "breakthrough"
         ? [261.63, 392.0, 523.25, 659.25]
@@ -322,7 +324,7 @@ class XianxiaAudioEngine {
       osc.frequency.setValueAtTime(f, now + idx * 0.06);
 
       const peak =
-        (type === "breakthrough" ? 0.18 : 0.15) * Math.max(0.25, this.volume) / (idx + 1);
+        volume16("bell")*(type === "breakthrough" ? 0.18 : 0.15) * Math.max(0.25, this.volume) / (idx + 1);
       gain.gain.setValueAtTime(0.0001, now + idx * 0.06);
       gain.gain.exponentialRampToValueAtTime(peak, now + idx * 0.06 + 0.03);
       gain.gain.exponentialRampToValueAtTime(

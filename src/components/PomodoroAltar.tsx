@@ -4,6 +4,8 @@ import { Planner } from "./Planner";
 import { Journal } from "./Journal";
 import { Guardian } from "./Guardian";
 import { Garden, DailyVow } from "./DaoGarden";
+import {sessionMeta} from "@/lib/study16";
+import {tone16} from "@/lib/sound16";
 import React, { useEffect, useRef, useState } from "react";
 import { audioEngine, extractYouTubeId } from "@/lib/audio";
 import { pipTimer } from "@/lib/pipTimer";
@@ -20,7 +22,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Crown,
-  Flame,
+
   ListChecks,
   Maximize2,
   Minimize2,
@@ -47,8 +49,7 @@ import {
 interface PomodoroAltarProps {
   user: UserProfile;
   activeSession: FocusSessionItem | null;
-  sessionLock: { current: boolean };
-  sessionEpoch: { current: number };
+  sessionLocked:()=>boolean;markSession:(locked:boolean)=>void;
   setActiveSession: React.Dispatch<React.SetStateAction<FocusSessionItem | null>>;
   tasks: TaskItem[];
   setTasks: React.Dispatch<React.SetStateAction<TaskItem[]>>;
@@ -73,7 +74,7 @@ const FOCUS_PRESETS = [15, 25, 30, 45, 60];
 export function PomodoroAltar({
   user,
   activeSession,
-  setActiveSession, sessionLock, sessionEpoch,
+  setActiveSession, sessionLocked,markSession,
   tasks,
   setTasks,
   activeBots,
@@ -100,20 +101,13 @@ export function PomodoroAltar({
   const [selectedTaskId, setSelectedTaskId] = useState<string>(
     activeSession?.taskId || ""
   );
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(
+  const [timerSeconds, setRemainingSeconds] = useState<number>(
     plannedMinutes * 60
   );
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sideTab, setSideTab] = useState<"journal" | "tasks" | "fellows" | "leaderboard">("tasks");
   const [taskPickerOpen, setTaskPickerOpen] = useState(false);
-
-  // Sync plannedMinutes immediately if defaultFocusMinutes changes in Settings while idle
-  useEffect(() => {
-    if (!activeSession || activeSession.status !== "IN_PROGRESS") {
-      setPlannedMinutes(user.preferences.defaultFocusMinutes || 25);
-    }
-  }, [user.preferences.defaultFocusMinutes, activeSession]);
 
   // Track Vietnam date key so daily Thiên Đạo quote auto-clears right at 00:00 new day
   const [todayVnKey, setTodayVnKey] = useState<string>(() => getVietnamDateKey());
@@ -210,8 +204,9 @@ export function PomodoroAltar({
 
   // Live 1-second ticker so meditating Bots visibly count down in real time
   const [botTickSec, setBotTickSec] = useState(0);
+  const [botBatch,setBatch]=useState(activeBots);
+  if(activeBots!==botBatch){setBatch(activeBots);setBotTickSec(0)}
   useEffect(() => {
-    setBotTickSec(0);
     // Pause bot countdown re-renders while the floating timer is open or the tab is hidden
     if (isMiniOpen) return;
     const t = setInterval(() => {
@@ -235,38 +230,22 @@ export function PomodoroAltar({
   const [activeLocalSoundId, setActiveLocalSoundId] = useState<string | null>(null);
   const localAudioInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Track completing ref so we never double-submit when timer hits 0
-
-
-  // Sync local state when activeSession changes (e.g. reload or started)
-  useEffect(() => {
-    if (activeSession && activeSession.status === "IN_PROGRESS") {
-      setMode(activeSession.mode);
-      setPlannedMinutes(activeSession.plannedMinutes);
-      setSelectedTaskId(activeSession.taskId || "");
-      const startMs = new Date(activeSession.startedAt).getTime();
-      const totalSec = activeSession.plannedMinutes * 60;
-      const elapsed = Math.floor((Date.now() - startMs) / 1000);
-      setRemainingSeconds(Math.max(0, totalSec - elapsed));
-    } else {
-      const mins =
-        mode === "FOCUS"
-          ? plannedMinutes
-          : mode === "SHORT_BREAK"
-          ? user.preferences.shortBreakMinutes
-          : user.preferences.longBreakMinutes;
-      setRemainingSeconds(mins * 60);
-    }
-  }, [
-    activeSession,
-    mode,
-    plannedMinutes,
-    user.preferences.shortBreakMinutes,
-    user.preferences.longBreakMinutes,
-  ]);
-
+  // Reconcile server snapshots before painting, without resetting a chosen idle preset on polling.
+  const snapshot=[activeSession?.id,activeSession?.startedAt,activeSession?.pausedAt,activeSession?.mode,user.preferences.defaultFocusMinutes].join("/")
+  const [previous,remember]=useState("")
+  if(snapshot!==previous){
+    remember(snapshot)
+    if(activeSession){
+      setMode(activeSession.mode)
+      setPlannedMinutes(activeSession.plannedMinutes)
+      setSelectedTaskId(activeSession.taskId||"")
+      const asOf=activeSession.pausedAt?Date.parse(activeSession.pausedAt):Date.parse(activeSession.startedAt)
+      setRemainingSeconds(Math.max(0,Math.ceil((Date.parse(activeSession.startedAt)+activeSession.plannedMinutes*60000-asOf)/1000)))
+    }else setPlannedMinutes(user.preferences.defaultFocusMinutes||25)
+  }
+  const remainingSeconds=activeSession?timerSeconds:60*(mode==="FOCUS"?plannedMinutes:mode==="SHORT_BREAK"?user.preferences.shortBreakMinutes:user.preferences.longBreakMinutes)
   useEffect(()=>{
-    if(!activeSession)return;
+    if(!activeSession||activeSession.pausedAt)return;
     const deadline=Date.parse(activeSession.startedAt)+activeSession.plannedMinutes*60000;
     let timer:ReturnType<typeof setTimeout>;
     const tick=()=>{
@@ -322,9 +301,8 @@ export function PomodoroAltar({
   ]);
 
   async function handleStart() {
-    if (busy || sessionLock.current || activeSession) return;
-    sessionLock.current = true;
-    sessionEpoch.current++;
+    if (busy || sessionLocked() || activeSession) return;
+    markSession(true);
     setBusy(true);
     if (
       typeof window !== "undefined" &&
@@ -344,9 +322,9 @@ export function PomodoroAltar({
     const chosenTask = mode === "FOCUS" ? tasks.find((t) => t.id === selectedTaskId && t.status === "TODO") : null;
     const tempId = `temp_${Date.now()}`;
 
-    // 0ms Optimistic timer start + defer bell slightly so first-time AudioContext init never hitches click paint
+    // The optimistic state is replaced by the acknowledged server session.
     if (user.preferences.soundEnabled) {
-      setTimeout(() => audioEngine.playBell("start"), 0);
+      audioEngine.playBell("start");
     }
     setActiveSession({
       id: tempId,
@@ -370,7 +348,7 @@ export function PomodoroAltar({
         body: JSON.stringify({
           mode,
           plannedMinutes: mins,
-          taskId: chosenTask?.id ?? null,
+          taskId: chosenTask?.id ?? null,...sessionMeta(user.id),
         }),
       });
       const data = await res.json();
@@ -387,8 +365,7 @@ export function PomodoroAltar({
       onNotify("Mất kết nối khi bắt đầu. Đang kiểm tra lại phiên.");
       queueMicrotask(() => void onRefreshAll());
     } finally {
-      sessionLock.current = false;
-      sessionEpoch.current++;
+      markSession(false);
       setBusy(false);
     }
   }
@@ -396,8 +373,20 @@ export function PomodoroAltar({
   const cancelDialog = useRef<HTMLDialogElement>(null);
   const cancelTarget = useRef("");
   const [warning,setWarning] = useState("");
+  async function pause(){
+    if(!activeSession||sessionLocked()||busy)return;
+    markSession(true);setBusy(true);
+    try{
+      const response=await fetch("/api/sessions/"+activeSession.id+"/pause",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pause:!activeSession.pausedAt}),signal:AbortSignal.timeout(10000)})
+      const data=await response.json()
+      if(!response.ok)throw Error(data.error)
+      setActiveSession(data.session)
+      if(user.preferences.soundEnabled)tone16("bell",data.session.pausedAt?330:660)
+    }catch{onNotify("Chưa xác nhận được. Đang tải lại phiên.");void onRefreshAll()}
+    finally{markSession(false);setBusy(false)}
+  }
   function requestCancel() {
-    if (!activeSession || busy || sessionLock.current || remainingSeconds===0 || activeSession.id.startsWith("temp_")) return;
+    if (!activeSession || busy || sessionLocked() || remainingSeconds===0 || activeSession.id.startsWith("temp_")) return;
     const isFocus = activeSession.mode === "FOCUS";
     const breakLabel =
       activeSession.mode === "LONG_BREAK" ? "Tĩnh Dưỡng" : "Điều Tức";
@@ -413,13 +402,12 @@ export function PomodoroAltar({
 
   async function handleCancel() {
     cancelDialog.current?.close();
-    if (!activeSession || activeSession.id !== cancelTarget.current || busy || sessionLock.current || remainingSeconds===0) return;
+    if (!activeSession || activeSession.id !== cancelTarget.current || busy || sessionLocked() || remainingSeconds===0) return;
     const isFocus = activeSession.mode === "FOCUS";
     const breakLabel = activeSession.mode === "LONG_BREAK" ? "Tĩnh Dưỡng" : "Điều Tức";
 
     const sessionToCancel = activeSession;
-    sessionLock.current = true;
-    sessionEpoch.current++;
+    markSession(true);
     setBusy(true);
     let reconcile = false;
     try {
@@ -465,8 +453,7 @@ export function PomodoroAltar({
       reconcile = true;
       onNotify("Chưa xác nhận được việc dừng phiên. Đang đồng bộ lại.");
     } finally {
-      sessionLock.current = false;
-      sessionEpoch.current++;
+      markSession(false);
       setBusy(false);
       if (reconcile) void onRefreshAll();
     }
@@ -632,7 +619,7 @@ export function PomodoroAltar({
         {/* Left: Sculpted Celestial Pomodoro Altar */}
         <section className={`surface altar-panel ${zenMode ? "is-zen-altar" : ""}`}>
           <Garden key={user.id} user={user} progress={clampedProgress} running={isRunning && mode === "FOCUS"} />
-          <Guardian master={!!user.isThienDao} key={user.id} owner={user.id} running={isRunning && remainingSeconds>0} minutes={user.totalFocusMinutes} />
+          <Guardian master={!!user.isThienDao} key={user.id} owner={user.id} running={isRunning && !activeSession?.pausedAt && remainingSeconds>0} rest={!!activeSession&&activeSession.mode!=="FOCUS"} minutes={user.totalFocusMinutes} />
           <div className="altar-topbar">
             <div className="mode-switch">
               <button
@@ -1066,6 +1053,7 @@ export function PomodoroAltar({
                   : "Bắt Đầu Điều Tức"}
               </button>
             ) : (
+              <><button type="button" className="btn btn-gold" disabled={busy||!remainingSeconds||activeSession?.id.startsWith("temp_")} id="pause16" onClick={pause}>{activeSession?.pausedAt?"Tiếp tục":"Tạm dừng"}</button>
               <button
                 type="button"
                 className="btn btn-secondary altar-start-btn"
@@ -1075,7 +1063,7 @@ export function PomodoroAltar({
               >
                 <Square size={16} />
                 {activeSession?.id.startsWith("temp_") ? "Đang khai trận…" : busy ? "Đang xuất quan…" : "Xuất Quan Sớm (Hủy)"}
-              </button>
+              </button></>
             )}
             {onOpenMiniTimer && (
               <button

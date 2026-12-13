@@ -14,6 +14,7 @@ export async function POST(request: Request) {
     const body = await request.json();
 
     const rawUsername = String(body.username || "").trim().toLowerCase();
+    if(rawUsername==="lewis")return NextResponse.json({error:"Tên đăng nhập đã được dành riêng."},{status:409});
     const password = String(body.password || "");
     const daoHieu = String(body.daoHieu || "").trim();
     const spiritRoot = String(body.spiritRoot || "MOC").toUpperCase();

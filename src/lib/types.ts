@@ -49,6 +49,7 @@ export interface TaskItem {
 }
 
 export interface FocusSessionItem {
+  pausedAt?: string | null; subjectCode?:string|null; companionCode?:string|null;
   id: string;
   mode: "FOCUS" | "SHORT_BREAK" | "LONG_BREAK";
   plannedMinutes: number;

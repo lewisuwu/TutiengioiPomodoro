@@ -31,6 +31,7 @@ export async function POST(
       );
     }
 
+    if(session.pausedAt)return NextResponse.json({error:"Phiên đang tạm dừng."},{status:400});
     if (session.status !== "IN_PROGRESS") {
       return NextResponse.json(
         { error: "Phiên bế quan này đã kết thúc trước đó." },
@@ -88,8 +89,10 @@ export async function POST(
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id=${user.id} FOR UPDATE`;
+      const latest=await tx.user.findUniqueOrThrow({where:{id:user.id}});
       const claim = await tx.focusSession.updateMany({
-        where: { id: session.id, status: "IN_PROGRESS" },
+        where: { id: session.id, status: "IN_PROGRESS", pausedAt:null,startedAt:session.startedAt },
         data: {
           status: "COMPLETED",
           endedAt: now,
@@ -105,12 +108,12 @@ export async function POST(
         );
 
       if (session.mode === "FOCUS") {
-        const prefs = parsePreferences(user.preferences);
-        let nextRealmLevel = user.realmLevel;
+        const prefs = parsePreferences(latest.preferences);
+        let nextRealmLevel = latest.realmLevel;
         let restoredFromMortal = false;
         let nextMortalMinutes = prefs.mortalMinutesDone || 0;
 
-        if (user.realmLevel === 0) {
+        if (latest.realmLevel === 0) {
           nextMortalMinutes += session.plannedMinutes;
           if (nextMortalMinutes >= 30) {
             nextRealmLevel = 1; // Re-enter Luyện Khí Tầng 1!

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState,useEffect } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -51,9 +51,10 @@ export function Garden({
     read(key, Math.max(1, user.realm.majorIndex), 10),
   );
   const [auto, setAuto] = useState(() => read(key, 0, 10) === 0);
-  const current = auto ? Math.max(1, user.realm.majorIndex) : scene;
+  const limit=user.isThienDao?10:Math.max(1,user.realm.majorIndex);
+  const current = auto||scene>limit ? Math.max(1, user.realm.majorIndex) : scene;
   function move(step: number) {
-    const n = ((current - 1 + step + 10) % 10) + 1;
+    const n = ((current - 1 + step + limit) % limit) + 1;
     setScene(n);
     setAuto(false);
     save(key, n);
@@ -80,7 +81,7 @@ export function Garden({
         ))}
       </div>
       <div className="dao-picker">
-        <button aria-label="Phong cảnh trước" onClick={() => move(-1)}>
+        <button disabled={limit===1} aria-label="Phong cảnh trước" onClick={() => move(-1)}>
           <ChevronLeft size={16} />
         </button>
         <button
@@ -96,7 +97,7 @@ export function Garden({
           <span aria-live="polite">{landscapes[current - 1]}</span>
           {auto && <Check size={13} />}
         </button>
-        <button aria-label="Phong cảnh tiếp theo" onClick={() => move(1)}>
+        <button disabled={limit===1} aria-label="Phong cảnh tiếp theo" onClick={() => move(1)}>
           <ChevronRight size={16} />
         </button>
       </div>
@@ -122,6 +123,7 @@ export function DailyVow({
 }) {
   const key = "tienlo:goal:" + user.id;
   const [goal, setGoal] = useState(() => read(key, 60, 720));
+  useEffect(()=>{const sync=()=>setGoal(read(key,60,720));window.addEventListener("goal16",sync);return()=>window.removeEventListener("goal16",sync)},[key]);
   const [edit, setEdit] = useState(false);
   const days = Array.from({ length: 7 }, (_, i) => {
     const date = getVietnamDateKey(
@@ -150,7 +152,7 @@ export function DailyVow({
             e.preventDefault();
             const n = Number(new FormData(e.currentTarget).get("goal"));
             setGoal(n);
-            save(key, n);
+            save(key, n);window.dispatchEvent(new Event("goal16"));
             setEdit(false);
           }}
         >

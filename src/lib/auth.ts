@@ -7,9 +7,8 @@ import { prisma } from "./prisma";
 export const AUTH_COOKIE_NAME = "tu_tien_session";
 
 function getJwtSecret(): Uint8Array {
-  const secret =
-    process.env.JWT_SECRET ||
-    "tu-tien-pomodoro-local-secret-change-in-production-2026";
+  const secret=process.env.JWT_SECRET;
+  if(!secret)throw Error("JWT_SECRET chưa được cấu hình");
   return new TextEncoder().encode(secret);
 }
 

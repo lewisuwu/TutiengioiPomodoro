@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { getVietnamDateKey, MORTAL_REALM, REALMS } from "@/lib/realms";
 import { REALM_BREAKTHROUGH_THEME_LIST } from "@/lib/realmBreakthroughThemes";
 import type {
@@ -133,22 +133,6 @@ export function ThienDaoPanel({
   const todayKey = getVietnamDateKey();
   const activeQuote =
     dailyQuote && dailyQuote.dateKey === todayKey ? dailyQuote : null;
-
-  useEffect(() => {
-    setQuoteInput(activeQuote?.message || "");
-  }, [activeQuote?.message]);
-
-  useEffect(() => {
-    setTargetLevel(user.realmLevel);
-    setCancelInput(user.preferences.cancelCount || 0);
-    setMortalMinsInput(user.preferences.mortalMinutesDone || 0);
-    setStreakInput(user.streakDays);
-  }, [
-    user.realmLevel,
-    user.preferences.cancelCount,
-    user.preferences.mortalMinutesDone,
-    user.streakDays,
-  ]);
 
   async function callThienDao(payload: Record<string, unknown>) {
     setBusy(true);

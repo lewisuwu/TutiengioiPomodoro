@@ -1,29 +1,1427 @@
 "use client";
-import {useEffect,useState} from 'react';
-import {preloadRealmCinemaAssets} from './mythicCreaturesRenderer';
-import type {FocusSessionItem,UserProfile} from '@/lib/types';
-const defaults={quality:'auto',element:'Thủy',weather:'auto',artifact:'none',ambient:'off',scene:'realm'};
-const elements:Record<string,string>={'Kim':'#e8c46d','Mộc':'#71d69b','Thủy':'#76d9ff','Hỏa':'#ff896b','Thổ':'#d9ae83'};
-export function ExpandedVisuals({user,session,onPreview}:{user:UserProfile;session:FocusSessionItem|null;onPreview:(major:number,outcome:'success'|'fail')=>void}){
- const key='v15.visual.'+user.id;
- const [prefs,setPrefs]=useState<typeof defaults>(()=>{try{return {...defaults,...JSON.parse(localStorage.getItem(key)||'{}')}}catch{return defaults}});
- const [open,setOpen]=useState(false),[shot,setShot]=useState(false),[major,setMajor]=useState(1),[clock,setClock]=useState(Date.now());
- const [auto,setAuto]=useState('high');
- const running=session?.status==='IN_PROGRESS'&&session.mode==='FOCUS';
- const ratio=running&&session?Math.max(0,Math.min(1,(clock-Date.parse(session.startedAt))/(session.plannedMinutes*60000))):0;
- useEffect(()=>{if(user.nextRealm)preloadRealmCinemaAssets(user.nextRealm.majorIndex,false)},[user.nextRealm?.majorIndex]);
- const quality=prefs.quality==='auto'?auto:prefs.quality;
- const weather=prefs.weather==='auto'?(new Date(clock).getHours()<6||new Date(clock).getHours()>=18?'stars':'mist'):prefs.weather;
- useEffect(()=>{const t=setInterval(()=>setClock(Date.now()),1000);return()=>clearInterval(t)},[]);
- useEffect(()=>{try{localStorage.setItem(key,JSON.stringify(prefs))}catch{}},[key,prefs]);
- useEffect(()=>{if(prefs.quality!=='auto')return;let raf=0,frames=0,start=0;const sample=(t:number)=>{if(!start)start=t;frames++;if(t-start<1500){raf=requestAnimationFrame(sample);return}const fps=frames*1000/(t-start);setAuto(matchMedia('(prefers-reduced-motion: reduce)').matches?'low':fps<35?'low':fps<52?'medium':'high')};raf=requestAnimationFrame(sample);return()=>cancelAnimationFrame(raf)},[prefs.quality]);
- useEffect(()=>{const root=document.documentElement;root.dataset.v15Quality=quality;root.style.setProperty('--v15-element',elements[prefs.element]||elements.Thủy);root.dataset.v15Shot=shot?'on':'off';root.dataset.v15Scene=prefs.scene;root.style.setProperty('--v15-realm-art',`url('/images/realms/realm-${Math.max(1,Math.min(10,user.realm.majorIndex||1))}.webp')`);return()=>{delete root.dataset.v15Quality;delete root.dataset.v15Shot;delete root.dataset.v15Scene;root.style.removeProperty('--v15-element');root.style.removeProperty('--v15-realm-art')}},[quality,prefs.element,prefs.scene,shot,user.realm.majorIndex]);
- useEffect(()=>{const root=document.documentElement;const change=()=>root.classList.toggle('v15-hidden',document.hidden);change();document.addEventListener('visibilitychange',change);return()=>{document.removeEventListener('visibilitychange',change);root.classList.remove('v15-hidden')}},[]);
- useEffect(()=>{const old=document.title;const link=document.createElement('link');link.rel='icon';link.dataset.v15Icon='true';document.head.append(link);return()=>{document.title=old;link.remove()}},[]);
- useEffect(()=>{const link=document.head.querySelector<HTMLLinkElement>('link[data-v15-icon]');const sec=session&&session.status==='IN_PROGRESS'?Math.max(0,Math.ceil((Date.parse(session.startedAt)+session.plannedMinutes*60000-clock)/1000)):null;document.title=sec===null?'Tĩnh Tâm Tiên Lộ':`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')} · Tu luyện`;if(link)link.href='data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#142239"/><circle cx="32" cy="32" r="23" fill="none" stroke="#e7ca83" stroke-width="4"/><text x="32" y="44" text-anchor="middle" font-size="32" fill="#e7ca83">${sec===null?'道':'靜'}</text></svg>` )},[clock,session]);
- useEffect(()=>{if(prefs.ambient==='off')return;let ctx:AudioContext|undefined;try{ctx=new AudioContext();const buffer=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate);const data=buffer.getChannelData(0);let last=0;for(let i=0;i<data.length;i++){last=(last+0.025*(Math.random()*2-1))/1.025;data[i]=last*3}const src=ctx.createBufferSource();src.buffer=buffer;src.loop=true;const filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=prefs.ambient==='rain'?1600:350;const gain=ctx.createGain();gain.gain.value=.16;src.connect(filter).connect(gain).connect(ctx.destination);src.start();void ctx.resume();const visibility=()=>{if(document.hidden)void ctx?.suspend();else void ctx?.resume()};document.addEventListener('visibilitychange',visibility);return()=>{document.removeEventListener('visibilitychange',visibility);void ctx?.close()}}catch{void ctx?.close()}},[prefs.ambient]);
- const update=(k:keyof typeof defaults,v:string)=>setPrefs((p:typeof defaults)=>({...p,[k]:v}));
- const artifacts=[['none','Không',0],['劍','Phi kiếm',60],['珠','Linh châu',300],['燈','Cổ đăng',600]] as const;
- const equipped=artifacts.find(a=>a[0]===prefs.artifact&&(user.isThienDao||user.totalFocusMinutes>=a[2]));
- return <><div aria-hidden="true" className={`v15-atmosphere weather-${weather} ${running?'v15-running':''}`} style={{'--v15-power':ratio} as React.CSSProperties}><div className="v15-aura"/><div className="v15-sky"/>{Array.from({length:quality==='low'?0:quality==='medium'?8:quality==='high'?16:28},(_,i)=><i key={i} style={{left:`${(i*37)%100}%`,top:`${(i*23)%100}%`,animationDelay:`-${i%9}s`}}/>)}{running&&<div className="v15-formation"><span/><span/><span/></div>}{equipped&&equipped[0]!=='none'&&<b className="v15-artifact">{equipped[0]}</b>}</div><div className="v15-controls"><button className="btn btn-secondary btn-sm" onClick={()=>setOpen(!open)}>✧ Huyền Cảnh</button><button className="btn btn-secondary btn-sm" onClick={()=>setShot(!shot)}>{shot?'Thoát chụp ảnh':'Chụp cảnh'}</button></div>{open&&!shot&&<section className="surface v15-settings"><h2>Thiên Môn Huyền Cảnh</h2><p>Thiết lập hình ảnh trên thiết bị này · không thay đổi sức mạnh.</p>{([['quality','Đồ họa',['auto','low','medium','high','ultra']],['element','Linh căn',Object.keys(elements)],['weather','Thiên tượng',['auto','mist','rain','snow','stars','petals','off']],['scene','Động phủ',['realm','original']],['ambient','Thiên âm (tổng hợp)',['off','rain','wind']]] as const).map(([k,label,opts])=><label key={k}>{label}<select value={prefs[k]} onChange={e=>update(k,e.target.value)}>{opts.map(v=><option key={v}>{v}</option>)}</select></label>)}<label>Pháp bảo<select value={equipped?.[0]||'none'} onChange={e=>update('artifact',e.target.value)}>{artifacts.map(([id,name,min])=><option key={id} value={id} disabled={!user.isThienDao&&user.totalFocusMinutes<min}>{name} {min?`· ${min/60} giờ`:''}</option>)}</select></label><p>Đồ họa hiện tại: {quality} · {user.totalFocusMinutes>=6000?'Bách Thời Khổ Tu':user.totalFocusMinutes>=600?'Thập Thời Tĩnh Tâm':'Sơ Nhập Tiên Lộ'}</p><div className="row-wrap"><label>VFX Gallery<select value={major} onChange={e=>setMajor(Number(e.target.value))}>{Array.from({length:10},(_,i)=><option key={i} value={i+1}>Đại cảnh giới {i+1}</option>)}</select></label><button className="btn btn-secondary" onClick={()=>onPreview(major,'success')}>Xem thành công</button><button className="btn btn-secondary" onClick={()=>onPreview(major,'fail')}>Xem thất bại</button></div><button className="btn btn-secondary" onClick={()=>setOpen(false)}>Đóng</button></section>}</>;
+import React, { useState, useEffect, useRef, useMemo } from "react";
+import {
+  Map,
+  AudioLines,
+  BookOpen,
+  Mountain,
+  Camera,
+  Drama,
+  Gem,
+  PawPrint,
+  X,
+} from "lucide-react";
+import dynamic from "next/dynamic";
+import { REALMS, SPIRIT_ELEMENTS, getVietnamDateKey } from "@/lib/realms";
+import type { UserProfile, FocusSessionItem } from "@/lib/types";
+import { adapt, load, totals, type Subject, type Study } from "@/lib/study16";
+import { audio16, mixDefault, tone16 } from "@/lib/sound16";
+import { PointerPicker, applyPointer } from "./Figures";
+import { CompanionSprite } from "./CompanionSprite";
+import { gallery, accessible } from "./gallery";
+import { warm } from "./cursor16";
+const Cinema = dynamic(() => import("./Cinema16").then((m) => m.Cinema16), {
+  ssr: false,
+});
+const menu = [
+  "Tiên đồ",
+  "Động phủ",
+  "Pháp bảo",
+  "Đồng hành",
+  "Học phủ",
+  "Thiên âm",
+  "Thiên kiếp",
+];
+const icons = [Map, Mountain, Gem, PawPrint, BookOpen, AudioLines, Drama];
+const scenery = (n: number) => "url('/images/realms/realm-" + n + ".webp')";
+const regions = Array.from({ length: 10 }, (_, i) =>
+  REALMS.filter((r) => r.majorIndex === i + 1),
+);
+const lands = [
+  "Linh Sơn",
+  "Trúc Lâm",
+  "Hàn Băng Động",
+  "Tinh Hà",
+  "Thượng Cổ Di Tích",
+];
+const relics = [
+  ["劍", "Thanh Vân Kiếm", 60, "Kiếm quang dẫn lối"],
+  ["珠", "Hải Nguyệt Châu", 300, "Lưu giữ ánh trăng"],
+  ["燈", "Trường Minh Đăng", 600, "Giữ lửa đạo tâm"],
+] as const;
+const rootNames = ["Mộc", "Kim", "Thủy", "Hỏa", "Thổ"];
+const colors = ["#71d69b", "#e8c46d", "#76d9ff", "#ff896b", "#d9ae83"];
+const levels = ["low", "medium", "high", "ultra"];
+const library = ["C++", "Giải tích", "English", "Nghiên cứu khoa học"].map(
+  (name, i) => ({ id: "dao" + i, name }),
+);
+type Deadline = { id: string; name: string; date: string; done: boolean };
+const defaults = {
+  quality: "auto",
+  scene: "realm",
+  weather: "auto",
+  element: "Thủy",
+  artifact: "none",
+  place: 1,
+  title: "",
+  subject: "",
+  subjects: library as Subject[],
+  goal: 60,
+  tasks: [] as Deadline[],
+  notes: {} as Record<string, string[]>,
+  mix: mixDefault,
+  flash: true,
+  camera: true,
+  motion: true,
+  ceremony: true,
+  trim: "",
+};
+function Relic({ n, rank }: { n: number; rank: number }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 120 120"
+      width="90"
+      height="90"
+      fill="#103e4d"
+      stroke={rank > 1 ? "#ffe79c" : "#aae8e7"}
+      strokeWidth="2"
+    >
+      {Array.from({ length: rank }, (_, i) => (
+        <path
+          key={i}
+          transform={"rotate(" + i * 30 + " 60 60)"}
+          fill="none"
+          opacity=".45"
+          d="M60 5L115 60 60 115 5 60Z"
+        />
+      ))}
+      {n === 0 ? (
+        <g transform="rotate(33 60 60)">
+          <path d="M60 6L69 28 64 76 82 72 69 84 63 81 64 104 56 104 57 81 51 84 38 72 56 76 51 28Z" />
+          <path stroke="#fff" d="M60 14V78" />
+        </g>
+      ) : n === 1 ? (
+        <>
+          <circle cx="60" cy="53" r="32" fill="#1e6883" />
+          <path
+            d="M48 32Q22 65 67 75Q37 78 48 32M27 80Q60 97 93 80L71 97H49Z"
+            fill="#cefdfb"
+          />
+        </>
+      ) : (
+        <>
+          <path
+            fill="#94412d"
+            d="M42 27H78L91 65 76 84H44L29 65ZM34 27L60 13 86 27ZM50 84V98M60 84V109M70 84V98"
+          />
+          <path fill="#ffdf89" d="M60 34Q91 78 60 74Q34 74 60 34" />
+        </>
+      )}
+    </svg>
+  );
+}
+export function ExpandedVisuals({
+  user,
+  session,
+  onPreview,
+}: {
+  user: UserProfile;
+  session: FocusSessionItem | null;
+  onPreview: (major: number, outcome: "success" | "fail") => void;
+}) {
+  const key = "v16." + user.id,
+    realm = Math.max(1, user.realm.majorIndex),
+    master = !!user.isThienDao,
+    minutes = user.totalFocusMinutes;
+  const [p, set] = useState(() => {
+    const old = load(
+      "v15.visual." + user.id,
+      {} as Partial<typeof defaults> & { ambient?: string },
+    );
+    const saved = load(key, {} as Partial<typeof defaults>);
+    return {
+      ...defaults,
+      ...old,
+      ...saved,
+      goal: load("tienlo:goal:" + user.id, 60),
+      mix: { ...mixDefault, land: old.ambient || "off", ...saved.mix },
+    };
+  });
+  const [clock, setClock] = useState(() => Date.now()),
+    [shot, setShot] = useState(false),
+    [auto, setAuto] = useState(2),
+    [panel, change] = useState(0),
+    [zone, visit] = useState(realm);
+  const [size, chooseSize] = useState(() => load("cursor-size." + user.id, 64));
+  const [art, pick] = useState(() => {
+      try {
+        return localStorage.getItem("guardian.v1." + user.id) || "chibi0";
+      } catch {
+        return "chibi0";
+      }
+    }),
+    [data, receive] = useState<Study>(),
+    [error, warn] = useState(""),
+    [chosenDay, day] = useState(""),
+    [noteID, write] = useState("");
+  const [ceremony, show] = useState<{
+      heading: string;
+      desc: string;
+      id?: string;
+    }>(),
+    [flight, fly] = useState(0);
+  const ref = useRef<HTMLDialogElement>(null);
+  const [visible, display] = useState(false);
+
+  const friend = gallery.find((x) => x.art === art) ?? gallery[0];
+  const ready = accessible(friend.art, minutes, master);
+  const update = (partial: Partial<typeof defaults>) =>
+    set((prev) => ({ ...prev, ...partial }));
+  const today = getVietnamDateKey(new Date(clock)),
+    stats = useMemo(() => totals(data?.rows || [], today), [data, today]);
+  useEffect(() => {
+    const sync = () =>
+      set((prev) => ({ ...prev, goal: load("tienlo:goal:" + user.id, 60) }));
+    window.addEventListener("goal16", sync);
+    return () => window.removeEventListener("goal16", sync);
+  }, [user.id]);
+  const [month, selectMonth] = useState(today.slice(0, 7));
+  const running =
+    session?.status === "IN_PROGRESS" &&
+    session.mode === "FOCUS" &&
+    !session.pausedAt;
+  const ratio =
+    running && session
+      ? Math.max(
+          0,
+          Math.min(
+            1,
+            (clock - Date.parse(session.startedAt)) /
+              (session.plannedMinutes * 60000),
+          ),
+        )
+      : 0;
+  const quality = p.quality === "auto" ? levels[auto] : p.quality;
+  const weather =
+    p.weather === "auto"
+      ? new Date(clock).getHours() < 6 || new Date(clock).getHours() >= 18
+        ? "stars"
+        : "mist"
+      : p.weather;
+  const zoneArt = p.scene.startsWith("land")
+    ? [1, 2, 5, 9, 6][Number(p.scene.slice(4))]
+    : Number(p.scene);
+  const landscape =
+    zoneArt > 0 && (p.scene.startsWith("land") || zoneArt <= realm)
+      ? zoneArt
+      : realm;
+  const retreat = Number(p.scene.slice(4));
+  const backdrop =
+    p.scene.startsWith("land") && retreat > 0 && retreat < 5
+      ? "url('/images/realms/retreat-" + retreat + ".webp')"
+      : scenery(landscape);
+  const element = Math.max(0, rootNames.indexOf(p.element));
+  const relic = relics.findIndex(
+    ([id, , need]) => p.artifact === id && (master || minutes >= need),
+  );
+  const rank = (min: number) =>
+    1 + Number(minutes >= min * 2) + Number(minutes >= min * 5);
+  const nameOf = React.useCallback(
+    (id?: string | null) =>
+      p.subjects.find((s) => s.id === id)?.name || id || "Chưa phân môn",
+    [p.subjects],
+  );
+  const badges: [string, boolean, string][] = [
+    ["Sơ Nhập Tiên Lộ", true, "Khởi hành"],
+    ["Thập Thời Tĩnh Tâm", minutes >= 600, "10 giờ"],
+    ["Bách Thời Khổ Tu", minutes >= 6000, "100 giờ"],
+    ["Thất Nhật Định Tâm", user.streakDays >= 7, "Chuỗi 7 ngày"],
+    ["Bách Phiên Kỷ Luật", user.totalCompletedSessions >= 100, "100 phiên"],
+    [
+      "Vấn Đạo",
+      Object.entries(stats.subjects).some(([id, v]) => id && v >= 300),
+      "5 giờ một môn",
+    ],
+    ["Kim Đan Chân Nhân", realm >= 3, "Kết Đan Kỳ"],
+  ];
+  const title =
+    badges.find(([id, ok]) => ok && id === p.title)?.[0] ||
+    badges[minutes >= 6000 ? 2 : minutes >= 600 ? 1 : 0][0];
+  const owned = badges
+    .filter((x) => x[1])
+    .map((x) => x[0])
+    .join("|");
+  const note = data?.rows.find((x) => x.id === noteID) ?? data?.rows[0];
+  const selected = regions[zone - 1][0];
+  function open(i: number) {
+    if (i === 3) chooseSize(load("cursor-size." + user.id, 64));
+    display(true);
+    change(i);
+    ref.current?.showModal();
+    ref.current?.scrollTo(0, 0);
+  }
+  function travel(i: number) {
+    if (i > user.realm.majorIndex) return;
+    update({ scene: String(i) });
+    ref.current?.close();
+    fly(11);
+  }
+  function preview(fail: boolean) {
+    ref.current?.close();
+    onPreview(zone, fail ? "fail" : "success");
+  }
+  useEffect(() => {
+    const id = setInterval(() => setClock(Date.now()), session ? 1000 : 30000);
+    return () => clearInterval(id);
+  }, [session]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(p));
+    } catch {
+      queueMicrotask(() => warn("Không thể lưu tùy chọn trên máy này."));
+    }
+  }, [p, key]);
+  useEffect(() => audio16(p.mix), [p.mix]);
+  useEffect(() => {
+    const ab = new AbortController();
+    fetch("/api/study", { signal: ab.signal, cache: "no-store" })
+      .then((r) => r.json())
+      .then((result) => {
+        if (result.owner === user.id) receive(result);
+        else warn("Không đọc được sổ học.");
+      })
+      .catch(() => {
+        if (!ab.signal.aborted) warn("Mất kết nối với Học phủ.");
+      });
+    return () => ab.abort();
+  }, [user.id, user.totalCompletedSessions, user.realmLevel, minutes]);
+  useEffect(() => {
+    if (!data) return;
+    try {
+      const old = load<string[]>(key + ".badges", []),
+        ids = owned.split("|"),
+        fresh = ids.filter((id) => !old.includes(id));
+      if (fresh.length) {
+        localStorage.setItem(
+          key + ".badges",
+          JSON.stringify([...old, ...fresh]),
+        );
+        if (old.length && p.ceremony)
+          queueMicrotask(() =>
+            show({ heading: "Thiên Đạo Sắc Phong", desc: fresh.join(" · ") }),
+          );
+      }
+      const seen = load(key + ".zones", 0);
+      if (realm > seen) {
+        localStorage.setItem(key + ".zones", String(realm));
+        if (seen) queueMicrotask(() => fly(11));
+      }
+    } catch {}
+  }, [data, owned, key, realm, p.ceremony]);
+  useEffect(() => {
+    const complete = (e: Event) => {
+      const x = (e as CustomEvent).detail;
+      if (x.owner !== user.id || x.mode !== "FOCUS") return;
+      write(x.session.id);
+      if (p.ceremony)
+        show({
+          heading: "Xuất quan viên mãn",
+          desc:
+            nameOf(x.session.subjectCode) +
+            " · " +
+            x.session.plannedMinutes +
+            " phút · +" +
+            x.expEarned +
+            " EXP · +" +
+            x.stonesEarned +
+            " Linh Thạch",
+          id: x.session.id,
+        });
+    };
+    window.addEventListener("session16", complete);
+    return () => window.removeEventListener("session16", complete);
+  }, [p, user.id, nameOf]);
+  useEffect(() => {
+    if (!ceremony) return;
+    tone16("ui", 880);
+    const t = setTimeout(() => show(undefined), 6500);
+    return () => clearTimeout(t);
+  }, [ceremony]);
+  useEffect(() => {
+    if (!flight) return;
+    const t = setTimeout(() => fly(0), flight === 11 ? 1550 : 4300);
+    return () => clearTimeout(t);
+  }, [flight]);
+  useEffect(() => {
+    const root = document.documentElement;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShot(false);
+        fly(0);
+        show(undefined);
+      }
+    };
+    const hidden = () => root.classList.toggle("v15-hidden", document.hidden);
+    window.addEventListener("keydown", esc);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("keydown", esc);
+      document.removeEventListener("visibilitychange", hidden);
+      root.classList.remove("v15-hidden");
+    };
+  }, []);
+  useEffect(() => {
+    if (p.quality !== "auto") return;
+    let raf = 0,
+      frames = 0,
+      start = 0,
+      streak = 0,
+      tier = 2;
+    const sample = (t: number) => {
+      if (!start || document.hidden || t - start > 5000) {
+        start = t;
+        frames = 0;
+      }
+      frames++;
+      if (t - start >= 2200) {
+        [tier, streak] = adapt(tier, (frames * 1000) / (t - start), streak);
+        setAuto(tier);
+        start = t;
+        frames = 0;
+      }
+      raf = requestAnimationFrame(sample);
+    };
+    raf = requestAnimationFrame(sample);
+    return () => cancelAnimationFrame(raf);
+  }, [p.quality]);
+  useEffect(() => {
+    const root = document.documentElement;
+    Object.assign(root.dataset, {
+      v15Quality: quality,
+      v15Shot: shot ? "on" : "off",
+      v15Scene: p.scene === "original" ? "original" : "realm",
+      camera: p.camera ? "on" : "off",
+      flash: p.flash ? "on" : "off",
+      motion:
+        p.motion && !matchMedia("(prefers-reduced-motion:reduce)").matches
+          ? "on"
+          : "off",
+      trim: master || minutes >= 60 ? p.trim : "",
+    });
+    root.dataset.retreat = p.scene.startsWith("land") ? p.scene : "";
+    root.style.setProperty("--v15-element", colors[element]);
+    root.style.setProperty("--v15-realm-art", backdrop);
+    return () => {
+      for (const k of [
+        "v15Quality",
+        "v15Shot",
+        "v15Scene",
+        "camera",
+        "flash",
+        "motion",
+        "trim",
+        "retreat",
+      ])
+        delete root.dataset[k];
+      root.style.removeProperty("--v15-element");
+      root.style.removeProperty("--v15-realm-art");
+    };
+  }, [
+    quality,
+    p.scene,
+    p.camera,
+    p.flash,
+    p.motion,
+    p.trim,
+    minutes,
+    master,
+    shot,
+    element,
+    backdrop,
+  ]);
+  const next = user.nextRealm?.majorIndex;
+  useEffect(() => {
+    if (next) {
+      const img = new Image();
+      img.src = "/images/realms/realm-" + next + ".webp";
+    }
+  }, [next]);
+  useEffect(() => {
+    const old = document.title;
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.dataset.v15Icon = "true";
+    document.head.append(link);
+    return () => {
+      document.title = old;
+      link.remove();
+    };
+  }, []);
+  useEffect(() => {
+    const link = document.head.querySelector<HTMLLinkElement>(
+      "link[data-v15-icon]",
+    );
+    const sec =
+      session && session.status === "IN_PROGRESS"
+        ? Math.max(
+            0,
+            Math.ceil(
+              (Date.parse(session.startedAt) +
+                session.plannedMinutes * 60000 -
+                (session.pausedAt ? Date.parse(session.pausedAt) : clock)) /
+                1000,
+            ),
+          )
+        : null;
+    document.title =
+      sec === null
+        ? "Tĩnh Tâm Tiên Lộ"
+        : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} · Tu luyện`;
+    if (link)
+      link.href =
+        "data:image/svg+xml," +
+        encodeURIComponent(
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#142239"/><circle cx="32" cy="32" r="23" fill="none" stroke="#e7ca83" stroke-width="4"/><text x="32" y="44" text-anchor="middle" font-size="32" fill="#e7ca83">${sec === null ? "道" : "靜"}</text></svg>`,
+        );
+  }, [clock, session]);
+  return (
+    <>
+      <div
+        aria-hidden
+        className={
+          "v15-atmosphere weather-" + weather + (running ? " v15-running" : "")
+        }
+        style={{ "--v15-power": ratio } as React.CSSProperties}
+      >
+        <div className="v15-aura" />
+        <div className={"root-aura16 el" + element}>
+          {Array.from({ length: Math.min(8, 2 + realm) }, (_, i) => (
+            <b
+              key={i}
+              style={{ rotate: (i * 360) / Math.min(8, 2 + realm) + "deg" }}
+            />
+          ))}
+        </div>
+        <div className="v15-sky" />
+        {Array.from(
+          { length: [0, 8, 16, 28][levels.indexOf(quality)] },
+          (_, i) => (
+            <i
+              key={i}
+              style={{
+                left: ((i * 37) % 100) + "%",
+                top: ((i * 23) % 100) + "%",
+                animationDelay: "-" + (i % 9) + "s",
+              }}
+            />
+          ),
+        )}
+        {shot && (
+          <div className="scenic16">
+            <div />
+            <div />
+            <div />
+          </div>
+        )}
+        {running && (
+          <div className="v15-formation">
+            <span />
+            <span />
+            <span />
+          </div>
+        )}
+        {relic >= 0 && (
+          <div
+            className="placed16"
+            style={{ left: [3, 47, 89][p.place] + "%" }}
+          >
+            <Relic n={relic} rank={rank(relics[relic][2])} />
+          </div>
+        )}
+      </div>
+      {flight > 0 && (
+        <>
+          <Cinema
+            idx={flight}
+            duration={flight === 11 ? 1500 : 4200}
+            sound={user.preferences.soundEnabled}
+          />
+          <button className="skip16" onClick={() => fly(0)}>
+            Bỏ qua
+          </button>
+        </>
+      )}
+      {ceremony && (
+        <aside className="edict16" role="status">
+          <strong>{ceremony.heading}</strong>
+          <p>{ceremony.desc}</p>
+          {ceremony.id && (
+            <button
+              onClick={() => {
+                open(4);
+                show(undefined);
+              }}
+            >
+              Ghi nhật ký
+            </button>
+          )}{" "}
+          <button onClick={() => show(undefined)}>Đóng</button>
+        </aside>
+      )}
+      <div className="v15-controls tools16">
+        {!shot && (
+          <>
+            <span className="title16">{title}</span>
+            {menu.map((name, i) => {
+              const Icon = icons[i];
+              return (
+                <button data-panel={i} key={name} onClick={() => open(i)}>
+                  <Icon size={15} />
+                  {name}
+                </button>
+              );
+            })}
+          </>
+        )}
+        <button title="Thưởng ngoạn phong cảnh" onClick={() => setShot(!shot)}>
+          <Camera size={15} />
+          {shot ? "Thoát" : "Ngắm cảnh"}
+        </button>
+      </div>
+      {error && (
+        <div role="alert" className="stage16 error16">
+          {error}
+          <button onClick={() => warn("")}>Đóng</button>
+        </div>
+      )}
+      <dialog
+        className="atlas16"
+        aria-label={menu[panel]}
+        ref={ref}
+        onClose={() => display(false)}
+      >
+        {visible && (
+          <>
+            <header>
+              <span>萬 · VẠN GIỚI TIÊN ĐỒ</span>
+              <h2>{menu[panel]}</h2>
+              <button aria-label="Đóng" onClick={() => ref.current?.close()}>
+                <X size={20} />
+              </button>
+            </header>
+            {panel === 0 && (
+              <>
+                <div className="map16">
+                  {regions.map(([r], i) => (
+                    <button
+                      key={i}
+                      style={{
+                        backgroundImage:
+                          "linear-gradient(#00242a20,#031625ed)," +
+                          scenery(i + 1),
+                      }}
+                      aria-pressed={zone === i + 1}
+                      onClick={() => visit(i + 1)}
+                    >
+                      <small>
+                        {String(i + 1).padStart(2, "0")} ·{" "}
+                        {r.majorIndex === user.realm.majorIndex
+                          ? "Hiện tại"
+                          : r.majorIndex <= user.realm.majorIndex
+                            ? "Đã mở"
+                            : "Xem trước"}
+                      </small>
+                      {r.majorName}
+                    </button>
+                  ))}
+                </div>
+                <section
+                  className="land16"
+                  style={{
+                    backgroundImage:
+                      "linear-gradient(90deg,#001620ef,transparent)," +
+                      scenery(zone),
+                  }}
+                >
+                  <h3>{selected.majorName}</h3>
+                  <p>{selected.lore}</p>
+                  <button
+                    disabled={zone > user.realm.majorIndex}
+                    onClick={() => travel(zone)}
+                  >
+                    Đến vùng này
+                  </button>{" "}
+                  <button onClick={() => preview(false)}>Xem thiên kiếp</button>
+                </section>
+                {regions[zone - 1].map((r) => (
+                  <div key={r.level} className="row16">
+                    <span>{r.fullName}</span>
+                    <progress
+                      max={r.requiredExp || 1}
+                      value={r.requiredExp ? user.currentExp : 1}
+                    />
+                    <small>
+                      {r.level === user.realmLevel ? "Đang tu · " : ""}
+                      {r.requiredExp.toLocaleString("vi-VN")} EXP
+                    </small>
+                  </div>
+                ))}
+                <h3>Nhật ký tiên lộ</h3>
+                {data && !data.log.length && (
+                  <p>Chưa ghi nhận lần chuyển cảnh giới nào.</p>
+                )}
+                {data?.log.map((l) => (
+                  <p key={l.id}>
+                    {new Date(l.createdAt).toLocaleString("vi-VN")} ·{" "}
+                    {l.message}
+                  </p>
+                ))}
+              </>
+            )}
+            {panel === 1 && (
+              <>
+                <section
+                  className="land16"
+                  style={{
+                    backgroundImage:
+                      "linear-gradient(90deg,#041221ba,transparent)," +
+                      backdrop,
+                  }}
+                >
+                  <h3>
+                    {p.scene.startsWith("land")
+                      ? "Bí cảnh tu luyện"
+                      : regions[landscape - 1]?.[0].majorName}
+                  </h3>
+                  <p>
+                    {p.scene.startsWith("land")
+                      ? lands[Number(p.scene.slice(4))]
+                      : "Động thiên của " + user.daoHieu}
+                  </p>
+                  <button
+                    onClick={() => {
+                      ref.current?.close();
+                      setShot(true);
+                    }}
+                  >
+                    Thưởng ngoạn
+                  </button>
+                </section>
+                <div className="cols16">
+                  <label>
+                    Không gian
+                    <select
+                      value={p.scene}
+                      onChange={(e) => {
+                        update({ scene: e.target.value });
+                        fly(11);
+                        ref.current?.close();
+                      }}
+                    >
+                      <option value="realm">Theo cảnh giới</option>
+                      <option value="original">Theo giao diện</option>
+                      {lands.map((v, i) => (
+                        <option value={"land" + i} key={v}>
+                          {v}
+                        </option>
+                      ))}
+                      {regions.slice(0, user.realm.majorIndex).map(([r]) => (
+                        <option key={r.level} value={r.majorIndex}>
+                          {r.majorName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Thiên tượng
+                    <select
+                      value={p.weather}
+                      onChange={(e) => update({ weather: e.target.value })}
+                    >
+                      {[
+                        "auto",
+                        "rain",
+                        "snow",
+                        "petals",
+                        "stars",
+                        "mist",
+                        "firefly",
+                        "off",
+                      ].map((v, i) => (
+                        <option key={v} value={v}>
+                          {
+                            [
+                              "Ngày đêm tự động",
+                              "Mưa",
+                              "Tuyết",
+                              "Đào hoa",
+                              "Tinh hà",
+                              "Sương",
+                              "Đom đóm",
+                              "Trời trong",
+                            ][i]
+                          }
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <h3>Linh căn · hào quang trang trí</h3>
+                {SPIRIT_ELEMENTS.map((e, i) => (
+                  <button
+                    className="root16"
+                    key={e.code}
+                    aria-pressed={element === i}
+                    onClick={() => update({ element: rootNames[i] })}
+                  >
+                    <b style={{ color: colors[i] }}>
+                      {["木", "金", "水", "火", "土"][i]}
+                    </b>
+                    {e.name}
+                  </button>
+                ))}
+                <p>{SPIRIT_ELEMENTS[element].description}</p>
+                <h3>Hiển thị · {quality}</h3>
+                {["auto", ...levels].map((v) => (
+                  <button
+                    key={v}
+                    aria-pressed={p.quality === v}
+                    onClick={() => update({ quality: v })}
+                  >
+                    {v}
+                  </button>
+                ))}
+                {(["motion", "camera", "flash", "ceremony"] as const).map(
+                  (k, i) => (
+                    <label className="line16" key={k}>
+                      <input
+                        type="checkbox"
+                        checked={p[k]}
+                        onChange={() => update({ [k]: !p[k] })}
+                      />
+                      {
+                        [
+                          "Chuyển động",
+                          "Chuyển động máy quay",
+                          "Ánh chớp và lớp hiệu ứng mạnh",
+                          "Lễ hoàn thành và sắc phong",
+                        ][i]
+                      }
+                    </label>
+                  ),
+                )}
+              </>
+            )}
+            {panel === 2 && (
+              <>
+                <div className="cols16">
+                  {relics.map(([id, n, min, desc], i) => (
+                    <button
+                      className="relic16"
+                      aria-pressed={relic === i}
+                      disabled={!master && minutes < min}
+                      key={id}
+                      onClick={() => {
+                        update({ artifact: id === p.artifact ? "none" : id });
+                        tone16("ui", 523);
+                      }}
+                    >
+                      <Relic n={i} rank={rank(min)} />
+                      <strong>{n}</strong>
+                      <small>{desc}</small>
+                      {relic === i
+                        ? "Tháo"
+                        : !master && minutes < min
+                          ? "Cần " + min / 60 + " giờ"
+                          : "Trang bị"}{" "}
+                      · Bậc {rank(min)}
+                    </button>
+                  ))}
+                </div>
+                <p>
+                  Pháp bảo thêm một tầng ấn khi đạt gấp đôi và gấp năm mốc mở
+                  khóa.
+                </p>
+                {["Bên trái", "Chính giữa", "Bên phải"].map((v, i) => (
+                  <button
+                    key={v}
+                    aria-pressed={p.place === i}
+                    onClick={() => update({ place: i })}
+                  >
+                    {v}
+                  </button>
+                ))}
+                <h3>Danh hiệu · {title}</h3>
+                {badges.map(([v, ok, desc]) => (
+                  <button
+                    key={v}
+                    disabled={!ok}
+                    aria-pressed={title === v}
+                    onClick={() => {
+                      update({ title: v });
+                      show({ heading: "Sắc phong · Xem lại", desc: v });
+                      ref.current?.close();
+                    }}
+                  >
+                    {v} · {desc}
+                  </button>
+                ))}
+              </>
+            )}
+            {panel === 3 && (
+              <>
+                <div className="preview16">
+                  <CompanionSprite id={Number(friend.art.slice(5))} />
+                  <div>
+                    <h3>{friend.name}</h3>
+                    <p>
+                      {ready ? "Đã mở" : minutes + " / " + friend.at + " phút"}{" "}
+                      · Đồng hành {stats.friends[friend.art] || 0} phút
+                    </p>
+                    <progress
+                      value={
+                        master
+                          ? 1
+                          : Math.min(1, minutes / Math.max(1, friend.at))
+                      }
+                      max={1}
+                    />
+                    <div>
+                      <button
+                        disabled={!ready}
+                        onClick={() => {
+                          localStorage.setItem(
+                            "guardian.v1." + user.id,
+                            friend.art,
+                          );
+                          window.dispatchEvent(new Event("guardian16"));
+                          tone16("ui", 660);
+                          ref.current?.close();
+                        }}
+                      >
+                        Đồng hành
+                      </button>
+                      <button
+                        disabled={!ready}
+                        onClick={() => {
+                          localStorage.setItem(
+                            "pointer." + user.id,
+                            friend.art,
+                          );
+                          applyPointer(user.id, friend.art, minutes, master);
+                          ref.current?.close();
+                        }}
+                      >
+                        Dùng làm chuột
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="size16">
+                  <small>Thử kích thước thật · Nhấn để dùng</small>
+                  {[48, 64, 80].map((n) => (
+                    <button
+                      disabled={!ready}
+                      key={n}
+                      aria-pressed={size === n}
+                      onPointerEnter={() =>
+                        ready && warm(friend.art, String(n))
+                      }
+                      onClick={() => {
+                        chooseSize(n);
+                        try {
+                          localStorage.setItem(
+                            "cursor-size." + user.id,
+                            String(n),
+                          );
+                          localStorage.setItem(
+                            "pointer." + user.id,
+                            friend.art,
+                          );
+                        } catch {
+                          warn("Không lưu được con trỏ.");
+                        }
+                        applyPointer(user.id, friend.art, minutes, master);
+                      }}
+                    >
+                      <i
+                        aria-hidden
+                        style={{
+                          width: n,
+                          height: n,
+                          backgroundImage:
+                            "url(/cursors/" +
+                            friend.art.slice(5) +
+                            "-" +
+                            n +
+                            "-0.png)",
+                        }}
+                      />
+                      {n} px
+                    </button>
+                  ))}
+                </div>
+                <div className="friends16">
+                  {gallery.map((x) => (
+                    <button
+                      aria-pressed={friend.art === x.art}
+                      key={x.art}
+                      onPointerEnter={() => {
+                        if (master || minutes >= x.at)
+                          warm(
+                            x.art,
+                            localStorage.getItem("cursor-size." + user.id) ||
+                              "64",
+                          );
+                      }}
+                      onClick={() => pick(x.art)}
+                    >
+                      <CompanionSprite id={Number(x.art.slice(5))} />
+                      <small>
+                        {x.name.split(" •")[0]} · {x.at / 60}h
+                      </small>
+                    </button>
+                  ))}
+                </div>
+                <button
+                  disabled={!master && minutes < 60}
+                  aria-pressed={p.trim === "gold"}
+                  onClick={() => update({ trim: p.trim ? "" : "gold" })}
+                >
+                  Vầng kim quang · 1 giờ
+                </button>
+                <PointerPicker
+                  key={size}
+                  owner={user.id}
+                  minutes={minutes}
+                  master={master}
+                />
+              </>
+            )}
+            {panel === 4 && (
+              <>
+                <div className="cols16">
+                  <label>
+                    Nhật khóa · phút mỗi ngày
+                    <input
+                      min="1"
+                      max="720"
+                      type="number"
+                      value={p.goal || ""}
+                      onChange={(e) => {
+                        const goal = Math.max(
+                          0,
+                          Math.min(720, Math.round(+e.target.value)),
+                        );
+                        update({ goal });
+                        if (goal) {
+                          try {
+                            localStorage.setItem(
+                              "tienlo:goal:" + user.id,
+                              String(goal),
+                            );
+                            window.dispatchEvent(new Event("goal16"));
+                          } catch {
+                            warn("Không lưu được mục tiêu.");
+                          }
+                        }
+                      }}
+                      onBlur={() => {
+                        if (!p.goal)
+                          update({ goal: load("tienlo:goal:" + user.id, 60) });
+                      }}
+                    />
+                    <progress max={p.goal || 1} value={stats.periods[0]} />
+                  </label>
+                  <label>
+                    Công pháp phiên tới
+                    <select
+                      value={p.subject}
+                      onChange={(e) => update({ subject: e.target.value })}
+                    >
+                      <option value="">Không phân môn</option>
+                      {p.subjects
+                        .filter((s) => !s.archived)
+                        .map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                </div>
+                {session && (
+                  <p>Phiên đang chạy · {nameOf(session.subjectCode)}</p>
+                )}
+                {data ? (
+                  <div className="stats16">
+                    {stats.periods.map((n, i) => (
+                      <div key={i}>
+                        {["Hôm nay", "Tuần này", "Tháng này", "Năm nay"][i]}
+                        <strong>{n} phút</strong>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p>Chưa có dữ liệu từ máy chủ.</p>
+                )}
+                <h3>Độ thuần thục</h3>
+                {p.subjects.map((s) => (
+                  <div key={s.id} className="row16">
+                    <input
+                      aria-label="Tên môn"
+                      maxLength={64}
+                      defaultValue={s.name}
+                      onBlur={(e) => {
+                        const name = e.target.value.trim() || s.name;
+                        e.target.value = name;
+                        update({
+                          subjects: p.subjects.map((x) =>
+                            x === s ? { ...x, name } : x,
+                          ),
+                        });
+                      }}
+                    />
+                    <small>{stats.subjects[s.id] || 0} phút</small>
+                    <button
+                      onClick={() =>
+                        update({
+                          subject: p.subject === s.id ? "" : p.subject,
+                          subjects: p.subjects.map((x) =>
+                            x === s ? { ...x, archived: !x.archived } : x,
+                          ),
+                        })
+                      }
+                    >
+                      {s.archived ? "Phục hồi" : "Lưu trữ"}
+                    </button>
+                  </div>
+                ))}
+                <form
+                  className="row16"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const name = String(
+                      new FormData(e.currentTarget).get("subject"),
+                    ).trim();
+                    if (name) {
+                      const id = crypto.randomUUID();
+                      update({
+                        subjects: [...p.subjects, { id, name }],
+                        subject: id,
+                      });
+                      e.currentTarget.reset();
+                    }
+                  }}
+                >
+                  <input
+                    placeholder="Tên công pháp"
+                    name="subject"
+                    maxLength={64}
+                    required
+                  />
+                  <button>Thêm môn</button>
+                </form>
+                <h3>Lịch thi và hạn nộp</h3>
+                <form
+                  className="row16"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const form = new FormData(e.currentTarget),
+                      name = String(form.get("name")).trim(),
+                      date = String(form.get("date"));
+                    if (name && date) {
+                      update({
+                        tasks: [
+                          ...p.tasks,
+                          { id: crypto.randomUUID(), name, date, done: false },
+                        ].sort((a, b) => a.date.localeCompare(b.date)),
+                      });
+                      e.currentTarget.reset();
+                    }
+                  }}
+                >
+                  <input
+                    name="name"
+                    placeholder="Tên bài thi, bài tập"
+                    required
+                    maxLength={100}
+                  />
+                  <input aria-label="Hạn" type="date" name="date" required />
+                  <button>Thêm lịch</button>
+                </form>
+                {p.tasks.map((t) => {
+                  const left =
+                    (Date.parse(t.date) - Date.parse(today)) / 86400000;
+                  return (
+                    <div className="row16" key={t.id}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={t.done}
+                          onChange={() =>
+                            update({
+                              tasks: p.tasks.map((x) =>
+                                x === t ? { ...x, done: !t.done } : x,
+                              ),
+                            })
+                          }
+                        />{" "}
+                        {t.name}
+                      </label>
+                      <small>
+                        {t.date} ·{" "}
+                        {t.done
+                          ? "Đã xong"
+                          : left < 0
+                            ? "Trễ " + -left + " ngày"
+                            : left
+                              ? "Còn " + left + " ngày"
+                              : "Hôm nay"}
+                      </small>
+                      <button
+                        onClick={() =>
+                          update({ tasks: p.tasks.filter((x) => x !== t) })
+                        }
+                      >
+                        Xóa
+                      </button>
+                    </div>
+                  );
+                })}
+                <h3>Dấu chân tu luyện</h3>
+                <input
+                  type="month"
+                  aria-label="Tháng"
+                  value={month}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      selectMonth(e.target.value);
+                      day("");
+                    }
+                  }}
+                />
+                <div className="heat16">
+                  {Array.from(
+                    {
+                      length: new Date(
+                        Date.UTC(+month.slice(0, 4), +month.slice(5), 0),
+                      ).getUTCDate(),
+                    },
+                    (_, i) => {
+                      const d = month + "-" + String(i + 1).padStart(2, "0"),
+                        n = stats.days[d] || 0;
+                      return (
+                        <button
+                          key={d}
+                          style={{
+                            background:
+                              "rgba(51,181,146," +
+                              Math.min(0.72, 0.06 + n / 180) +
+                              ")",
+                          }}
+                          aria-pressed={chosenDay === d}
+                          onClick={() => day(d)}
+                          title={n + " phút"}
+                        >
+                          {i + 1}
+                        </button>
+                      );
+                    },
+                  )}
+                </div>
+                <p>
+                  {chosenDay || today} · {stats.days[chosenDay || today] || 0}{" "}
+                  phút
+                </p>
+                {data?.rows
+                  .filter((r) => r.date === (chosenDay || today))
+                  .map((r) => (
+                    <button
+                      key={r.id}
+                      aria-pressed={note === r}
+                      onClick={() => write(r.id)}
+                    >
+                      {nameOf(r.code)} · {r.minutes} phút
+                    </button>
+                  ))}
+                <h3>Nhật ký kiến thức</h3>
+                {note ? (
+                  <>
+                    <p>
+                      {note.date} · {nameOf(note.code)} · {note.minutes} phút
+                    </p>
+                    {[
+                      "Đã học được gì?",
+                      "Điểm chưa hiểu",
+                      "Mục tiêu tiếp theo",
+                    ].map((n, i) => (
+                      <label key={n}>
+                        {n}
+                        <textarea
+                          maxLength={2500}
+                          value={p.notes[note.id]?.[i] || ""}
+                          onChange={(e) => {
+                            const values = [...(p.notes[note.id] || [])];
+                            values[i] = e.target.value;
+                            update({
+                              notes: { ...p.notes, [note.id]: values },
+                            });
+                          }}
+                        />
+                      </label>
+                    ))}
+                  </>
+                ) : (
+                  <p>Hoàn thành một phiên tập trung để ghi chú.</p>
+                )}
+                <small>
+                  Sổ tay, tên môn, lịch và mục tiêu lưu trên trình duyệt theo
+                  tài khoản. Phiên học, mã môn và phút đồng hành lưu trên máy
+                  chủ.
+                </small>
+              </>
+            )}
+            {panel === 5 && (
+              <>
+                <label className="line16">
+                  <input
+                    type="checkbox"
+                    checked={p.mix.mute}
+                    onChange={() =>
+                      update({ mix: { ...p.mix, mute: !p.mix.mute } })
+                    }
+                  />{" "}
+                  Tắt tiếng tổng hợp
+                </label>
+                <label>
+                  Âm cảnh
+                  <select
+                    value={p.mix.land}
+                    onChange={(e) =>
+                      update({ mix: { ...p.mix, land: e.target.value } })
+                    }
+                  >
+                    {["off", "wind", "rain", "stream", "bamboo"].map((v, i) => (
+                      <option key={v} value={v}>
+                        {["Tắt", "Gió", "Mưa", "Suối", "Rừng trúc"][i]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {(["music", "ambient", "cinema", "ui", "bell"] as const).map(
+                  (k, i) => (
+                    <label key={k} className="line16">
+                      {
+                        [
+                          "Đàn ngũ cung",
+                          "Môi trường",
+                          "Hoạt cảnh",
+                          "Pháp bảo",
+                          "Chuông phiên",
+                        ][i]
+                      }{" "}
+                      · {p.mix[k]}%
+                      <input
+                        type="range"
+                        value={p.mix[k]}
+                        onChange={(e) =>
+                          update({ mix: { ...p.mix, [k]: +e.target.value } })
+                        }
+                      />
+                    </label>
+                  ),
+                )}
+                <button onClick={() => tone16("bell", 523)}>Thử chuông</button>
+                <p>
+                  Âm thanh phiên và độ kiếp còn tuân theo thiết lập âm thanh
+                  trong Cài đặt. Nhạc ngoài của V15 dùng bộ điều khiển riêng.
+                </p>
+              </>
+            )}
+            {panel === 6 && (
+              <>
+                <div
+                  className="land16"
+                  style={{
+                    backgroundImage:
+                      "linear-gradient(90deg,#02162eee,transparent)," +
+                      scenery(zone),
+                  }}
+                >
+                  <h3>{selected.majorName}</h3>
+                  <p>
+                    {
+                      [
+                        "Linh khí ngưng tụ",
+                        "Huyền Ngọc Đạo Kiếp",
+                        "Kim Đan Hỏa Kiếp",
+                        "Tâm Ma Huyễn Cảnh",
+                        "Thiên Địa Cộng Hưởng",
+                        "Hư Không Phá Toái",
+                        "Vạn Kiếm Quy Tông",
+                        "Tứ Tượng Hộ Đạo",
+                        "Cửu Thiên Thần Lôi",
+                        "Thiên Môn Khai Mở",
+                      ][zone - 1]
+                    }
+                  </p>
+                </div>
+                <div className="cols16">
+                  <label>
+                    Thiên kiếp
+                    <select
+                      value={zone}
+                      onChange={(e) => visit(+e.target.value)}
+                    >
+                      {regions.map(([r]) => (
+                        <option key={r.level} value={r.majorIndex}>
+                          {r.majorName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Đồ họa
+                    <select
+                      value={p.quality}
+                      onChange={(e) => update({ quality: e.target.value })}
+                    >
+                      {["auto", ...levels].map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <button onClick={() => preview(false)}>Xem thành công</button>{" "}
+                <button onClick={() => preview(true)}>Xem thất bại</button>{" "}
+                <button
+                  onClick={() => {
+                    ref.current?.close();
+                    fly(11);
+                  }}
+                >
+                  Ngự kiếm
+                </button>
+                {master && (
+                  <button
+                    onClick={() => {
+                      ref.current?.close();
+                      fly(12);
+                    }}
+                  >
+                    Thiên Đạo · Kim Long
+                  </button>
+                )}
+                <p>
+                  Xem thử không tiêu hao linh thạch hoặc thay đổi cảnh giới.
+                </p>
+              </>
+            )}
+          </>
+        )}
+      </dialog>
+    </>
+  );
 }

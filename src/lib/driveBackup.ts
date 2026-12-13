@@ -1,3 +1,4 @@
+import {seal} from "./seal16";
 import { prisma } from "./prisma";
 import { getRealmByLevel, parsePreferences } from "./realms";
 
@@ -13,7 +14,7 @@ export async function buildUserBackupPayload(userId: string) {
 
   if (!user) return null;
 
-  return {
+  const payload={
     schemaVersion: "1.0",
     exportedAt: new Date().toISOString(),
     user: {
@@ -47,8 +48,8 @@ export async function buildUserBackupPayload(userId: string) {
       status: t.status,
       createdAt: t.createdAt,
     })),
-    focusSessions: user.focusSessions.map((s) => ({
-      mode: s.mode,
+    focusSessions: user.focusSessions.filter(s=>s.status!=="IN_PROGRESS").map((s) => ({
+      mode: s.mode,subjectCode:s.subjectCode,companionCode:s.companionCode,
       plannedMinutes: s.plannedMinutes,
       startedAt: s.startedAt,
       endedAt: s.endedAt,
@@ -58,6 +59,7 @@ export async function buildUserBackupPayload(userId: string) {
       contributionEarned: s.contributionEarned,
     })),
   };
+  return {...payload,signature:seal(userId,payload)};
 }
 
 export function isValidAppsScriptUrl(url: string): boolean {

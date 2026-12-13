@@ -39,7 +39,7 @@ function Thoughts(){
   },[]);
   return line?<b className="thought">{line}</b>:null;
 }
-export function Guardian({owner,minutes,running,master}:{master:boolean;owner:string;minutes:number;running:boolean}) {
+export function Guardian({owner,minutes,running,master,rest}:{rest:boolean;master:boolean;owner:string;minutes:number;running:boolean}) {
   const key = "guardian.v1."+owner;
   const [choice,setChoice] = useState(()=>{
     try {return localStorage.getItem(key)} catch {return null}
@@ -49,20 +49,36 @@ export function Guardian({owner,minutes,running,master}:{master:boolean;owner:st
   const active = spirits.find(s=>s.art===choice && limit>=s.at) ?? spirits[0];
   const next = spirits.find(s=>s.at>limit);
   const [opened,open]=useState(false);
+  const [reaction,react]=useState("")
+  const [preview,view]=useState("")
+  const selected=spirits.find(s=>s.art===preview)??active
+  useEffect(()=>{
+   let timer=0
+   const on=(e:Event)=>{
+     const detail=(e as CustomEvent).detail
+     if(detail?.owner&&detail.owner!==owner)return
+     react(e.type==="session16"?"cheer":detail)
+     clearTimeout(timer);timer=window.setTimeout(()=>react(""),2300)
+   }
+   const chosen=()=>setChoice(localStorage.getItem(key))
+   window.addEventListener("guardian16",chosen);window.addEventListener("session16",on);window.addEventListener("spirit16",on)
+   return ()=>{clearTimeout(timer);window.removeEventListener("guardian16",chosen);window.removeEventListener("session16",on);window.removeEventListener("spirit16",on)}
+  },[owner,key])
   const book = useRef<HTMLDialogElement>(null);
   return <>
-    <button type="button" className="spirit-perch" aria-label={"Mở Bạn đồng hành, hộ pháp "+active.name}
+    <button type="button" data-mood={reaction||(running?rest?"rest":"focus":new Date().getHours()<6?"sleep":"idle")} className="spirit-perch" onPointerDown={e=>{if(document.documentElement.dataset.motion!=="off")e.currentTarget.animate([{scale:"0.85"},{scale:"1.08"},{scale:"1"}],260)}} aria-label={"Mở Bạn đồng hành, hộ pháp "+active.name}
       onClick={()=>{open(true);book.current?.showModal()}}>
-      <Portrait art={active.art}/><span>{running?"Đang hộ pháp ✧":"Tĩnh dưỡng ☾"}</span>{running&&<Thoughts/>}
+      <Portrait art={active.art}/><span>{reaction==="cheer"?"Giỏi lắm!":running&&!rest?"Đang hộ pháp ✧":"Tĩnh dưỡng ☾"}</span>{running&&<Thoughts/>}
     </button>
     <dialog ref={book} className="spirit-book" aria-label="Bạn đồng hành" onKeyDown={e=>e.stopPropagation()}>
       <form method="dialog"><button aria-label="Đóng">×</button></form>
       <small>{master?"THIÊN ĐẠO • ĐÃ MỞ TOÀN BỘ":"ĐỒNG HÀNH"} • {minutes} PHÚT TU LUYỆN</small>
       <h2>Bạn đồng hành</h2>
+      <div className="preview16"><Portrait art={selected.art}/><div><strong>{selected.name}</strong><p>{limit>=selected.at?"Đã mở":duration(minutes)+" / "+duration(selected.at)}</p><progress value={Math.min(limit,selected.at||1)} max={selected.at||1}/></div></div>
       <p>{next ? "Còn "+duration(next.at-minutes)+" để kết duyên cùng "+next.name+"." : "Các hộ pháp đã hội tụ. Chọn một hộ pháp đồng hành."}</p>
       <div className="spirit-tabs">{["Dị giới","Nguyên bản","Đã mở"].map(label=><button type="button" key={label} aria-pressed={group===label} onClick={()=>tab(label)}>{label}</button>)}</div>
       <div className="spirit-shelf">
-      {opened && (group==="Dị giới"?gallery:group==="Nguyên bản"?originals:spirits.filter(s=>s.at<=limit)).map(s=><button type="button" className="spirit-entry" key={s.art}
+      {opened && (group==="Dị giới"?gallery:group==="Nguyên bản"?originals:spirits.filter(s=>s.at<=limit)).map(s=><button type="button" className="spirit-entry" onPointerEnter={()=>view(s.art)} onFocus={()=>view(s.art)} key={s.art}
         disabled={s.at>limit} aria-pressed={active===s}
         onClick={()=>{
           setChoice(s.art);

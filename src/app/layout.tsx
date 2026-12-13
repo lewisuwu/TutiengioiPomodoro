@@ -6,6 +6,7 @@ import {
   Noto_Serif,
 } from "next/font/google";
 import "./globals.css";
+import "./v16.css";
 
 const beVietnam = Be_Vietnam_Pro({
   subsets: ["latin", "vietnamese"],
@@ -37,7 +38,7 @@ const jetBrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Tĩnh Tâm Tiên Lộ — Pomodoro Tu Tiên Giới",
+  title: "Tĩnh Tâm Tiên Lộ V16 — Vạn Giới Tiên Đồ",
   description:
     "Ứng dụng Pomodoro phiên bản Tu Tiên Giới: bế quan tọa thiền tích lũy Tu Vi qua 9 đại cảnh giới, khai tông lập phái, tu luyện cùng các đạo hữu Bot và sao lưu Ngọc Giản bền vững.",
 };
