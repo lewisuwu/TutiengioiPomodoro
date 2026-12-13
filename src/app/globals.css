@@ -5733,3 +5733,24 @@ dialog.theme-popover-menu::backdrop{background:#020f1cc4}
 #btn-theme-frost,.theme-popover-list button:nth-child(6){--painting:url('/images/realms/realm-4.webp')}
 #btn-theme-bamboo,.theme-popover-list button:nth-child(7){--painting:url('/images/realms/realm-7.webp')}
 #btn-theme-sun,.theme-popover-list button:nth-child(8){--painting:url('/images/realms/realm-5.webp')}
+
+.open-scroll,.day-scroll header{background:linear-gradient(100deg,#062620f7,#11282473),url('/images/realms/realm-1.webp') center 43%/cover;color:#ffedb6;border:1px solid #b99856;font:700 15px/1.6 var(--font-serif),serif}
+.open-scroll{padding:12px;border-radius:4px 15px;cursor:pointer}
+.day-scroll{position:fixed;inset:0;margin:auto;width:min(94vw,810px);max-height:91dvh;overflow:auto;border:5px double #99723c;background:linear-gradient(90deg,#ebd7af,#fffae7 6%,#fff5de 46%,#e7cfaa 50%,#fff5de 54%,#fffbed 94%,#ecd5ad);color:#452e1a;border-radius:7px;box-shadow:0 20px 60px #0007;padding:0;color-scheme:light}
+.day-scroll::backdrop{background:#020f18cd}
+.day-scroll header{padding:18px 6%;text-shadow:0 2px 5px #001419}
+.day-scroll header h2{color:#fff1c6;font-size:28px;margin:3px 0}
+.day-scroll header button{float:right;border:1px solid #f4d595;color:#fff;background:#912f22;border-radius:5px;font-size:22px;width:36px}
+.day-scroll .leaves{display:grid;grid-template-columns:1fr 1fr}
+.day-scroll section{padding:22px 9%;min-width:0}
+.day-scroll h3{color:#8e3524;margin-bottom:12px}
+.day-scroll p{font:14px/1.65 var(--font-sans),sans-serif;overflow-wrap:anywhere}
+.day-scroll textarea{display:block;resize:vertical;width:100%;height:155px;background:repeating-linear-gradient(transparent 0 29px,#b5996380 29px 30px);border:0;color:#392311;padding:0 4px;font:500 16px/30px var(--font-serif),serif;margin:10px 0}
+.day-scroll textarea::placeholder{color:#816d52}
+.day-scroll label,.day-scroll footer{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;flex-wrap:wrap}
+.day-scroll select{background:#fff7e2;color:#5b3519;border:1px solid #bc9755;padding:5px}
+.day-scroll footer{background:#f2e3c4;padding:16px 5%;border-top:1px solid #c6a977}
+.day-scroll footer button{background:#922f20;color:#fff0cb;padding:10px 16px;border:3px double #edc68b;border-radius:5px;cursor:pointer}
+.day-scroll button:disabled{opacity:.55}
+.plan-tag{display:block;color:var(--accent-secondary);margin:5px 0}
+@media(max-width:620px){.day-scroll .leaves{grid-template-columns:1fr}.day-scroll{background:#fff4d9}.day-scroll section{padding:14px 6%}.day-scroll textarea{height:96px}}

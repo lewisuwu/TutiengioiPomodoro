@@ -48,7 +48,7 @@ export async function GET() {
       }),
       prisma.user.findMany({
         where: { isBot: false },
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ currentExp: "desc" }, { createdAt: "asc" }, { id: "asc" }],
         include: { sect: { select: { id: true, name: true, accentColor: true } } },
       }),
       prisma.worldLog.findMany({

@@ -842,6 +842,23 @@ export function TuTienApp() {
     </div>
   ) : null;
 
+  const lastBell=React.useRef("");
+  useEffect(()=>{
+    if(!activeSession || activeSession.id.startsWith("temp_"))return;
+    const due=Date.parse(activeSession.startedAt)+activeSession.plannedMinutes*60000;
+    let timeout:ReturnType<typeof setTimeout>;
+    const check=()=>{
+      clearTimeout(timeout);
+      const left=due-Date.now();
+      if(left<=0) pipCompleteHandlerRef.current();
+      timeout=setTimeout(check,left>0?left:3000);
+    };
+    timeout=setTimeout(check,Math.max(0,due-Date.now()));
+    document.addEventListener("visibilitychange",check);
+    window.addEventListener("pageshow",check);
+    return ()=>{clearTimeout(timeout);document.removeEventListener("visibilitychange",check);window.removeEventListener("pageshow",check)};
+  },[activeSession]);
+
   const pageContent = !gateReady ? null : !user ? (
     <AuthGate
       onAuthenticated={async (initialPayload, greeting = false) => {
@@ -924,11 +941,7 @@ export function TuTienApp() {
         const data = await res.json();
 
         if (res.ok && data.session) {
-          // Keep exact client start timestamp so PiP never restarts/jumps
-          const persisted = {
-            ...data.session,
-            startedAt: new Date(nowMs).toISOString(),
-          };
+          const persisted = data.session;
           if (activeSessionRef.current?.id === tempId) {
             activeSessionRef.current = persisted;
             setActiveSession(persisted);
@@ -988,42 +1001,32 @@ export function TuTienApp() {
       if (!sess || miniActionBusyRef.current || sess.id.startsWith("temp_") || pipCompletingRef.current === sess.id) {
         return;
       }
-      pipCompletingRef.current = sess.id;
-      try {
-        const res = await fetch(`/api/sessions/${sess.id}/complete`, {
-          method: "POST",
-        });
-        const data = await res.json();
-        if (res.ok) {
-          if (user?.preferences.soundEnabled) {
-            setTimeout(() => audioEngine.playBell("complete"), 0);
-          }
-          notify(
-            data.mode === "FOCUS"
-              ? `Xuất quan viên mãn! +${data.expEarned} Linh Khí, +${data.stonesEarned} Linh Thạch.`
-              : "Điều tức hoàn tất!"
-          );
-          if (
-            typeof window !== "undefined" &&
-            "Notification" in window &&
-            Notification.permission === "granted"
-          ) {
-            new Notification("Tĩnh Tâm Tiên Lộ — Hết giờ bế quan!", {
-              body:
-                data.mode === "FOCUS"
-                  ? `Đạo hữu vừa nhận +${data.expEarned} Linh Khí.`
-                  : "Đã hết giờ điều tức!",
-            });
-          }
-          activeSessionRef.current = null;
-          setActiveSession(null);
-          await syncAllAndWorld();
-        }
-      } catch {
-        // ignore transient error
-      } finally {
-        pipCompletingRef.current = null;
+      if(Date.now()<Date.parse(sess.startedAt)+sess.plannedMinutes*60000)return;
+      pipCompletingRef.current=sess.id;
+      sessionEpoch.current++;
+      if(lastBell.current!==sess.id){
+        lastBell.current=sess.id;
+        try{
+          audioEngine.stopAmbient();
+          if(user?.preferences.soundEnabled) audioEngine.playBell("complete");
+          if(typeof Notification!=="undefined" && Notification.permission==="granted")
+            new Notification("Tĩnh Tâm Tiên Lộ",{body:"Đã hết giờ tu luyện."});
+        }catch{}
       }
+      try{
+        const res=await fetch("/api/sessions/"+sess.id+"/complete",{method:"POST",signal:AbortSignal.timeout(12000)});
+        const data=await res.json();
+        if(activeSessionRef.current?.id!==sess.id)return;
+        if(res.ok || res.status===409 || res.status===404){
+          activeSessionRef.current=null;
+          setActiveSession(null);
+          sessionEpoch.current++;
+          if(res.ok)notify(data.mode==="FOCUS"?
+            `Xuất quan viên mãn! +${data.expEarned} Linh Khí, +${data.stonesEarned} Linh Thạch, +${data.contributionEarned} Cống Hiến.`:"Điều tức hoàn tất!");
+          void syncAllAndWorld();
+        }else notify(data.error||"Đang thử ghi nhận lại phiên.");
+      }catch{notify("Chưa nhận được kết quả. Đang thử lại…")}
+      finally{pipCompletingRef.current=null}
     }
 
     pipToggleHandlerRef.current = () => {
@@ -1421,7 +1424,7 @@ export function TuTienApp() {
                 onUpdatePreferences={handleUpdatePreferences}
                 onOpenMiniTimer={handleToggleFloatingTimer}
                 isMiniOpen={isFloatingOpen}
-                isPipOpen={pipOpen}
+
                 zenMode={zenFocusMode}
                 onToggleZenMode={() => setZenFocusMode((z) => !z)}
                 onOpenBreakthrough={() => {

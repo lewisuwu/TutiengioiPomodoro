@@ -1,3 +1,4 @@
+import {getVietnamDateKey} from "@/lib/realms";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -31,6 +32,17 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
+    if (Array.isArray(body.plan)) {
+      const day=getVietnamDateKey();
+      const plan: {title:string;period:string;targetSessions:number}[]=body.plan;
+      if(body.day!==day || !plan.length || plan.length>40 || plan.some(t=>!t || typeof t.title!=="string" || !t.title.trim() || t.title.length>120 || !["Sáng","Chiều & tối"].includes(t.period) || !Number.isInteger(t.targetSessions) || t.targetSessions<1 || t.targetSessions>20)){
+        return NextResponse.json({error:"Kiểm tra ngày và nội dung kế hoạch."},{status:400});
+      }
+      const tasks=await prisma.$transaction(plan.map(t=>prisma.task.create({data:{
+        userId:user.id,title:t.title.trim(),targetSessions:t.targetSessions,category:day+" · "+t.period
+      }})));
+      return NextResponse.json({tasks},{status:201});
+    }
     const title = String(body.title || "").trim();
     const category = String(body.category || "Tu Luyện").trim().slice(0, 24);
     const targetSessions = Math.max(1, Math.min(20, Number(body.targetSessions) || 2));

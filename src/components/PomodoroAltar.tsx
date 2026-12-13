@@ -1,9 +1,10 @@
 "use client";
 
+import { Planner } from "./Planner";
 import { Journal } from "./Journal";
 import { Guardian } from "./Guardian";
 import { Garden, DailyVow } from "./DaoGarden";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { audioEngine, extractYouTubeId } from "@/lib/audio";
 import { pipTimer } from "@/lib/pipTimer";
 import { calculateFocusExp, getVietnamDateKey } from "@/lib/realms";
@@ -61,7 +62,7 @@ interface PomodoroAltarProps {
   onUpdatePreferences: (partial: Record<string, unknown>, immediate?: boolean) => Promise<void>;
   onOpenMiniTimer?: () => void;
   isMiniOpen?: boolean;
-  isPipOpen?: boolean;
+
   zenMode?: boolean;
   onToggleZenMode?: () => void;
   onOpenBreakthrough?: () => void;
@@ -85,7 +86,7 @@ export function PomodoroAltar({
   onUpdatePreferences,
   onOpenMiniTimer,
   isMiniOpen,
-  isPipOpen,
+
   zenMode = false,
   onToggleZenMode,
   onOpenBreakthrough,
@@ -235,7 +236,7 @@ export function PomodoroAltar({
   const localAudioInputRef = useRef<HTMLInputElement | null>(null);
 
   // Track completing ref so we never double-submit when timer hits 0
-  const completingRef = useRef<string | null>(null);
+
 
   // Sync local state when activeSession changes (e.g. reload or started)
   useEffect(() => {
@@ -264,99 +265,20 @@ export function PomodoroAltar({
     user.preferences.longBreakMinutes,
   ]);
 
-  const handleCompleteSession = useCallback(
-    async (sessionId: string) => {
-      if (sessionLock.current || sessionId.startsWith("temp_") || completingRef.current === sessionId) return;
-      completingRef.current = sessionId;
-      try {
-        const res = await fetch(`/api/sessions/${sessionId}/complete`, {
-          method: "POST",
-        });
-        const data = await res.json();
-        audioEngine.stopAmbient();
-        if (res.ok) {
-          if (user.preferences.soundEnabled) {
-            audioEngine.playBell("complete");
-          }
-          if (data.mode === "FOCUS") {
-            onNotify(
-              `Xuất quan viên mãn! +${data.expEarned} Linh Khí, +${data.stonesEarned} Linh Thạch, +${data.contributionEarned} Cống Hiến Tông Môn.`
-            );
-          } else {
-            onNotify("Điều tức hoàn tất! Đạo tâm đã ổn định, sẵn sàng cho phiên bế quan tiếp theo.");
-          }
-          if (
-            typeof window !== "undefined" &&
-            "Notification" in window &&
-            Notification.permission === "granted"
-          ) {
-            try { new Notification("Tĩnh Tâm Tiên Lộ — Hết giờ bế quan!", {
-              body:
-                data.mode === "FOCUS"
-                  ? `Đạo hữu vừa nhận +${data.expEarned} Linh Khí.`
-                  : "Đã hết giờ điều tức!",
-            }); } catch { /* Some mobile browsers only support service worker notifications. */ }
-          }
-          await onRefreshAll();
-        } else {
-          if (res.status === 409) await onRefreshAll();
-          else onNotify(data.error || "Chưa thể hoàn thành phiên.");
-        }
-      } catch {
-        onNotify("Lỗi kết nối khi ghi nhận phiên bế quan.");
-      } finally {
-        completingRef.current = null;
-      }
-    },
-    [onNotify, onRefreshAll, user.preferences.soundEnabled, sessionLock]
-  );
-
-  // Accurate Date.now() - startedAt ticker (immune to background tab throttling)
-  useEffect(() => {
-    if (!activeSession || activeSession.status !== "IN_PROGRESS") return;
-
-    const startMs = new Date(activeSession.startedAt).getTime();
-    const totalSec = activeSession.plannedMinutes * 60;
-
-    // Khi cửa sổ PiP đang mở: ngừng re-render 1s/lần trong PomodoroAltar, chỉ hẹn giờ kết thúc phiên
-    if (isPipOpen) {
-      const msLeft = Math.max(0, startMs + totalSec * 1000 - Date.now());
-      if (msLeft === 0) {
-        handleCompleteSession(activeSession.id);
-        return;
-      }
-      const finishTimer = setTimeout(() => {
-        handleCompleteSession(activeSession.id);
-      }, msLeft);
-      return () => clearTimeout(finishTimer);
-    }
-
-    const tick = () => {
-      const elapsed = Math.floor((Date.now() - startMs) / 1000);
-      const rem = Math.max(0, totalSec - elapsed);
-      // Skip re-render when hidden; completion check below still runs
-      if (rem === 0 || typeof document === "undefined" || !document.hidden) {
-        setRemainingSeconds((prev) => (prev === rem ? prev : rem));
-      }
-
-      if (rem === 0) {
-        handleCompleteSession(activeSession.id);
-      }
+  useEffect(()=>{
+    if(!activeSession)return;
+    const deadline=Date.parse(activeSession.startedAt)+activeSession.plannedMinutes*60000;
+    let timer:ReturnType<typeof setTimeout>;
+    const tick=()=>{
+      clearTimeout(timer);
+      const left=Math.max(0,deadline-Date.now());
+      setRemainingSeconds(Math.ceil(left/1000));
+      if(left)timer=setTimeout(tick,left%1000||1000);
     };
-
     tick();
-    const interval = setInterval(tick, 1000);
-    const onVis = () => {
-      if (typeof document !== "undefined" && !document.hidden) {
-        tick();
-      }
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [activeSession, handleCompleteSession, isPipOpen]);
+    document.addEventListener("visibilitychange",tick);
+    return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",tick)};
+  },[activeSession]);
 
   // Sync volume
   useEffect(() => {
@@ -475,7 +397,7 @@ export function PomodoroAltar({
   const cancelTarget = useRef("");
   const [warning,setWarning] = useState("");
   function requestCancel() {
-    if (!activeSession || busy || sessionLock.current || completingRef.current || activeSession.id.startsWith("temp_")) return;
+    if (!activeSession || busy || sessionLock.current || remainingSeconds===0 || activeSession.id.startsWith("temp_")) return;
     const isFocus = activeSession.mode === "FOCUS";
     const breakLabel =
       activeSession.mode === "LONG_BREAK" ? "Tĩnh Dưỡng" : "Điều Tức";
@@ -491,7 +413,7 @@ export function PomodoroAltar({
 
   async function handleCancel() {
     cancelDialog.current?.close();
-    if (!activeSession || activeSession.id !== cancelTarget.current || busy || sessionLock.current || completingRef.current) return;
+    if (!activeSession || activeSession.id !== cancelTarget.current || busy || sessionLock.current || remainingSeconds===0) return;
     const isFocus = activeSession.mode === "FOCUS";
     const breakLabel = activeSession.mode === "LONG_BREAK" ? "Tĩnh Dưỡng" : "Điều Tức";
 
@@ -908,7 +830,7 @@ export function PomodoroAltar({
                 {mm}:{ss}
               </div>
               <div className="timer-state-text">
-                {isRunning
+                {isRunning && remainingSeconds===0 ? "Hết giờ • Đang ghi nhận…" : isRunning
                   ? mode === "FOCUS"
                     ? "Đang vận chuyển chu thiên..."
                     : "Đang điều tức kinh mạch..."
@@ -1148,7 +1070,7 @@ export function PomodoroAltar({
                 type="button"
                 className="btn btn-secondary altar-start-btn"
                 onClick={requestCancel}
-                disabled={busy || !!activeSession?.id.startsWith("temp_")}
+                disabled={busy || remainingSeconds===0 || !!activeSession?.id.startsWith("temp_")}
                 id="btn-cancel-session"
               >
                 <Square size={16} />
@@ -1577,6 +1499,7 @@ export function PomodoroAltar({
                     </div>
                   </div>
 
+                  <Planner today={todayVnKey} tasks={tasks} onSave={added=>setTasks(old=>[...added,...old.filter(t=>!added.some(a=>a.id===t.id))])}/>
                   <form onSubmit={handleAddTask} className="task-add-bar">
                     <input
                       id="input-new-task"
@@ -1636,6 +1559,7 @@ export function PomodoroAltar({
                                 <span className="task-attached-badge">Đang gắn</span>
                               )}
                             </div>
+                            {t.category?.includes(" · ") && <small className="plan-tag">{t.category}</small>}
                             <div className="task-pips-row">
                               <div className="task-pips" aria-hidden="true">
                                 {Array.from({ length: pipCount }).map((_, idx) => (
