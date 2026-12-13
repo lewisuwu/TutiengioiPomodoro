@@ -93,6 +93,7 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
  try{id??=localStorage.getItem("pointer."+owner)||""}catch{}
  const c=cursors.find(c=>c.id===id);
  const root=document.documentElement;
+ root.classList.remove("pal-cursor");
  root.classList.toggle("magic-pointer",!!owner&&!!c?.url);
  root.style.setProperty("--pointer-art",owner&&c?.url?c.url+" 1 1":"auto");
  if(owner&&id&&accessible(id,minutes,master)){
@@ -106,8 +107,8 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
    const move=(e:PointerEvent)=>{
      if(e.pointerType!=="mouse")return;
      pet.hidden=false;
-     pet.style.left=(e.clientX+(e.clientX>innerWidth-60?-47:11))+"px";
-     pet.style.top=(e.clientY+(e.clientY>innerHeight-60?-47:12))+"px";
+     pet.style.left=e.clientX+"px";
+     pet.style.top=e.clientY+"px";
    };
    const leave=()=>{pet.hidden=true};
    const bounce=(e:PointerEvent)=>{
@@ -115,16 +116,16 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
      pet.getAnimations().forEach(a=>a.cancel());
      pet.animate([{transform:"scale(1)"},{transform:"scale(1.18,.72)",offset:.23},{transform:"translateY(-10px) rotate(-10deg) scale(.96,1.1)",offset:.55},{transform:"scale(1)"}],{duration:370,easing:"ease-out"});
      const heart=document.createElement("i");heart.className="pal-love";heart.textContent="♥";heart.setAttribute("aria-hidden","true");
-     heart.style.left=pet.style.left;heart.style.top=pet.style.top;document.body.append(heart);
-     heart.animate([{transform:"translate(17px,6px) scale(.5)"},{transform:"translate(23px,-22px)",opacity:0}],500).onfinish=()=>heart.remove();
+     heart.style.left=e.clientX+"px";heart.style.top=e.clientY+"px";document.body.append(heart);
+     heart.animate([{transform:"translate(-6px,-18px) scale(.5)"},{transform:"translate(0px,-46px)",opacity:0}],500).onfinish=()=>heart.remove();
    };
-   cleanup=()=>{alive=false;pet.remove();window.removeEventListener("pointermove",move);window.removeEventListener("pointerdown",bounce);window.removeEventListener("blur",leave);document.documentElement.removeEventListener("pointerleave",leave);cleanup=()=>{}};
+   cleanup=()=>{alive=false;root.classList.remove("pal-cursor");pet.remove();window.removeEventListener("pointermove",move);window.removeEventListener("pointerdown",bounce);window.removeEventListener("blur",leave);document.documentElement.removeEventListener("pointerleave",leave);cleanup=()=>{}};
    void renderSprite(Number(id.slice(5))).then(img=>{
      if(!alive)return;
      const k=94/Math.max(img.width,img.height);
      pet.getContext("2d")?.drawImage(img,(96-img.width*k)/2,(96-img.height*k)/2,img.width*k,img.height*k);
-     root.classList.add("magic-pointer");
-     root.style.setProperty("--pointer-art",pointer("#ff97bd","star")+" 1 1");
+     root.classList.remove("magic-pointer");
+     root.classList.add("pal-cursor");
      window.addEventListener("pointermove",move,{passive:true});
      window.addEventListener("pointerdown",bounce,{passive:true});
      document.documentElement.addEventListener("pointerleave",leave);window.addEventListener("blur",leave);
@@ -157,7 +158,7 @@ export function PointerPicker({owner,minutes,master}:{owner:string;minutes:numbe
  choose(c.id);applyPointer(owner,c.id,minutes,master);try{localStorage.setItem("pointer."+owner,c.id)}catch{}
  }}><i style={{backgroundImage:c.url||"none"}}>{!c.url?"↖":""}</i>{c.label}</button>)}</div>
  <details className="cursor-collection"><summary>Con trỏ bạn đồng hành · {gallery.filter(c=>master||minutes>=c.at).length}/{gallery.length}</summary>
- <p>Chọn một bạn đã mở để đi theo con trỏ. Nhấp chuột trái để bạn ấy nhún và thả tim.</p>
+ <p>Chọn một bạn đã mở để đồng hóa trực tiếp thành con trỏ chuột. Nhấp chuột trái để bạn ấy nhún và thả tim.</p>
  <div className="pointer-list">{gallery.map(c=>{
    const ready=master||minutes>=c.at;
    return <button type="button" key={c.art} disabled={!ready} aria-pressed={chosen===c.art&&ready} onClick={()=>{

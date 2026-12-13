@@ -5817,8 +5817,13 @@ html.magic-pointer body select{cursor:pointer!important}
 .password-settings form{margin:18px auto 0;max-width:520px}
 .password-settings small,.password-settings [role=status]{line-height:1.6;color:var(--text-secondary)}
 
-.cursor-pal,.pal-love{position:fixed;z-index:2147483646;pointer-events:none;transform-origin:50% 90%;filter:drop-shadow(0 2px 2px #14203860)}
-.cursor-pal{width:40px;height:40px}
+@media(hover:hover) and (pointer:fine){
+html.pal-cursor,html.pal-cursor body,html.pal-cursor body *:not(input,textarea,select,[contenteditable=true],:disabled){cursor:none!important}
+html.pal-cursor body :is(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true]){cursor:text!important}
+html.pal-cursor body :disabled{cursor:not-allowed!important}
+}
+.cursor-pal,.pal-love{position:fixed;z-index:2147483647;pointer-events:none;transform-origin:50% 85%;filter:drop-shadow(0 2px 4px #14203880)}
+.cursor-pal{width:44px;height:44px;margin:-22px 0 0 -22px}
 .pal-love{font:700 18px/1 sans-serif;color:#ff6493;text-shadow:0 0 3px white}
 .cursor-collection{margin-top:18px}
 .cursor-collection summary{font:700 16px var(--font-serif),serif;cursor:pointer}
