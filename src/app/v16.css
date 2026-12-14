@@ -828,3 +828,28 @@ html[data-v15-quality="low"] .app-shell .v15-atmosphere {
     height: 60px;
   }
 }
+
+.cursor-feedback {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  contain: layout style;
+}
+.cursor-feedback img {
+  position: absolute;
+  width: 25px;
+  height: 25px;
+  left: 10px;
+  top: -32px;
+}
+.cursor-feedback i {
+  position: absolute;
+  left: 34px;
+  top: -32px;
+  color: #ff6493;
+  font: 700 18px/1 sans-serif;
+}
+button:not(:disabled), a, label, select, input, summary, [role="button"] {
+  touch-action: manipulation;
+}

@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useSyncExternalStore } from "react";
 import {
   Map,
   AudioLines,
@@ -19,7 +19,7 @@ import { audio16, mixDefault, tone16 } from "@/lib/sound16";
 import { PointerPicker, applyPointer } from "./Figures";
 import { CompanionSprite } from "./CompanionSprite";
 import { gallery, accessible } from "./gallery";
-import { warm } from "./cursor16";
+import { warm, cursorStatus } from "./cursor16";
 const Cinema = dynamic(() => import("./Cinema16").then((m) => m.Cinema16), {
   ssr: false,
 });
@@ -134,6 +134,16 @@ export function ExpandedVisuals({
     realm = Math.max(1, user.realm.majorIndex),
     master = !!user.isThienDao,
     minutes = user.totalFocusMinutes;
+  const [presentationAllowed, allowPresentation] = useState(false);
+  const canPresent = master && presentationAllowed;
+  useEffect(() => {
+    if (!master) return;
+    const controller = new AbortController();
+    void fetch("/api/admin/presentation", { signal: controller.signal, cache: "no-store" })
+      .then(response => allowPresentation(response.ok && !controller.signal.aborted))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [master, user.id]);
   const [p, set] = useState(() => {
     const old = load(
       "v15.visual." + user.id,
@@ -149,10 +159,12 @@ export function ExpandedVisuals({
     };
   });
   const [clock, setClock] = useState(() => Date.now()),
-    [shot, setShot] = useState(false),
+    [scenic, setShot] = useState(false),
     [auto, setAuto] = useState(2),
     [panel, change] = useState(0),
     [zone, visit] = useState(realm);
+  const shot = canPresent && scenic;
+  const pointerMessage = useSyncExternalStore(cursorStatus.subscribe, cursorStatus.read, cursorStatus.empty);
   const [size, chooseSize] = useState(() => load("cursor-size." + user.id, 64));
   const [art, pick] = useState(() => {
       try {
@@ -255,6 +267,7 @@ export function ExpandedVisuals({
   const note = data?.rows.find((x) => x.id === noteID) ?? data?.rows[0];
   const selected = regions[zone - 1][0];
   function open(i: number) {
+    if (i === 6 && !canPresent) return;
     if (i === 3) chooseSize(load("cursor-size." + user.id, 64));
     display(true);
     change(i);
@@ -268,6 +281,7 @@ export function ExpandedVisuals({
     fly(11);
   }
   function preview(fail: boolean) {
+    if (!canPresent) return;
     ref.current?.close();
     onPreview(zone, fail ? "fail" : "success");
   }
@@ -574,6 +588,7 @@ export function ExpandedVisuals({
           <>
             <span className="title16">{title}</span>
             {menu.map((name, i) => {
+              if (i === 6 && !canPresent) return null;
               const Icon = icons[i];
               return (
                 <button data-panel={i} key={name} onClick={() => open(i)}>
@@ -584,10 +599,10 @@ export function ExpandedVisuals({
             })}
           </>
         )}
-        <button title="Thưởng ngoạn phong cảnh" onClick={() => setShot(!shot)}>
+        {canPresent && <button className="scenic-toggle" title="Thưởng ngoạn phong cảnh" onClick={() => setShot(!shot)}>
           <Camera size={15} />
           {shot ? "Thoát" : "Ngắm cảnh"}
-        </button>
+        </button>}
       </div>
       {error && (
         <div role="alert" className="stage16 error16">
@@ -652,7 +667,7 @@ export function ExpandedVisuals({
                   >
                     Đến vùng này
                   </button>{" "}
-                  <button onClick={() => preview(false)}>Xem thiên kiếp</button>
+                  {canPresent && <button onClick={() => preview(false)}>Xem thiên kiếp</button>}
                 </section>
                 {regions[zone - 1].map((r) => (
                   <div key={r.level} className="row16">
@@ -699,14 +714,14 @@ export function ExpandedVisuals({
                       ? lands[Number(p.scene.slice(4))]
                       : "Động thiên của " + user.daoHieu}
                   </p>
-                  <button
+                  {canPresent && <button
                     onClick={() => {
                       ref.current?.close();
                       setShot(true);
                     }}
                   >
                     Thưởng ngoạn
-                  </button>
+                  </button>}
                 </section>
                 <div className="cols16">
                   <label>
@@ -905,12 +920,12 @@ export function ExpandedVisuals({
                       <button
                         disabled={!ready}
                         onClick={() => {
-                          localStorage.setItem(
-                            "pointer." + user.id,
-                            friend.art,
-                          );
+                          try {
+                            localStorage.setItem("pointer." + user.id, friend.art);
+                          } catch {
+                            warn("Không lưu được con trỏ.");
+                          }
                           applyPointer(user.id, friend.art, minutes, master);
-                          ref.current?.close();
                         }}
                       >
                         Dùng làm chuột
@@ -918,6 +933,7 @@ export function ExpandedVisuals({
                     </div>
                   </div>
                 </div>
+                {pointerMessage && <p role="status">{pointerMessage}</p>}
                 <div className="size16">
                   <small>Thử kích thước thật · Nhấn để dùng</small>
                   {[48, 64, 80].map((n) => (
@@ -1340,7 +1356,7 @@ export function ExpandedVisuals({
                 </p>
               </>
             )}
-            {panel === 6 && (
+            {panel === 6 && canPresent && (
               <>
                 <div
                   className="land16"

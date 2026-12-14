@@ -1,31 +1,166 @@
-const cache = new Map<string, HTMLImageElement>();
-export function framesFor(art: string, size: string) {
-  const n = size === "48" ? 48 : size === "80" ? 80 : 64;
-  return [0, 1, 2, 3].map((i) => ({
-    url: "/cursors/" + Number(art.slice(5)) + "-" + n + "-" + i + ".png",
-    point: n / 2,
+type Frame = { url: string; point: number };
+type Asset = { image: HTMLImageElement; ready: boolean; decoded: Promise<void> };
+const cache = new Map<string, Asset>();
+const listeners = new Set<() => void>();
+let status = "";
+export const cursorStatus = {
+  read: () => status,
+  empty: () => "",
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  },
+  set(message: string) {
+    if (status === message) return;
+    status = message;
+    listeners.forEach(listener => listener());
+  },
+};
+export function framesFor(art: string, size: string): Frame[] {
+  const px = size === "48" ? 48 : size === "80" ? 80 : 64;
+  return [0, 1, 2, 3].map(i => ({
+    url: `/cursors/${Number(art.slice(5))}-${px}-${i}.png`,
+    point: px / 2,
   }));
 }
-export function warm(art: string, size: string) {
-  return framesFor(art, size).map(({ url, point }) => {
-    let image = cache.get(url);
-    if (!image) {
-      image = new Image();
-      image.src = url;
-      cache.set(url, image);
+function load(frame: Frame, retry = false, priority: "high" | "low" = "low"): Asset {
+  const cached = cache.get(frame.url);
+  if (cached) return cached;
+  const image = new Image();
+  image.fetchPriority = priority;
+  image.src = frame.url + (retry ? "?retry=1" : "");
+  const asset: Asset = { image, ready: false, decoded: Promise.resolve() };
+  cache.set(frame.url, asset);
+  asset.decoded = image.decode().then(() => {
+    if (image.naturalWidth !== frame.point * 2 || image.naturalHeight !== frame.point * 2) {
+      throw new Error("Kích thước PNG không đúng");
     }
-    return { css: 'url("' + url + '") ' + point + " " + point, image };
+    asset.ready = true;
+  }).catch(error => {
+    if (cache.get(frame.url) === asset) cache.delete(frame.url);
+    throw error;
   });
+  void asset.decoded.catch(() => {});
+  return asset;
 }
-export function cursorError() {
-  if (document.getElementById("pointerAlert")) return;
-  const message = document.createElement("div");
-  message.id = "pointerAlert";
-  message.role = "status";
-  message.textContent = "Không tải được mẫu này. Đang dùng chuột hệ thống.";
-  document.body.append(message);
-  message.animate(
-    [{ opacity: 1 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }],
-    4400,
-  ).onfinish = () => message.remove();
+export function warm(art: string, size: string) {
+  return load(framesFor(art, size)[0]);
+}
+let preloadVersion = 0;
+export function preloadGallery(arts: string[], size: string) {
+  const version = ++preloadVersion;
+  let index = 0;
+  function next() {
+    if (version !== preloadVersion || document.hidden || index >= arts.length) return;
+    const asset = warm(arts[index++], size);
+    void asset.decoded.catch(() => {}).then(() => {
+      if (typeof requestIdleCallback === "function") requestIdleCallback(next);
+      else requestAnimationFrame(next);
+    });
+  }
+  if (typeof requestIdleCallback === "function") requestIdleCallback(next);
+  else requestAnimationFrame(next);
+}
+let revision = 0;
+let active: {owner: string; frames: Frame[]; fx: string} | undefined;
+let effects: HTMLDivElement | undefined;
+let sprite: HTMLImageElement | undefined;
+let heart: HTMLElement | undefined;
+let animation: Animation | undefined;
+let raf = 0;
+function effect(event: PointerEvent) {
+  if (!active || event.pointerType !== "mouse" || event.button !== 0 ||
+      document.documentElement.dataset.motion === "off" ||
+      matchMedia("(prefers-reduced-motion:reduce)").matches) return;
+  const {frames, fx} = active;
+  const asset = cache.get(frames[1].url);
+  if (!asset?.ready && fx === "off") return;
+  const target = event.target instanceof Element ? event.target : null;
+  const host = target?.closest("dialog[open]") ?? document.body;
+  if (!effects || !sprite || !heart) return;
+  if (effects.parentElement !== host) host.append(effects);
+  effects.style.transform = `translate3d(${event.clientX}px,${event.clientY}px,0)`;
+  animation?.cancel();
+  cancelAnimationFrame(raf);
+  sprite.hidden = !asset?.ready;
+  if (asset?.ready) sprite.src = asset.image.src;
+  heart.hidden = fx === "off";
+  heart.textContent = fx;
+  const start = performance.now();
+  let last = 1;
+  const step = (now: number) => {
+    const elapsed = now - start;
+    const frame = elapsed < 55 ? 1 : elapsed < 113 ? 2 : elapsed < 178 ? 3 : 0;
+    if (frame !== last && sprite) {
+      const image = cache.get(frames[frame].url);
+      if (image?.ready) sprite.src = image.image.src;
+      last = frame;
+    }
+    if (frame) raf = requestAnimationFrame(step);
+    else if (sprite) sprite.hidden = true;
+  };
+  raf = requestAnimationFrame(step);
+  animation = effects.animate([{opacity: 1}, {opacity: 0}], {duration: 320, fill: "both"});
+}
+function mountEffects() {
+  if (effects) return;
+  effects = document.createElement("div");
+  effects.className = "cursor-feedback";
+  effects.setAttribute("aria-hidden", "true");
+  sprite = document.createElement("img");
+  sprite.alt = "";
+  heart = document.createElement("i");
+  effects.append(sprite, heart);
+  window.addEventListener("pointerdown", effect, {passive: true, capture: true});
+}
+export function clearCursor() {
+  revision++;
+  preloadVersion++;
+  active = undefined;
+  cancelAnimationFrame(raf);
+  animation?.cancel();
+  window.removeEventListener("pointerdown", effect, true);
+  effects?.remove();
+  effects = sprite = heart = undefined;
+  const root = document.documentElement;
+  root.classList.remove("pal-cursor");
+  root.style.removeProperty("--pal-cursor");
+  cursorStatus.set("");
+}
+export function selectCursor(owner: string, art: string, size: string, fx: string) {
+  if (!matchMedia("(hover:hover) and (pointer:fine)").matches) {
+    clearCursor();
+    return;
+  }
+  if (active && active.owner !== owner) clearCursor();
+  const ticket = ++revision;
+  const frames = framesFor(art, size);
+  const root = document.documentElement;
+  function apply(asset: Asset) {
+    if (ticket !== revision) return;
+    const point = frames[0].point;
+    root.style.setProperty("--pal-cursor", `url("${asset.image.src}") ${point} ${point}`);
+    root.classList.add("pal-cursor");
+    active = {owner, frames, fx};
+    mountEffects();
+    cursorStatus.set("");
+    for (const frame of frames.slice(1)) load(frame);
+  }
+  const asset = load(frames[0], false, "high");
+  if (asset.ready) {
+    apply(asset);
+    return;
+  }
+  cursorStatus.set("Đang tải mẫu con trỏ…");
+  void asset.decoded.then(() => apply(asset)).catch(() => {
+    if (ticket !== revision) return;
+    const retry = load(frames[0], true, "high");
+    void retry.decoded.then(() => apply(retry)).catch(error => {
+      if (ticket !== revision) return;
+      console.warn("Cursor PNG:", frames[0].url, error);
+      cursorStatus.set(active
+        ? "Mẫu chưa tải được. Đang giữ con trỏ trước đó. Nhấn mẫu để thử lại."
+        : "Mẫu chưa tải được. Đang dùng chuột hệ thống. Nhấn mẫu để thử lại.");
+    });
+  });
 }

@@ -36,6 +36,7 @@ const a = client(),
   username = "test" + randomUUID().slice(0, 8);
 try {
   await a("study", null, 401);
+  await a("admin/presentation", null, 401);
   await a(
     "auth/register",
     { username: "lewis", password, daoHieu: "Chặn" },
@@ -59,6 +60,7 @@ try {
   await a("auth/login", account, 401);
   await a("auth/login", { username, password: next });
   await a("admin/thien-dao", { action: "add_exp", amount: 2000 }, 403);
+  await a("admin/presentation", null, 403);
   console.log("PASS register/login/logout/password/role");
   const start = (mode = "FOCUS") =>
     a(
@@ -135,6 +137,7 @@ try {
     password,
   });
   assert(master.isThienDao);
+  assert.equal((await admin("admin/presentation")).allowed, true);
   const act = (action, params = {}) =>
     admin("admin/thien-dao", { action, ...params });
   for (const action of [
@@ -178,7 +181,7 @@ try {
   console.log("PASS 8 admin actions, major and minor success, real failure");
   if (process.env.BROWSER) {
     const { browserQA } = await import(process.env.BROWSER);
-    await browserQA(base, password);
+    await browserQA(base, password, { username, password: next });
   }
 } finally {
   await db.$disconnect();

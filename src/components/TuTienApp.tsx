@@ -160,7 +160,8 @@ export function TuTienApp() {
   const activeSessionPlannedMinutes = activeSession?.plannedMinutes ?? null;
   const userRealmName = user?.realm.fullName ?? "";
   const userDaoHieu = user?.daoHieu ?? "";
-  useEffect(()=>{applyPointer(user?.id,undefined,user?.totalFocusMinutes,!!user?.isThienDao);return ()=>applyPointer()},[user?.id,user?.totalFocusMinutes,user?.isThienDao]);
+  useEffect(()=>{applyPointer(user?.id,undefined,user?.totalFocusMinutes,!!user?.isThienDao)},[user?.id,user?.totalFocusMinutes,user?.isThienDao]);
+  useEffect(()=>()=>applyPointer(),[user?.id]);
   const userTheme = user?.preferences.theme ?? "ink";
   const userDefaultFocusMinutes = user?.preferences.defaultFocusMinutes || 25;
 
@@ -1662,8 +1663,8 @@ export function TuTienApp() {
         {breakthroughModalOpen && (
           <BreakthroughModal
             user={user}
-            previewOutcome={breakthroughPreviewOutcome}
-            previewRealmMajor={breakthroughPreviewRealmMajor}
+            previewOutcome={user.isThienDao ? breakthroughPreviewOutcome : null}
+            previewRealmMajor={user.isThienDao ? breakthroughPreviewRealmMajor : null}
             onClose={() => {
               setBreakthroughModalOpen(false);
               setBreakthroughPreviewOutcome(null);

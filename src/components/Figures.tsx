@@ -1,7 +1,7 @@
 import {gallery,accessible} from "./gallery";
 import {CompanionSprite} from "./CompanionSprite";
-import {warm,cursorError} from "./cursor16";
-import {useState} from "react";
+import {warm,preloadGallery,selectCursor,clearCursor,cursorStatus} from "./cursor16";
+import {useState,useSyncExternalStore} from "react";
 
 const pair=(shape:string)=>shape+'<g transform="translate(160 0) scale(-1 1)">'+shape+'</g>';
 const art:Record<string,string>={
@@ -93,49 +93,17 @@ const readPointerPref=(key:string,fallback:string)=>{try{return localStorage.get
 let cleanup=()=>{};
 export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
  cleanup();
- try{id??=localStorage.getItem("pointer."+owner)||""}catch{}
+ id??=readPointerPref("pointer."+owner,"");
  const c=cursors.find(c=>c.id===id);
  const root=document.documentElement;
- root.classList.remove("pal-cursor");
+ if(owner&&id&&accessible(id,minutes,master)){
+   root.classList.remove("magic-pointer");
+   selectCursor(owner,id,readPointerPref("cursor-size."+owner,"64"),readPointerPref("cursor-fx."+owner,"♥"));
+   return;
+ }
+ clearCursor();
  root.classList.toggle("magic-pointer",!!owner&&!!c?.url&&matchMedia("(hover:hover) and (pointer:fine)").matches);
  root.style.setProperty("--pointer-art",owner&&c?.url?c.url+" 1 1":"auto");
- if(owner&&id&&accessible(id,minutes,master)){
-   if(!matchMedia("(hover:hover) and (pointer:fine)").matches)return;
-    const reduced=matchMedia("(prefers-reduced-motion:reduce)").matches;
-    let alive=true;
-    const host=()=>{const m=document.querySelectorAll("dialog[open]");return (m[m.length-1] as HTMLElement)||document.body};
-    let size="64";try{size=localStorage.getItem("cursor-size."+owner)||"64"}catch{}
-    const loaded=warm(id,size);
-    const frames=loaded.map(item=>item.css);
-    if(!frames.every(css=>CSS.supports("cursor",css+", auto"))){cursorError();return}
-    const hearts=new Set<HTMLElement>();
-    let raf=0;
-    root.style.setProperty("--pal-cursor",frames[0]);
-    root.classList.add("pal-cursor");
-    for(const {image} of loaded) image.decode().catch(()=>{if(alive){cleanup();cursorError()}});
-    const bounce=(e:PointerEvent)=>{
-      if(e.pointerType!=="mouse"||e.button!==0||reduced||root.dataset.motion==="off")return;
-      cancelAnimationFrame(raf);
-      const start=performance.now();
-      let frame=1;
-      root.style.setProperty("--pal-cursor",frames[1]);
-      const step=(now:number)=>{
-        const next=now-start<55?1:now-start<113?2:now-start<178?3:0;
-        if(next!==frame)root.style.setProperty("--pal-cursor",frames[frame=next]);
-        if(next)raf=requestAnimationFrame(step)
-      };
-      raf=requestAnimationFrame(step);
-      if(hearts.size>=8){const old=hearts.values().next().value;if(old){old.remove();hearts.delete(old)}}
-      const heart=document.createElement("i");heart.className="pal-love";let fx="♥";try{fx=localStorage.getItem("cursor-fx."+owner)||"♥"}catch{} if(fx==="off")return;heart.textContent=fx;heart.setAttribute("aria-hidden","true");
-      heart.style.left=e.clientX+"px";heart.style.top=e.clientY+"px";host().append(heart);hearts.add(heart);
-      const animation=heart.animate([{transform:"translate(-6px,-18px) scale(.7)"},{transform:"translate(0px,-48px)",opacity:0}],420);
-      animation.onfinish=()=>{heart.remove();hearts.delete(heart)};
-    };
-    cleanup=()=>{alive=false;cancelAnimationFrame(raf);hearts.forEach(h=>h.remove());hearts.clear();root.classList.remove("pal-cursor");root.style.removeProperty("--pal-cursor");window.removeEventListener("pointerdown",bounce,true);cleanup=()=>{}};
-    window.addEventListener("pointerdown",bounce,{passive:true,capture:true});
-
-    return;
- }
  if(!owner||!c?.url||!matchMedia("(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)").matches||root.classList.contains("perf-lite"))return;
  try{if(localStorage.getItem("spark."+owner)!=="on")return}catch{}
  let last=0;
@@ -156,20 +124,24 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
 }
 export function PointerPicker({owner,minutes,master}:{owner:string;minutes:number;master:boolean}){
  const [chosen,choose]=useState(()=>{try{return localStorage.getItem("pointer."+owner)||"default"}catch{return "default"}});
+ const status=useSyncExternalStore(cursorStatus.subscribe,cursorStatus.read,cursorStatus.empty);
  const [spark,toggle]=useState(()=>{try{return localStorage.getItem("spark."+owner)==="on"}catch{return false}});
  return <section className="surface"><h2>Pháp khí con trỏ</h2><label>Kích thước <select defaultValue={readPointerPref("cursor-size."+owner,"64")} onChange={e=>{try{localStorage.setItem("cursor-size."+owner,e.target.value)}catch{}applyPointer(owner,chosen,minutes,master)}}>{[48,64,80].map(n=><option key={n}>{n}</option>)}</select></label><label> Hiệu ứng click <select defaultValue={readPointerPref("cursor-fx."+owner,"♥")} onChange={e=>{try{localStorage.setItem("cursor-fx."+owner,e.target.value)}catch{}applyPointer(owner,chosen,minutes,master)}}>{["♥","✦","❀","off"].map(n=><option key={n}>{n}</option>)}</select></label><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi pháp khí hoặc chấm kim quang giữa bạn đồng hành là điểm bấm.</p>
  <div className="pointer-list">{cursors.map(c=><button type="button" key={c.id} aria-pressed={chosen===c.id} onClick={()=>{
  choose(c.id);applyPointer(owner,c.id,minutes,master);try{localStorage.setItem("pointer."+owner,c.id)}catch{}
  }}><i style={{backgroundImage:c.url||"none"}}>{!c.url?"↖":""}</i>{c.label}</button>)}</div>
- <details className="cursor-collection"><summary>Con trỏ bạn đồng hành · {gallery.filter(c=>master||minutes>=c.at).length}/{gallery.length}</summary>
+ <details className="cursor-collection" onToggle={e=>{
+   if(e.currentTarget.open)preloadGallery(gallery.filter(c=>master||minutes>=c.at).map(c=>c.art),readPointerPref("cursor-size."+owner,"64"));
+ }}><summary>Con trỏ bạn đồng hành · {gallery.filter(c=>master||minutes>=c.at).length}/{gallery.length}</summary>
+ <div role="status" aria-live="polite">{status}</div>
  <p>Chọn một bạn đã mở để đồng hóa trực tiếp thành con trỏ chuột. Khung con trỏ 48–80 px · nhún và thả tim ngay khi nhấn chuột trái.</p>
  <div className="pointer-list">{gallery.map(c=>{
    const ready=master||minutes>=c.at;
    return <button type="button" key={c.art} onPointerEnter={()=>ready&&warm(c.art,readPointerPref("cursor-size."+owner,"64"))} onFocus={()=>ready&&warm(c.art,readPointerPref("cursor-size."+owner,"64"))} disabled={!ready} aria-pressed={chosen===c.art&&ready} onClick={()=>{
      if(!ready)return;
-     choose(c.art);try{localStorage.setItem("pointer."+owner,c.art)}catch{}
+     choose(c.art);try{localStorage.setItem("pointer."+owner,c.art)}catch{cursorStatus.set("Không lưu được lựa chọn trên thiết bị này.")}
      applyPointer(owner,c.art,minutes,master);
-   }}><CompanionSprite id={Number(c.art.slice(5))}/>{c.name}<small>{ready?(chosen===c.art?"Đang dùng":"Chọn"):"🔒 "+c.at/60+" giờ"}</small></button>
+   }}><CompanionSprite id={Number(c.art.slice(5))}/>{c.name}<small>{ready?(chosen===c.art?"Đã chọn":"Chọn"):"🔒 "+c.at/60+" giờ"}</small></button>
  })}</div></details>
  <label className="trail-toggle"><input type="checkbox" checked={spark} onChange={e=>{
  const v=e.target.checked;toggle(v);try{localStorage.setItem("spark."+owner,v?"on":"off")}catch{}applyPointer(owner,chosen,minutes,master);
