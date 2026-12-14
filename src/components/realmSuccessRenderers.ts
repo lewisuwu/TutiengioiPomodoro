@@ -95,7 +95,6 @@ export interface RealmSceneState {
   skySwords: SkySwordRainItem[];
   burstFired: boolean;
   secondBurstFired: boolean;
-  highRealmStrikeMask: number;
 }
 
 export interface RealmRenderCallbacks {
@@ -232,7 +231,6 @@ export function createRealmSceneState(
     skySwords,
     burstFired: false,
     secondBurstFired: false,
-    highRealmStrikeMask: 0,
   };
 }
 
@@ -1294,19 +1292,6 @@ export function renderRealmSuccessStage(
     const swordStartT = 1.45;
     const swordImpactT = 1.72;
     const enterP = easeOutQuint(t / 1.0);
-    // Cửu Thiên Lôi Long: three distinct, bounded heaven-to-ground strikes.
-    // Use the existing fractal bolt engine rather than stretching a static image.
-    const strikes = [0.48, 1.08, 1.72];
-    for (let i = 0; i < strikes.length; i++) {
-      if (t >= strikes[i] && !(state.highRealmStrikeMask & (1 << i))) {
-        state.highRealmStrikeMask |= 1 << i;
-        if (t - strikes[i] > .3) continue;
-        const x = midX + (i - 1) * width * .18;
-        cb.spawnBolt(x, -24, midX + (i - 1) * width * .055, stageY,
-          i === 2 ? "#f5d7ff" : "#a78bfa", 4.2 + i * 1.8);
-        if (i === 2) cb.spawnBolt(midX + width * .28, -24, midX, stageY, "#fde9a8", 4.8);
-      }
-    }
 
     // 2. Nine-Heavens Sovereign Violet-Gold THUNDER DRAGON spiraling through lightning storm
     const dragonBodyH = Math.max(58, Math.min(124, minDim * 0.15));
@@ -1421,17 +1406,6 @@ export function renderRealmSuccessStage(
   // =========================================================================
   else {
     const ascendP = easeOutQuint(t / 1.2);
-    // Phi thăng: golden lightning converges on the celestial gate.
-    const gateStrikes = [[.72, -1], [1.28, 1], [2.65, 0]];
-    for (let i = 0; i < gateStrikes.length; i++) {
-      const [at, side] = gateStrikes[i];
-      if (t >= at && !(state.highRealmStrikeMask & (1 << i))) {
-        state.highRealmStrikeMask |= 1 << i;
-        if (t - at > .3) continue;
-        cb.spawnBolt(midX + side * width * .3, -24,
-          midX + side * width * .06, stageY * .82, "#ffe2a0", side === 0 ? 6.4 : 3.6);
-      }
-    }
 
     // IMPERIAL GOLDEN SOVEREIGN DRAGON soaring around Nam Thiên Môn
     const dragonBodyH = Math.max(54, Math.min(112, minDim * 0.14));
