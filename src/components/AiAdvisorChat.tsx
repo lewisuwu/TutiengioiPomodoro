@@ -2,8 +2,10 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import type { OptimizerCourseProposal, UitCourseRecord } from "@/lib/uitGpaEngine";
+import type { StudyMode, StudySessionSlot } from "@/lib/studyPlannerEngine";
 import {
   Bot,
+  CalendarClock,
   Check,
   Copy,
   ImagePlus,
@@ -23,12 +25,20 @@ export interface VerifiedAiPlan {
   rejectedNotes?: string[];
 }
 
+export interface VerifiedAiStudyPlan {
+  title: string;
+  mode: StudyMode;
+  freeHoursPerDay: number;
+  sessions: StudySessionSlot[];
+}
+
 export interface AdvisorMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   imagePreview?: string;
   verifiedPlan?: VerifiedAiPlan;
+  verifiedStudyPlan?: VerifiedAiStudyPlan;
   usedAi?: boolean;
   modelUsed?: string;
   createdAt: string;
@@ -40,14 +50,22 @@ interface AiAdvisorChatProps {
   targetGpa4: number;
   scope: "cumulative" | string;
   onApplyPlan: (proposals: OptimizerCourseProposal[], planTitle: string) => void;
+  onApplyStudyPlan?: (
+    sessions: StudySessionSlot[],
+    mode: StudyMode,
+    freeHoursPerDay: number,
+    title: string
+  ) => void;
+  initialHistory?: AdvisorMessage[];
+  onSaveHistory?: (messages: AdvisorMessage[]) => void;
   compact?: boolean;
 }
 
 const QUICK_PROMPTS = [
-  "Tôi cần bao nhiêu điểm để đạt mục tiêu GPA hiện tại?",
-  "Môn nào có ảnh hưởng lớn nhất & nên ưu tiên ôn tập trước?",
-  "Lập kế hoạch ôn thi & phân bổ phiên Pomodoro theo lịch thi sắp tới",
-  "Đề xuất phương án điểm dự kiến cho từng môn chưa khóa",
+  "Tôi muốn đạt mục tiêu GPA hiện tại thì mỗi môn cần bao nhiêu điểm?",
+  "Nếu một môn chỉ đạt 7.5 thì ảnh hưởng gì đến GPA?",
+  "Môn nào cần ưu tiên nhất và cuối kỳ cần tối thiểu bao nhiêu?",
+  "Tôi chỉ có 3 tiếng mỗi ngày, hãy lập lịch ôn thi & Pomodoro",
 ];
 
 function renderInlineMarkdown(text: string): React.ReactNode[] {
@@ -188,10 +206,16 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
   targetGpa4,
   scope,
   onApplyPlan,
+  onApplyStudyPlan,
+  initialHistory,
+  onSaveHistory,
   compact = false,
 }: AiAdvisorChatProps) {
   const storageKey = `tutien.advisor.chat.${userId}`;
   const [messages, setMessages] = useState<AdvisorMessage[]>(() => {
+    if (Array.isArray(initialHistory) && initialHistory.length > 0) {
+      return initialHistory.slice(-16);
+    }
     if (typeof window === "undefined") return [];
     try {
       const raw = localStorage.getItem(storageKey);
@@ -206,6 +230,7 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
   const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [appliedMsgId, setAppliedMsgId] = useState<string | null>(null);
+  const [appliedStudyId, setAppliedStudyId] = useState<string | null>(null);
   const [pastedImage, setPastedImage] = useState<{
     base64: string;
     mimeType: string;
@@ -216,15 +241,27 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
   const abortRef = useRef<AbortController | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const didMountRef = useRef(false);
 
   useEffect(() => {
+    const toStore = messages.slice(-16).map((m) => ({
+      id: m.id,
+      role: m.role,
+      content: m.content,
+      usedAi: m.usedAi,
+      modelUsed: m.modelUsed,
+      createdAt: m.createdAt,
+    }));
     try {
-      const toStore = messages.slice(-20).map((m) => ({ ...m, imagePreview: undefined }));
       localStorage.setItem(storageKey, JSON.stringify(toStore));
     } catch {
       // ignore quota errors
     }
-  }, [messages, storageKey]);
+    if (didMountRef.current && onSaveHistory) {
+      onSaveHistory(toStore);
+    }
+    didMountRef.current = true;
+  }, [messages, storageKey, onSaveHistory]);
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -336,6 +373,7 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
         role: "assistant",
         content: String(data.reply ?? "Không có nội dung phản hồi."),
         verifiedPlan: data.verifiedPlan,
+        verifiedStudyPlan: data.verifiedStudyPlan,
         usedAi: Boolean(data.usedAi),
         modelUsed: typeof data.modelUsed === "string" ? data.modelUsed : undefined,
         createdAt: new Date().toISOString(),
@@ -481,6 +519,49 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
                     {appliedMsgId === msg.id
                       ? "Đã áp dụng vào bảng điểm dự kiến"
                       : "Áp dụng phương án vào bảng điểm dự kiến"}
+                  </button>
+                </div>
+              )}
+
+              {msg.verifiedStudyPlan && msg.verifiedStudyPlan.sessions.length > 0 && onApplyStudyPlan && (
+                <div className="advisor-plan-card">
+                  <div className="advisor-plan-head">
+                    <strong>{msg.verifiedStudyPlan.title}</strong>
+                    <span className="font-mono advisor-plan-gpa">
+                      {msg.verifiedStudyPlan.sessions.length} buổi học · Không trùng lịch
+                    </span>
+                  </div>
+                  <div className="advisor-plan-rows">
+                    {msg.verifiedStudyPlan.sessions.slice(0, 6).map((s) => (
+                      <div className="advisor-plan-row" key={s.id}>
+                        <span className="exam-code-badge font-mono">{s.courseCode}</span>
+                        <span className="advisor-plan-name">
+                          Thứ {s.dayOfWeek === 7 ? "CN" : s.dayOfWeek + 1} · {s.startTime}–{s.endTime}
+                        </span>
+                        <span className="font-mono">
+                          {s.pomodoroCount} Pomodoro ({s.durationMinutes}p)
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      onApplyStudyPlan(
+                        msg.verifiedStudyPlan!.sessions,
+                        msg.verifiedStudyPlan!.mode,
+                        msg.verifiedStudyPlan!.freeHoursPerDay,
+                        msg.verifiedStudyPlan!.title
+                      );
+                      setAppliedStudyId(msg.id);
+                    }}
+                    id={`btn-apply-ai-study-${msg.id}`}
+                  >
+                    <CalendarClock size={14} />
+                    {appliedStudyId === msg.id
+                      ? "Đã áp dụng vào Thời khóa biểu tự học"
+                      : "Áp dụng thời khóa biểu tự học"}
                   </button>
                 </div>
               )}

@@ -1,0 +1,530 @@
+"use client";
+
+import React, { useMemo, useRef, useState } from "react";
+import {
+  getEffectiveComponents,
+  type EvaluationComponentItem,
+  type UitCourseRecord,
+  type WeightSourceMeta,
+} from "@/lib/uitGpaEngine";
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  ExternalLink,
+  FileUp,
+  Plus,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+
+interface CourseWeightsTabProps {
+  courses: UitCourseRecord[];
+  onUpdateCourse: (id: string, updater: (prev: UitCourseRecord) => UitCourseRecord) => void;
+  onNotify: (msg: string) => void;
+}
+
+interface LookupPreview {
+  courseId: string;
+  found: boolean;
+  cached?: boolean;
+  components: Array<{ name: string; weight: number; isFinal?: boolean }>;
+  totalWeight: number;
+  sourceTitle?: string;
+  sourceUrl?: string;
+  syllabusVersion?: string;
+  verificationStatus: "grounded_verified" | "syllabus_ai" | "unverified";
+  note?: string;
+}
+
+function toEditableList(course: UitCourseRecord): EvaluationComponentItem[] {
+  if (Array.isArray(course.customComponents) && course.customComponents.length > 0) {
+    return course.customComponents;
+  }
+  const { items } = getEffectiveComponents(course);
+  const nonZero = items.filter((i) => i.weightPct > 0);
+  if (nonZero.length > 0) {
+    return nonZero.map((i) => ({
+      id: i.id,
+      name: i.label,
+      weight: i.weightPct,
+      score: i.val,
+      isFinal: i.isFinal,
+    }));
+  }
+  return [
+    { id: "qt", name: "Quá trình", weight: 0, score: course.scores.qt, isFinal: false },
+    { id: "ck", name: "Cuối kỳ", weight: 0, score: course.scores.ck, isFinal: true },
+  ];
+}
+
+export const CourseWeightsTab = React.memo(function CourseWeightsTab({
+  courses,
+  onUpdateCourse,
+  onNotify,
+}: CourseWeightsTabProps) {
+  const [selectedId, setSelectedId] = useState<string>(() => courses[0]?.id ?? "");
+  const [program, setProgram] = useState("Chương trình chuẩn UIT");
+  const [allowSearchGrounding, setAllowSearchGrounding] = useState(true);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [lookupPreview, setLookupPreview] = useState<LookupPreview | null>(null);
+  const [consentFile, setConsentFile] = useState<File | null>(null);
+  const [consentNotice, setConsentNotice] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const selectedCourse = useMemo(
+    () => courses.find((c) => c.id === selectedId) ?? courses[0] ?? null,
+    [courses, selectedId]
+  );
+
+  const activeComponents = useMemo(
+    () => (selectedCourse ? toEditableList(selectedCourse) : []),
+    [selectedCourse]
+  );
+  const totalWeight = useMemo(
+    () => activeComponents.reduce((s, c) => s + (Number(c.weight) || 0), 0),
+    [activeComponents]
+  );
+
+  function saveComponents(course: UitCourseRecord, next: EvaluationComponentItem[], meta?: Partial<WeightSourceMeta>) {
+    onUpdateCourse(course.id, (prev) => ({
+      ...prev,
+      customComponents: next,
+      weightMeta: {
+        status: meta?.status ?? prev.weightMeta?.status ?? "manual",
+        sourceTitle: meta?.sourceTitle ?? prev.weightMeta?.sourceTitle,
+        sourceUrl: meta?.sourceUrl ?? prev.weightMeta?.sourceUrl,
+        syllabusVersion: meta?.syllabusVersion ?? prev.weightMeta?.syllabusVersion,
+        verifiedAt: meta?.verifiedAt ?? new Date().toISOString(),
+        userConfirmed: meta?.userConfirmed ?? prev.weightMeta?.userConfirmed,
+      },
+    }));
+  }
+
+  async function handleLookupUit() {
+    if (!selectedCourse) return;
+    setLookingUp(true);
+    setLookupPreview(null);
+    try {
+      const res = await fetch("/api/gpa/weights-lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          courseCode: selectedCourse.courseCode,
+          classCode: selectedCourse.classCode,
+          courseName: selectedCourse.name,
+          semester: selectedCourse.semester,
+          program,
+          allowSearchGrounding,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onNotify(data.error || "Không thể tra cứu tỷ trọng UIT lúc này.");
+        return;
+      }
+      setLookupPreview({
+        courseId: selectedCourse.id,
+        found: Boolean(data.found),
+        cached: Boolean(data.cached),
+        components: Array.isArray(data.components) ? data.components : [],
+        totalWeight: Number(data.totalWeight) || 0,
+        sourceTitle: data.sourceTitle,
+        sourceUrl: data.sourceUrl,
+        syllabusVersion: data.syllabusVersion,
+        verificationStatus: data.verificationStatus ?? "unverified",
+        note: data.note,
+      });
+    } catch {
+      onNotify("Lỗi kết nối khi tra cứu đề cương UIT.");
+    } finally {
+      setLookingUp(false);
+    }
+  }
+
+  async function handleSyllabusUpload(file: File, allowAi: boolean) {
+    if (!selectedCourse) return;
+    setLookingUp(true);
+    setConsentFile(null);
+    setConsentNotice(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("allowAi", allowAi ? "true" : "false");
+      const res = await fetch("/api/gpa/weights-lookup", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onNotify(data.error || "Không thể đọc tệp đề cương.");
+        return;
+      }
+      if (data.status === "ai_consent_required") {
+        setConsentFile(file);
+        setConsentNotice(data.notice);
+        return;
+      }
+      setLookupPreview({
+        courseId: selectedCourse.id,
+        found: Boolean(data.found),
+        components: Array.isArray(data.components) ? data.components : [],
+        totalWeight: Number(data.totalWeight) || 0,
+        sourceTitle: data.sourceTitle,
+        syllabusVersion: data.syllabusVersion,
+        verificationStatus: "syllabus_ai",
+      });
+    } catch {
+      onNotify("Lỗi kết nối khi trích xuất đề cương.");
+    } finally {
+      setLookingUp(false);
+    }
+  }
+
+  function handleApplyPreview() {
+    if (!lookupPreview || !selectedCourse || lookupPreview.courseId !== selectedCourse.id) return;
+    if (selectedCourse.weightMeta?.userConfirmed) {
+      const ok = window.confirm(
+        `Môn ${selectedCourse.courseCode} đã được bạn xác nhận cấu hình thủ công. Bạn có chắc muốn ghi đè bằng tỷ trọng mới?`
+      );
+      if (!ok) return;
+    }
+    const existingScoresByName = new Map(
+      activeComponents.map((c) => [c.name.trim().toLowerCase(), c.score])
+    );
+    const next: EvaluationComponentItem[] = lookupPreview.components.map((c, idx) => ({
+      id: `cmp_${idx}_${Date.now()}`,
+      name: c.name,
+      weight: c.weight,
+      score: existingScoresByName.get(c.name.trim().toLowerCase()) ?? null,
+      isFinal: Boolean(c.isFinal),
+    }));
+    saveComponents(selectedCourse, next, {
+      status: lookupPreview.verificationStatus === "grounded_verified" ? "grounded_verified" : "syllabus_ai",
+      sourceTitle: lookupPreview.sourceTitle,
+      sourceUrl: lookupPreview.sourceUrl,
+      syllabusVersion: lookupPreview.syllabusVersion,
+      verifiedAt: new Date().toISOString(),
+      userConfirmed: true,
+    });
+    setLookupPreview(null);
+    onNotify(`Đã áp dụng tỷ trọng học phần cho ${selectedCourse.courseCode}.`);
+  }
+
+  function handlePasteSyllabus(e: React.ClipboardEvent) {
+    const items = e.clipboardData?.items;
+    if (!items || !selectedCourse) return;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith("image/")) {
+        const file = items[i].getAsFile();
+        if (file) {
+          e.preventDefault();
+          void handleSyllabusUpload(file, false);
+          return;
+        }
+      }
+    }
+  }
+
+  if (courses.length === 0) {
+    return (
+      <div className="academy-empty">
+        <p>Hãy thêm ít nhất 1 môn học ở tab <strong>Bảng điểm & GPA</strong> để cấu hình tỷ trọng riêng cho từng môn UIT.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="weights-tab-wrap" id="academy-weights-pane" onPaste={handlePasteSyllabus}>
+      <div className="weights-course-sidebar">
+        {courses.map((c) => {
+          const eff = getEffectiveComponents(c);
+          const status = c.weightMeta?.status ?? (eff.hasValidWeights ? "manual" : "unconfigured");
+          return (
+            <button
+              key={c.id}
+              type="button"
+              className={`weights-course-item ${selectedCourse?.id === c.id ? "is-active" : ""}`}
+              onClick={() => {
+                setSelectedId(c.id);
+                setLookupPreview(null);
+              }}
+            >
+              <div className="weights-course-top">
+                <span className="exam-code-badge font-mono">{c.courseCode}</span>
+                <span className={`weights-sum-pill font-mono ${eff.hasValidWeights ? "is-ok" : "is-warn"}`}>
+                  {eff.totalWeight}%
+                </span>
+              </div>
+              <div className="weights-course-name">{c.name}</div>
+              <small className="academy-muted">
+                {status === "grounded_verified"
+                  ? "✓ Nguồn UIT xác minh"
+                  : status === "syllabus_ai"
+                    ? "✓ Đề cương AI"
+                    : status === "manual"
+                      ? c.weightMeta?.userConfirmed
+                        ? "✓ Thủ công (đã khóa)"
+                        : "Thủ công"
+                      : "⚠ Chưa cấu hình"}
+              </small>
+            </button>
+          );
+        })}
+      </div>
+
+      {selectedCourse && (
+        <div className="weights-editor-panel">
+          <div className="weights-editor-head">
+            <div>
+              <h4>
+                [{selectedCourse.courseCode}] {selectedCourse.name}
+              </h4>
+              <p className="academy-muted">
+                Mỗi môn UIT có tỷ trọng riêng. Tổng tỷ trọng các thành phần phải bằng <strong>100%</strong>.
+              </p>
+            </div>
+            <span className={`weights-sum-pill font-mono ${Math.abs(totalWeight - 100) <= 1 ? "is-ok" : "is-warn"}`}>
+              Tổng: {totalWeight}%
+            </span>
+          </div>
+
+          {selectedCourse.weightMeta?.sourceTitle && (
+            <div className="weights-source-bar">
+              <span>
+                Nguồn: <strong>{selectedCourse.weightMeta.sourceTitle}</strong>
+                {selectedCourse.weightMeta.syllabusVersion ? ` (${selectedCourse.weightMeta.syllabusVersion})` : ""}
+              </span>
+              {selectedCourse.weightMeta.sourceUrl && (
+                <a href={selectedCourse.weightMeta.sourceUrl} target="_blank" rel="noreferrer">
+                  Xem đề cương <ExternalLink size={12} />
+                </a>
+              )}
+            </div>
+          )}
+
+          {/* Smart Weight Lookup Controls */}
+          <div className="weights-lookup-bar">
+            <input
+              type="text"
+              className="input"
+              placeholder="Chương trình (vd: Chuẩn UIT / CLC / Tài năng)"
+              value={program}
+              onChange={(e) => setProgram(e.target.value)}
+            />
+            <label className="academy-check-inline">
+              <input
+                type="checkbox"
+                checked={allowSearchGrounding}
+                onChange={(e) => setAllowSearchGrounding(e.target.checked)}
+              />
+              <span>Dùng Google Search Grounding</span>
+            </label>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => void handleLookupUit()}
+              disabled={lookingUp}
+              id="btn-lookup-uit-weights"
+            >
+              <Search size={14} />
+              {lookingUp ? "Đang tra cứu..." : "Quân Sư tra cứu tỷ trọng UIT"}
+            </button>
+
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleSyllabusUpload(f, false);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => fileRef.current?.click()}
+              disabled={lookingUp}
+            >
+              <FileUp size={14} />
+              Tải / Ctrl+V ảnh/PDF đề cương
+            </button>
+          </div>
+
+          {consentFile && consentNotice && (
+            <div className="smart-cal-banner is-warning" role="alert">
+              <div className="smart-banner-head">
+                <ShieldAlert size={15} />
+                <strong>Xác nhận gửi đề cương đến Gemini AI</strong>
+              </div>
+              <p className="smart-banner-text">{consentNotice}</p>
+              <div className="smart-banner-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => void handleSyllabusUpload(consentFile, true)}
+                >
+                  <Sparkles size={13} /> Đồng ý trích xuất
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    setConsentFile(null);
+                    setConsentNotice(null);
+                  }}
+                >
+                  Hủy
+                </button>
+              </div>
+            </div>
+          )}
+
+          {lookupPreview && lookupPreview.courseId === selectedCourse.id && (
+            <div className="academy-import-preview">
+              <div className="smart-review-head">
+                <strong>
+                  {lookupPreview.found
+                    ? `Kết quả tra cứu (${lookupPreview.cached ? "Đã lưu cache" : lookupPreview.verificationStatus === "grounded_verified" ? "Có nguồn UIT xác minh" : "Trích xuất đề cương"})`
+                    : "Chưa tìm thấy đề cương UIT xác minh"}
+                </strong>
+                {lookupPreview.note && <span className="smart-review-meta">{lookupPreview.note}</span>}
+              </div>
+              {lookupPreview.sourceUrl && (
+                <div className="weights-source-bar">
+                  <span>{lookupPreview.sourceTitle || lookupPreview.sourceUrl}</span>
+                  <a href={lookupPreview.sourceUrl} target="_blank" rel="noreferrer">
+                    Mở nguồn <ExternalLink size={12} />
+                  </a>
+                </div>
+              )}
+              {lookupPreview.found && (
+                <>
+                  <div className="weights-preview-chips">
+                    {lookupPreview.components.map((c, idx) => (
+                      <span key={idx} className="exam-meta-chip font-mono">
+                        {c.name}: <strong>{c.weight}%</strong>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="smart-banner-actions">
+                    <button type="button" className="btn btn-primary btn-sm" onClick={handleApplyPreview}>
+                      <CheckCircle2 size={14} /> Áp dụng tỷ trọng này
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLookupPreview(null)}>
+                      Đóng
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Custom Component Rows Editor */}
+          <div className="weights-rows-list">
+            {activeComponents.map((comp, idx) => (
+              <div key={comp.id} className="weights-comp-row">
+                <input
+                  type="text"
+                  className="input"
+                  value={comp.name}
+                  placeholder="Tên thành phần (vd: Quá trình, Đồ án, Lab...)"
+                  onChange={(e) => {
+                    const next = activeComponents.map((item, i) =>
+                      i === idx ? { ...item, name: e.target.value } : item
+                    );
+                    saveComponents(selectedCourse, next, { status: "manual" });
+                  }}
+                />
+                <div className="weights-pct-wrap">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={5}
+                    className="input font-mono"
+                    value={comp.weight}
+                    onChange={(e) => {
+                      const w = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                      const next = activeComponents.map((item, i) =>
+                        i === idx ? { ...item, weight: w } : item
+                      );
+                      saveComponents(selectedCourse, next, { status: "manual" });
+                    }}
+                  />
+                  <span>%</span>
+                </div>
+                <label className="academy-check-inline">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(comp.isFinal)}
+                    onChange={(e) => {
+                      const next = activeComponents.map((item, i) =>
+                        i === idx ? { ...item, isFinal: e.target.checked } : item
+                      );
+                      saveComponents(selectedCourse, next, { status: "manual" });
+                    }}
+                  />
+                  <span>Cuối kỳ</span>
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm icon-only-btn"
+                  disabled={activeComponents.length <= 1}
+                  onClick={() => {
+                    const next = activeComponents.filter((_, i) => i !== idx);
+                    saveComponents(selectedCourse, next, { status: "manual" });
+                  }}
+                  title="Xóa thành phần"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {Math.abs(totalWeight - 100) > 1 && (
+            <div className="smart-cal-banner is-warning">
+              <div className="smart-banner-head">
+                <AlertTriangle size={14} />
+                <span>Tổng tỷ trọng hiện là {totalWeight}% (cần đúng 100% để tính điểm thành phần chính xác).</span>
+              </div>
+            </div>
+          )}
+
+          <div className="weights-editor-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                const next: EvaluationComponentItem[] = [
+                  ...activeComponents,
+                  { id: `cmp_${Date.now()}`, name: "Thành phần mới", weight: Math.max(0, 100 - totalWeight), score: null, isFinal: false },
+                ];
+                saveComponents(selectedCourse, next, { status: "manual" });
+              }}
+            >
+              <Plus size={14} /> Thêm thành phần đánh giá
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={Math.abs(totalWeight - 100) > 1}
+              onClick={() => {
+                saveComponents(selectedCourse, activeComponents, {
+                  status: selectedCourse.weightMeta?.status === "grounded_verified" ? "grounded_verified" : "manual",
+                  userConfirmed: true,
+                });
+                onNotify(`Đã xác nhận tỷ trọng 100% cho môn ${selectedCourse.courseCode}.`);
+              }}
+            >
+              <Check size={14} /> Xác nhận cấu hình (ưu tiên giữ nguyên)
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});

@@ -1411,7 +1411,7 @@ export function TuTienApp() {
                     id="nav-tab-academy"
                   >
                     <GraduationCap size={15} />
-                    Học Phủ
+                    Thiên Cơ
                   </button>
                   <button
                     type="button"
@@ -1623,15 +1623,37 @@ export function TuTienApp() {
           </header>
         )}
 
-        <ExpandedVisuals key={user.id} user={user} session={activeSession} onUpdatePreferences={handleUpdatePreferences} onPreview={(major,outcome)=>{setBreakthroughPreviewRealmMajor(major);setBreakthroughPreviewOutcome(outcome);setBreakthroughModalOpen(true)}} />
+        <ExpandedVisuals
+          key={user.id}
+          user={user}
+          session={activeSession}
+          onUpdatePreferences={handleUpdatePreferences}
+          onPreview={(major,outcome)=>{setBreakthroughPreviewRealmMajor(major);setBreakthroughPreviewOutcome(outcome);setBreakthroughModalOpen(true)}}
+          onOpenThienCo={() => setTab(tab === "academy" ? "altar" : "academy")}
+          thienCoActive={tab === "academy"}
+        />
         <main className="main-content">
           <div key={tab} className="tab-stage-panel">
-            {tab !== "altar" && <div className="jade-scroll"><span aria-hidden="true">道</span><div><strong>{{academy:"Thiên Đạo Học Phủ",world:"Vân Hải Tông Môn",codex:"Cửu Thiên Tiên Lộ",settings:"Thanh Tĩnh Động Phủ",thiendao:"Thiên Đạo Điện"}[tab]}</strong><p>{{academy:"Tính chuẩn GPA UIT, tối ưu mục tiêu và vấn đạo cùng Quân Sư.",world:"Một người ngộ đạo, vạn hữu đồng hành.",codex:"Qua từng tầng mây, khắc tên mình giữa tinh hà.",settings:"Chỉnh âm, chọn cảnh, dưỡng một niệm an nhiên.",thiendao:"Giữ cân bằng giữa các cõi."}[tab]}</p></div></div>}
+            {tab !== "altar" && <div className="jade-scroll"><span aria-hidden="true">道</span><div><strong>{{academy:"Thiên Cơ Các — UIT GPA & AI Quân Sư",world:"Vân Hải Tông Môn",codex:"Cửu Thiên Tiên Lộ",settings:"Thanh Tĩnh Động Phủ",thiendao:"Thiên Đạo Điện"}[tab]}</strong><p>{{academy:"Tính chuẩn GPA UIT theo tỷ trọng từng môn, tối ưu mục tiêu, lập lịch tự học và vấn đạo cùng Quân Sư.",world:"Một người ngộ đạo, vạn hữu đồng hành.",codex:"Qua từng tầng mây, khắc tên mình giữa tinh hà.",settings:"Chỉnh âm, chọn cảnh, dưỡng một niệm an nhiên.",thiendao:"Giữ cân bằng giữa các cõi."}[tab]}</p></div></div>}
             {tab === "academy" && (
               <AcademyHall
                 user={user}
                 onUpdatePreferences={handleUpdatePreferences}
                 onNotify={notify}
+                onStartPomodoro={(subjectCode, plannedMinutes, goalText) => {
+                  try {
+                    const key = `v16.${user.id}`;
+                    const cur = JSON.parse(localStorage.getItem(key) || "{}");
+                    localStorage.setItem(key, JSON.stringify({ ...cur, subject: subjectCode }));
+                  } catch {
+                    // ignore
+                  }
+                  void handleUpdatePreferences({ defaultFocusMinutes: plannedMinutes });
+                  setTab("altar");
+                  notify(
+                    `Đã chọn môn ${subjectCode} (${plannedMinutes} phút)${goalText ? ` · ${goalText}` : ""}. Bấm Bắt đầu Bế Quan để tu luyện!`
+                  );
+                }}
               />
             )}
             {tab === "altar" && (
@@ -1769,7 +1791,7 @@ export function TuTienApp() {
                     }}
                   >
                     <GraduationCap size={13} />
-                    Mở Học Phủ
+                    Mở Thiên Cơ Các
                   </button>
                   <button
                     type="button"
@@ -1807,6 +1829,26 @@ export function TuTienApp() {
                       },
                     });
                     notify(`Đã áp dụng "${title}" vào bảng điểm dự kiến!`);
+                  }}
+                  onApplyStudyPlan={(sessions, mode, freeHoursPerDay, title) => {
+                    const prevSp = user.preferences.studyPlannerProfile;
+                    void handleUpdatePreferences({
+                      studyPlannerProfile: {
+                        preferredWindows: prevSp?.preferredWindows ?? ["evening", "afternoon"],
+                        sleepStart: prevSp?.sleepStart ?? "23:00",
+                        sleepEnd: prevSp?.sleepEnd ?? "06:30",
+                        blockedSlots: prevSp?.blockedSlots ?? [],
+                        mode,
+                        freeHoursPerDay,
+                        sessions,
+                        updatedAt: new Date().toISOString(),
+                      },
+                    });
+                    notify(`Đã áp dụng "${title}" (${sessions.length} buổi) vào Thời khóa biểu tự học!`);
+                  }}
+                  initialHistory={user.preferences.advisorChatHistory}
+                  onSaveHistory={(hist) => {
+                    void handleUpdatePreferences({ advisorChatHistory: hist });
                   }}
                 />
               </aside>

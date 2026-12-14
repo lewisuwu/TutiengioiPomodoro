@@ -12,38 +12,55 @@ import {
   UIT_GRADE_TABLE,
   type CourseComponentScores,
   type CourseComponentWeights,
+  type CourseConfidence,
   type OptimizerCourseProposal,
   type UitCourseRecord,
   type UitGpaProfile,
 } from "@/lib/uitGpaEngine";
+import {
+  DAY_LABELS,
+  DEFAULT_STUDY_PLANNER_PROFILE,
+  type StudyMode,
+  type StudyPlannerProfile,
+  type StudySessionSlot,
+} from "@/lib/studyPlannerEngine";
 import type { TranscriptImportRow } from "@/app/api/gpa/import/route";
 import {
   AlertTriangle,
   Bot,
   Calculator,
+  CalendarClock,
   Check,
   CheckCircle2,
   FileUp,
   GraduationCap,
   Lock,
   Plus,
+  RefreshCw,
+  RotateCcw,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
+  Table2,
   Target,
   Trash2,
   Unlock,
   X,
 } from "lucide-react";
 import { SubjectBadgeIcon } from "./SubjectBadgeIcon";
-import { AiAdvisorChat } from "./AiAdvisorChat";
+import { AiAdvisorChat, type AdvisorMessage } from "./AiAdvisorChat";
+import { StudyPlannerTab } from "./StudyPlannerTab";
+import { CourseWeightsTab } from "./CourseWeightsTab";
 
 interface AcademyHallProps {
   user: UserProfile;
   onUpdatePreferences: (partial: Record<string, unknown>, immediate?: boolean) => Promise<void>;
   onNotify: (msg: string) => void;
+  onStartPomodoro?: (subjectCode: string, plannedMinutes: number, goalText?: string) => void;
 }
 
 const TARGET_PRESETS = [3.2, 3.5, 3.6, 3.8, 4.0];
+const UNCONFIGURED_WEIGHTS: CourseComponentWeights = { qt: 0, gk: 0, th: 0, da: 0, ck: 0 };
 
 function makeId(prefix: string): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -67,6 +84,7 @@ export const AcademyHall = React.memo(function AcademyHall({
   user,
   onUpdatePreferences,
   onNotify,
+  onStartPomodoro,
 }: AcademyHallProps) {
   const initialProfile: UitGpaProfile = user.preferences.gpaProfile ?? {
     targetGpa4: 3.6,
@@ -75,11 +93,22 @@ export const AcademyHall = React.memo(function AcademyHall({
   };
 
   const [courses, setCourses] = useState<UitCourseRecord[]>(initialProfile.courses ?? []);
+  const [undoStack, setUndoStack] = useState<UitCourseRecord[][]>([]);
   const [targetGpa4, setTargetGpa4] = useState<number>(initialProfile.targetGpa4 ?? 3.6);
   const [scope, setScope] = useState<"cumulative" | string>("cumulative");
-  const [subTab, setSubTab] = useState<"grades" | "optimizer" | "advisor">("grades");
+  const [subTab, setSubTab] = useState<"grades" | "weights" | "optimizer" | "planner" | "advisor">("grades");
+  const [gradeViewMode, setGradeViewMode] = useState<"excel" | "cards">("excel");
   const [expandedCourseId, setExpandedCourseId] = useState<string | null>(null);
   const [showUitScale, setShowUitScale] = useState(false);
+
+  // Study Planner state
+  const [studyProfile, setStudyProfile] = useState<StudyPlannerProfile>(
+    user.preferences.studyPlannerProfile ?? DEFAULT_STUDY_PLANNER_PROFILE
+  );
+
+  // AI Strategy Advisor state (Tab 2 "Quân Sư đề xuất")
+  const [aiStrategyBusy, setAiStrategyBusy] = useState(false);
+  const [aiStrategyCache, setAiStrategyCache] = useState<{ hash: string; text: string; usedAi: boolean } | null>(null);
 
   // Add course form state
   const [showAddForm, setShowAddForm] = useState(false);
@@ -111,10 +140,33 @@ export const AcademyHall = React.memo(function AcademyHall({
     [onUpdatePreferences, newSemester]
   );
 
+  const persistStudyProfile = useCallback(
+    (next: StudyPlannerProfile) => {
+      setStudyProfile(next);
+      void onUpdatePreferences({ studyPlannerProfile: next });
+    },
+    [onUpdatePreferences]
+  );
+
+  const todayVn = getVietnamDateKey();
+  const examDaysByCourseKey = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const ex of user.preferences.examDeadlines ?? []) {
+      if (ex.done) continue;
+      const dl = daysBetween(todayVn, ex.date);
+      if (dl < 0) continue;
+      const clsKey = normalizeCode(ex.classCode);
+      const codeKey = normalizeCode(ex.courseCode);
+      if (clsKey) out[clsKey] = dl;
+      if (codeKey && out[codeKey] === undefined) out[codeKey] = dl;
+    }
+    return out;
+  }, [user.preferences.examDeadlines, todayVn]);
+
   const report = useMemo(() => computeFullGpaReport(courses), [courses]);
   const optimizer = useMemo(
-    () => optimizeGpaTarget({ courses, targetGpa4, scope }),
-    [courses, targetGpa4, scope]
+    () => optimizeGpaTarget({ courses, targetGpa4, scope, examDaysByCourseKey }),
+    [courses, targetGpa4, scope, examDaysByCourseKey]
   );
 
   const semesterOptions = useMemo(() => {
@@ -131,7 +183,6 @@ export const AcademyHall = React.memo(function AcademyHall({
   }, [courses, scope]);
 
   // Link courses to Thiên Đạo Học Lịch exam deadlines by classCode or courseCode
-  const todayVn = getVietnamDateKey();
   const examByCourseKey = useMemo(() => {
     const map = new Map<string, ExamDeadlineItem & { daysLeft: number }>();
     for (const ex of user.preferences.examDeadlines ?? []) {
@@ -177,9 +228,11 @@ export const AcademyHall = React.memo(function AcademyHall({
       status: "pending",
       locked: false,
       excludedFromGpa: newExcluded,
-      weights: { ...DEFAULT_UIT_WEIGHTS },
+      weights: { ...UNCONFIGURED_WEIGHTS },
+      weightMeta: { status: "unconfigured" },
       scores: { qt: null, gk: null, th: null, da: null, ck: null },
       manualFinal10: null,
+      confidence: "medium",
     };
     const next = [...courses, entry];
     setCourses(next);
@@ -189,7 +242,52 @@ export const AcademyHall = React.memo(function AcademyHall({
     setNewName("");
     setNewExcluded(false);
     setShowAddForm(false);
-    onNotify(`Đã thêm môn ${entry.courseCode} — ${entry.name}`);
+    onNotify(`Đã thêm môn ${entry.courseCode} — ${entry.name} (hãy cấu hình tỷ trọng ở tab Tỷ trọng học phần).`);
+  }
+
+  function handleSyncFromCalendar() {
+    const deadlines = user.preferences.examDeadlines ?? [];
+    if (deadlines.length === 0) {
+      onNotify("Chưa có môn nào trong Thiên Đạo Học Lịch.");
+      return;
+    }
+    const existingKeys = new Set(
+      courses.flatMap((c) => [normalizeCode(c.classCode), normalizeCode(c.courseCode)].filter(Boolean))
+    );
+    const added: UitCourseRecord[] = [];
+    for (const ex of deadlines) {
+      if (ex.kind === "event") continue;
+      const clsKey = normalizeCode(ex.classCode);
+      const codeKey = normalizeCode(ex.courseCode);
+      if ((clsKey && existingKeys.has(clsKey)) || (codeKey && existingKeys.has(codeKey))) continue;
+      const courseCode = (ex.courseCode || ex.classCode || ex.name.slice(0, 10)).trim().toUpperCase().slice(0, 24);
+      if (!courseCode) continue;
+      existingKeys.add(normalizeCode(courseCode));
+      if (clsKey) existingKeys.add(clsKey);
+      added.push({
+        id: makeId("cal"),
+        semester: newSemester.trim() || "HK1 2025-2026",
+        courseCode,
+        classCode: ex.classCode?.trim().toUpperCase() || undefined,
+        name: ex.name.trim().slice(0, 120),
+        credits: 3,
+        status: "pending",
+        locked: false,
+        weights: { ...UNCONFIGURED_WEIGHTS },
+        weightMeta: { status: "unconfigured" },
+        scores: { qt: null, gk: null, th: null, da: null, ck: null },
+        manualFinal10: null,
+        confidence: "medium",
+      });
+    }
+    if (added.length === 0) {
+      onNotify("Tất cả môn trong Thiên Đạo Học Lịch đã có sẵn trong Thiên Cơ Các.");
+      return;
+    }
+    const next = [...courses, ...added];
+    setCourses(next);
+    persistProfile(next, targetGpa4);
+    onNotify(`Đã đồng bộ ${added.length} môn từ Thiên Đạo Học Lịch (không cần nhập lại).`);
   }
 
   function handleDeleteCourse(id: string) {
@@ -210,13 +308,44 @@ export const AcademyHall = React.memo(function AcademyHall({
       const appliedCount = courses.filter(
         (c) => byId.has(c.id) && !c.locked && c.status !== "official"
       ).length;
+      if (appliedCount === 0) {
+        onNotify("Không có môn chưa khóa nào để áp dụng.");
+        return;
+      }
+      setUndoStack((prev) => [...prev.slice(-9), courses]);
       const next = courses.map((c) => {
         const prop = byId.get(c.id);
         if (!prop || c.locked || c.status === "official") return c;
+        const nextScores = { ...c.scores };
+        let nextCustom = c.customComponents;
+        if (prop.hasValidWeights && prop.missingComponents.length > 0) {
+          if (Array.isArray(c.customComponents) && c.customComponents.length > 0) {
+            const needById = new Map(prop.missingComponents.map((m) => [m.key, m.neededScore]));
+            nextCustom = c.customComponents.map((comp) => {
+              const need = needById.get(comp.id);
+              if (comp.score === null && need !== null && need !== undefined && need <= 10) {
+                return { ...comp, score: round1(clampScore10(need)) };
+              }
+              return comp;
+            });
+          } else {
+            for (const mc of prop.missingComponents) {
+              const k = mc.key as keyof CourseComponentScores;
+              if (k in nextScores && nextScores[k] === null && mc.neededScore !== null && mc.neededScore <= 10) {
+                nextScores[k] = round1(clampScore10(mc.neededScore));
+              }
+            }
+          }
+        }
         return {
           ...c,
           status: "projected" as const,
+          scores: nextScores,
+          customComponents: nextCustom,
           manualFinal10: round1(clampScore10(prop.targetScore10)),
+          targetScore10: round1(clampScore10(prop.targetScore10)),
+          aiSuggested: true,
+          proposedPlanLabel: planTitle,
         };
       });
       setCourses(next);
@@ -225,6 +354,50 @@ export const AcademyHall = React.memo(function AcademyHall({
     },
     [courses, persistProfile, targetGpa4, onNotify]
   );
+
+  function handleUndoPlan() {
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    setUndoStack((s) => s.slice(0, -1));
+    setCourses(prev);
+    persistProfile(prev, targetGpa4);
+    onNotify("Đã hoàn tác phương án điểm vừa áp dụng.");
+  }
+
+  async function handleAskAiStrategy() {
+    const hash = JSON.stringify({
+      targetGpa4,
+      scope,
+      c: courses.map((x) => [x.id, x.status, x.locked, x.manualFinal10, x.scores, x.confidence]),
+    });
+    if (aiStrategyCache && aiStrategyCache.hash === hash) {
+      onNotify("Đang hiển thị phân tích Quân Sư đã lưu cho bảng điểm hiện tại (tiết kiệm quota).");
+      return;
+    }
+    setAiStrategyBusy(true);
+    try {
+      const res = await fetch("/api/ai-advisor/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: `Phân tích 3 phương án (An toàn, Cân bằng, Bứt phá) cho mục tiêu GPA ${targetGpa4.toFixed(2)} (${scope === "cumulative" ? "tích lũy" : scope}). Chỉ rõ nên chọn phương án nào, môn ưu tiên, khoảng dự phòng và mức độ khó dựa trên số ngày còn lại.`,
+          courses,
+          targetGpa4,
+          scope,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.reply) {
+        setAiStrategyCache({ hash, text: String(data.reply), usedAi: Boolean(data.usedAi) });
+      } else {
+        onNotify(data.error || "Không thể gọi Quân Sư lúc này.");
+      }
+    } catch {
+      onNotify("Lỗi kết nối Quân Sư.");
+    } finally {
+      setAiStrategyBusy(false);
+    }
+  }
 
   async function runTranscriptImport(file: File, allowAi: boolean) {
     setImporting(true);
@@ -277,7 +450,10 @@ export const AcademyHall = React.memo(function AcademyHall({
         status: row.status,
         locked: row.status === "official",
         excludedFromGpa: Boolean(row.excludedFromGpa),
-        weights: { ...DEFAULT_UIT_WEIGHTS },
+        weights: {
+          ...DEFAULT_UIT_WEIGHTS,
+          ...(row.weights ?? {}),
+        },
         scores: {
           qt: row.qt,
           gk: row.gk,
@@ -286,6 +462,7 @@ export const AcademyHall = React.memo(function AcademyHall({
           ck: row.ck,
         },
         manualFinal10: row.total10,
+        confidence: "medium",
       });
     }
     const next = [...courses, ...added];
@@ -321,27 +498,33 @@ export const AcademyHall = React.memo(function AcademyHall({
       ? report.projectedCumulative
       : report.semesters.find((s) => s.semester === scope)?.projected ?? report.projectedCumulative;
 
+  const todayDow = ((new Date().getDay() + 6) % 7) + 1;
+  const todayStudySessions = useMemo(
+    () => studyProfile.sessions.filter((s) => s.dayOfWeek === todayDow),
+    [studyProfile.sessions, todayDow]
+  );
+
   return (
     <section
       className="academy-hall surface"
       id="academy-hall-section"
       onPaste={handlePanelPaste}
     >
-      {/* Header + Sub-tabs */}
+      {/* Header + 5 Main Sub-tabs of Thiên Cơ Các */}
       <div className="academy-header">
         <div className="academy-title-row">
           <span className="academy-emblem" aria-hidden="true">
             <GraduationCap size={20} />
           </span>
           <div>
-            <h2 className="academy-title">Thiên Đạo Học Phủ — UIT GPA & AI Quân Sư</h2>
+            <h2 className="academy-title">Thiên Cơ Các — UIT GPA & AI Quân Sư</h2>
             <p className="academy-subtitle">
-              Tính GPA theo Quy chế UIT (790/QĐ-ĐHCNTT) · Trọng số tín chỉ chuẩn · Tối ưu mục tiêu & Cố vấn AI
+              Quy chế UIT (790/QĐ-ĐHCNTT) · Tỷ trọng riêng từng môn · Tối ưu mục tiêu · Thời khóa biểu tự học & Cố vấn AI
             </p>
           </div>
         </div>
 
-        <div className="academy-subtabs" role="tablist" aria-label="Chức năng Học Phủ">
+        <div className="academy-subtabs" role="tablist" aria-label="Chức năng Thiên Cơ Các">
           <button
             type="button"
             role="tab"
@@ -351,7 +534,18 @@ export const AcademyHall = React.memo(function AcademyHall({
             id="tab-academy-grades"
           >
             <Calculator size={14} />
-            Bảng điểm ({courses.length})
+            Bảng điểm & GPA ({courses.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "weights"}
+            className={`academy-subtab ${subTab === "weights" ? "is-active" : ""}`}
+            onClick={() => setSubTab("weights")}
+            id="tab-academy-weights"
+          >
+            <SlidersHorizontal size={14} />
+            Tỷ trọng học phần
           </button>
           <button
             type="button"
@@ -363,6 +557,17 @@ export const AcademyHall = React.memo(function AcademyHall({
           >
             <Target size={14} />
             Tối ưu GPA
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "planner"}
+            className={`academy-subtab ${subTab === "planner" ? "is-active" : ""}`}
+            onClick={() => setSubTab("planner")}
+            id="tab-academy-planner"
+          >
+            <CalendarClock size={14} />
+            Thời khóa biểu ({studyProfile.sessions.length})
           </button>
           <button
             type="button"
@@ -445,6 +650,49 @@ export const AcademyHall = React.memo(function AcademyHall({
           </div>
         </div>
       </div>
+
+      {/* Dashboard Mini-Strip: Priority Subject & Today's Study Schedule */}
+      {(optimizer.highImpactCourses.length > 0 || todayStudySessions.length > 0) && (
+        <div className="academy-dash-strip">
+          <div className="academy-dash-item">
+            <span className="academy-kpi-label">Môn nên ưu tiên</span>
+            {optimizer.highImpactCourses[0] ? (
+              <strong>
+                <span className="exam-code-badge font-mono">{optimizer.highImpactCourses[0].courseCode}</span>{" "}
+                {optimizer.highImpactCourses[0].name} (+{optimizer.highImpactCourses[0].potentialGpaGain.toFixed(2)} GPA)
+              </strong>
+            ) : (
+              <span className="academy-muted">Đã tối ưu các môn hiện tại</span>
+            )}
+          </div>
+          <div className="academy-dash-item">
+            <span className="academy-kpi-label">Lịch học hôm nay ({DAY_LABELS[todayDow]})</span>
+            {todayStudySessions.length > 0 ? (
+              <div className="academy-today-pills">
+                {todayStudySessions.slice(0, 3).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className="academy-preset-chip font-mono"
+                    onClick={() => setSubTab("planner")}
+                    title={s.goal}
+                  >
+                    {s.startTime} {s.courseCode} ({s.pomodoroCount}p)
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setSubTab("planner")}
+              >
+                <CalendarClock size={13} /> Lập lịch tự học hôm nay
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Scope Bar & UIT Regulation Reference Toggle */}
       <div className="academy-toolbar">
@@ -530,6 +778,39 @@ export const AcademyHall = React.memo(function AcademyHall({
               <FileUp size={14} />
               {importing ? "Đang đọc bảng điểm..." : "Nhập bảng điểm (Excel/PDF/Ảnh · Ctrl+V)"}
             </button>
+
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={handleSyncFromCalendar}
+              id="btn-academy-sync-calendar"
+              title="Tái sử dụng danh sách môn & mã lớp từ Thiên Đạo Học Lịch"
+            >
+              <RefreshCw size={14} />
+              Đồng bộ từ Học Lịch
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setGradeViewMode((m) => (m === "excel" ? "cards" : "excel"))}
+              id="btn-academy-toggle-view"
+            >
+              <Table2 size={14} />
+              {gradeViewMode === "excel" ? "Dạng thẻ chi tiết" : "Dạng bảng Excel"}
+            </button>
+
+            {undoStack.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={handleUndoPlan}
+                id="btn-academy-undo"
+              >
+                <RotateCcw size={14} />
+                Hoàn tác phương án
+              </button>
+            )}
           </div>
 
           {/* AI Consent for Image/PDF Transcript */}
@@ -578,67 +859,149 @@ export const AcademyHall = React.memo(function AcademyHall({
               <div className="smart-review-head">
                 <strong>Xem trước {importPreview.length} môn trích xuất từ bảng điểm</strong>
                 <span className="smart-review-meta">
-                  Kiểm tra lại mã môn, tín chỉ và điểm trước khi thêm vào Học Phủ.
+                  Kiểm tra lại mã môn, điểm thành phần và trạng thái (Chính thức / Dự kiến / Chưa có) trước khi lưu. Ô trống được giữ nguyên null.
                 </span>
               </div>
-              <div className="academy-preview-list">
-                {importPreview.map((row, idx) => (
-                  <div className="academy-preview-row" key={idx}>
-                    <input
-                      type="text"
-                      className="input font-mono academy-mini-in"
-                      value={row.courseCode}
-                      onChange={(e) =>
-                        setImportPreview((prev) =>
-                          prev
-                            ? prev.map((r, i) => (i === idx ? { ...r, courseCode: e.target.value } : r))
-                            : null
-                        )
-                      }
-                    />
-                    <input
-                      type="text"
-                      className="input academy-mini-name"
-                      value={row.name}
-                      onChange={(e) =>
-                        setImportPreview((prev) =>
-                          prev
-                            ? prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r))
-                            : null
-                        )
-                      }
-                    />
-                    <input
-                      type="number"
-                      min={1}
-                      max={10}
-                      className="input font-mono academy-mini-cr"
-                      value={row.credits}
-                      onChange={(e) =>
-                        setImportPreview((prev) =>
-                          prev
-                            ? prev.map((r, i) =>
-                                i === idx ? { ...r, credits: Number(e.target.value) || 3 } : r
+              <div className="academy-excel-wrap">
+                <table className="academy-excel-table">
+                  <thead>
+                    <tr>
+                      <th>Học kỳ</th>
+                      <th>Mã môn</th>
+                      <th>Mã lớp</th>
+                      <th>Tên môn</th>
+                      <th>TC</th>
+                      <th>QT</th>
+                      <th>GK</th>
+                      <th>TH</th>
+                      <th>ĐA</th>
+                      <th>CK</th>
+                      <th>TK (10)</th>
+                      <th>Trạng thái</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {importPreview.map((row, idx) => (
+                      <tr key={idx}>
+                        <td>
+                          <input
+                            type="text"
+                            className="input academy-cell-in"
+                            value={row.semester}
+                            onChange={(e) =>
+                              setImportPreview((prev) =>
+                                prev ? prev.map((r, i) => (i === idx ? { ...r, semester: e.target.value } : r)) : null
                               )
-                            : null
-                        )
-                      }
-                    />
-                    <span className="font-mono academy-preview-score">
-                      {row.total10 !== null ? `TK: ${row.total10.toFixed(1)}` : "Chưa có TK"}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm icon-only-btn"
-                      onClick={() =>
-                        setImportPreview((prev) => (prev ? prev.filter((_, i) => i !== idx) : null))
-                      }
-                      aria-label="Bỏ dòng này"
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-                ))}
+                            }
+                          />
+                        </td>
+                        <td>
+                          <input
+                            type="text"
+                            className="input font-mono academy-cell-in"
+                            value={row.courseCode}
+                            onChange={(e) =>
+                              setImportPreview((prev) =>
+                                prev ? prev.map((r, i) => (i === idx ? { ...r, courseCode: e.target.value } : r)) : null
+                              )
+                            }
+                          />
+                        </td>
+                        <td>
+                          <input
+                            type="text"
+                            className="input font-mono academy-cell-in"
+                            placeholder="—"
+                            value={row.classCode ?? ""}
+                            onChange={(e) =>
+                              setImportPreview((prev) =>
+                                prev ? prev.map((r, i) => (i === idx ? { ...r, classCode: e.target.value || undefined } : r)) : null
+                              )
+                            }
+                          />
+                        </td>
+                        <td>
+                          <input
+                            type="text"
+                            className="input academy-cell-name"
+                            value={row.name}
+                            onChange={(e) =>
+                              setImportPreview((prev) =>
+                                prev ? prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r)) : null
+                              )
+                            }
+                          />
+                          {row.matchedCalendar && <span className="academy-cal-match">✓ Khớp Học Lịch</span>}
+                        </td>
+                        <td>
+                          <input
+                            type="number"
+                            min={1}
+                            max={10}
+                            className="input font-mono academy-cell-num"
+                            value={row.credits}
+                            onChange={(e) =>
+                              setImportPreview((prev) =>
+                                prev ? prev.map((r, i) => (i === idx ? { ...r, credits: Number(e.target.value) || 3 } : r)) : null
+                              )
+                            }
+                          />
+                        </td>
+                        {(["qt", "gk", "th", "da", "ck", "total10"] as const).map((field) => (
+                          <td key={field}>
+                            <input
+                              type="number"
+                              min={0}
+                              max={10}
+                              step={0.1}
+                              placeholder="—"
+                              className="input font-mono academy-cell-num"
+                              value={row[field] ?? ""}
+                              onChange={(e) => {
+                                const v = e.target.value === "" ? null : clampScore10(Number(e.target.value));
+                                setImportPreview((prev) =>
+                                  prev ? prev.map((r, i) => (i === idx ? { ...r, [field]: v } : r)) : null
+                                );
+                              }}
+                            />
+                          </td>
+                        ))}
+                        <td>
+                          <select
+                            className="input academy-cell-select"
+                            value={row.status}
+                            onChange={(e) =>
+                              setImportPreview((prev) =>
+                                prev
+                                  ? prev.map((r, i) =>
+                                      i === idx ? { ...r, status: e.target.value as TranscriptImportRow["status"] } : r
+                                    )
+                                  : null
+                              )
+                            }
+                          >
+                            <option value="official">Chính thức</option>
+                            <option value="projected">Dự kiến</option>
+                            <option value="pending">Chưa có</option>
+                          </select>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm icon-only-btn"
+                            onClick={() =>
+                              setImportPreview((prev) => (prev ? prev.filter((_, i) => i !== idx) : null))
+                            }
+                            aria-label="Bỏ dòng này"
+                          >
+                            <X size={13} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
               <div className="smart-banner-actions">
                 <button
@@ -737,13 +1100,210 @@ export const AcademyHall = React.memo(function AcademyHall({
             </form>
           )}
 
-          {/* Course List */}
+          {/* Course List / Excel Table */}
           {visibleCourses.length === 0 ? (
             <div className="academy-empty">
               <p>
-                Chưa có môn học nào. Bấm <strong>Thêm môn học</strong> hoặc{" "}
+                Chưa có môn học nào. Bấm <strong>Thêm môn học</strong>, <strong>Đồng bộ từ Học Lịch</strong> hoặc{" "}
                 <strong>Nhập bảng điểm (Excel/PDF/Ảnh · Ctrl+V)</strong> để bắt đầu tính GPA UIT & tối ưu mục tiêu!
               </p>
+            </div>
+          ) : gradeViewMode === "excel" ? (
+            <div className="academy-excel-wrap" id="academy-excel-table">
+              <table className="academy-excel-table">
+                <thead>
+                  <tr>
+                    <th>Mã môn</th>
+                    <th>Tên môn</th>
+                    <th>TC</th>
+                    <th>QT</th>
+                    <th>GK</th>
+                    <th>TH</th>
+                    <th>ĐA</th>
+                    <th>CK</th>
+                    <th>TK (10)</th>
+                    <th>Chữ / 4</th>
+                    <th>Mục tiêu</th>
+                    <th>Tự tin</th>
+                    <th>Trạng thái</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleCourses.map((c) => {
+                    const ev = report.evaluatedById[c.id];
+                    const rowClass =
+                      c.status === "official"
+                        ? "is-official-row"
+                        : c.aiSuggested
+                          ? "is-ai-row"
+                          : "is-pending-row";
+                    return (
+                      <tr key={c.id} className={rowClass}>
+                        <td>
+                          <span className="exam-code-badge font-mono">{c.courseCode}</span>
+                          {c.classCode && <div className="academy-sub-code font-mono">{c.classCode}</div>}
+                        </td>
+                        <td>
+                          <div className="academy-excel-name">{c.name}</div>
+                          <div className="academy-excel-meta">
+                            <span>{c.semester}</span>
+                            {c.aiSuggested && <span className="academy-ai-tag">AI đề xuất</span>}
+                            {c.excludedFromGpa && <span>Không tính GPA</span>}
+                          </div>
+                        </td>
+                        <td>
+                          <input
+                            type="number"
+                            min={1}
+                            max={10}
+                            disabled={c.locked}
+                            className="input font-mono academy-cell-num"
+                            value={c.credits}
+                            onChange={(e) =>
+                              updateCourse(c.id, (p) => ({
+                                ...p,
+                                credits: Math.max(1, Math.min(10, Math.round(Number(e.target.value) || 3))),
+                              }))
+                            }
+                          />
+                        </td>
+                        {(["qt", "gk", "th", "da", "ck"] as Array<keyof CourseComponentScores>).map((k) => (
+                          <td key={k}>
+                            <input
+                              type="number"
+                              min={0}
+                              max={10}
+                              step={0.1}
+                              placeholder="—"
+                              disabled={c.locked}
+                              title={`${k.toUpperCase()} (${c.weights[k]}%)`}
+                              className="input font-mono academy-cell-num"
+                              value={c.scores[k] ?? ""}
+                              onChange={(e) => {
+                                const v = e.target.value === "" ? null : clampScore10(Number(e.target.value));
+                                updateCourse(c.id, (p) => ({
+                                  ...p,
+                                  manualFinal10: null,
+                                  aiSuggested: false,
+                                  status: p.status === "pending" && v !== null ? "projected" : p.status,
+                                  scores: { ...p.scores, [k]: v },
+                                }));
+                              }}
+                            />
+                          </td>
+                        ))}
+                        <td>
+                          <input
+                            type="number"
+                            min={0}
+                            max={10}
+                            step={0.1}
+                            placeholder="—"
+                            disabled={c.locked}
+                            className={`input font-mono academy-cell-num ${c.aiSuggested ? "is-ai-cell" : ""}`}
+                            value={ev?.score10 ?? ""}
+                            onChange={(e) => {
+                              const v = e.target.value === "" ? null : round1(clampScore10(Number(e.target.value)));
+                              updateCourse(c.id, (p) => ({
+                                ...p,
+                                manualFinal10: v,
+                                aiSuggested: false,
+                                status: v === null ? "pending" : p.status === "pending" ? "projected" : p.status,
+                              }));
+                            }}
+                          />
+                        </td>
+                        <td className="font-mono academy-grade-cell">
+                          <strong>{ev?.letter ?? "—"}</strong>
+                          <small>{ev?.point4 !== null && ev?.point4 !== undefined ? ev.point4.toFixed(1) : ""}</small>
+                        </td>
+                        <td>
+                          <input
+                            type="number"
+                            min={0}
+                            max={10}
+                            step={0.1}
+                            placeholder="—"
+                            className="input font-mono academy-cell-num"
+                            value={c.targetScore10 ?? ""}
+                            onChange={(e) => {
+                              const v = e.target.value === "" ? null : round1(clampScore10(Number(e.target.value)));
+                              updateCourse(c.id, (p) => ({ ...p, targetScore10: v }));
+                            }}
+                          />
+                        </td>
+                        <td>
+                          <select
+                            className="input academy-cell-select"
+                            value={c.confidence ?? "medium"}
+                            onChange={(e) =>
+                              updateCourse(c.id, (p) => ({
+                                ...p,
+                                confidence: e.target.value as CourseConfidence,
+                              }))
+                            }
+                          >
+                            <option value="high">Cao</option>
+                            <option value="medium">TB</option>
+                            <option value="low">Thấp</option>
+                          </select>
+                        </td>
+                        <td>
+                          <select
+                            className="input academy-cell-select"
+                            value={c.status}
+                            onChange={(e) => {
+                              const st = e.target.value as UitCourseRecord["status"];
+                              updateCourse(c.id, (p) => ({
+                                ...p,
+                                status: st,
+                                locked: st === "official" ? true : p.locked,
+                                aiSuggested: st === "official" ? false : p.aiSuggested,
+                              }));
+                            }}
+                          >
+                            <option value="official">Chính thức</option>
+                            <option value="projected">Dự kiến</option>
+                            <option value="pending">Chưa có</option>
+                          </select>
+                        </td>
+                        <td>
+                          <div className="academy-cell-actions">
+                            <button
+                              type="button"
+                              className="icon-only-btn"
+                              onClick={() => updateCourse(c.id, (p) => ({ ...p, locked: !p.locked }))}
+                              title={c.locked ? "Mở khóa" : "Khóa điểm"}
+                            >
+                              {c.locked ? <Lock size={13} /> : <Unlock size={13} />}
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-only-btn"
+                              onClick={() => {
+                                setGradeViewMode("cards");
+                                setExpandedCourseId(c.id);
+                              }}
+                              title="Sửa trọng số %"
+                            >
+                              %
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-only-btn"
+                              onClick={() => handleDeleteCourse(c.id)}
+                              title="Xóa môn"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           ) : (
             <div className="academy-course-list" id="academy-course-list">
@@ -949,7 +1509,16 @@ export const AcademyHall = React.memo(function AcademyHall({
         </div>
       )}
 
-      {/* ==================== TAB 2: GPA TARGET OPTIMIZER ==================== */}
+      {/* ==================== TAB 2: TỶ TRỌNG HỌC PHẦN ==================== */}
+      {subTab === "weights" && (
+        <CourseWeightsTab
+          courses={courses}
+          onUpdateCourse={updateCourse}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* ==================== TAB 3: GPA TARGET OPTIMIZER ==================== */}
       {subTab === "optimizer" && (
         <div className="academy-optimizer-pane" id="academy-optimizer-pane">
           <div className={`smart-cal-banner ${optimizer.feasible ? "is-success" : "is-error"}`}>
@@ -957,7 +1526,44 @@ export const AcademyHall = React.memo(function AcademyHall({
               {optimizer.feasible ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
               <strong>{optimizer.reason}</strong>
             </div>
+            <div className="smart-banner-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => void handleAskAiStrategy()}
+                disabled={aiStrategyBusy || courses.length === 0}
+                id="btn-quansu-recommend"
+              >
+                <Sparkles size={14} />
+                {aiStrategyBusy ? "Quân Sư đang phân tích..." : "Quân Sư đề xuất"}
+              </button>
+              {undoStack.length > 0 && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={handleUndoPlan}>
+                  <RotateCcw size={14} /> Hoàn tác phương án
+                </button>
+              )}
+            </div>
           </div>
+
+          {aiStrategyCache && (
+            <div className="academy-ai-strategy-box">
+              <div className="academy-ai-strategy-head">
+                <strong>
+                  <Bot size={14} /> Phân tích từ Thiên Đạo Quân Sư (
+                  {aiStrategyCache.usedAi ? "Gemini AI" : "Thuật toán UIT nội bộ"})
+                </strong>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm icon-only-btn"
+                  onClick={() => setAiStrategyCache(null)}
+                  aria-label="Đóng phân tích"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+              <pre className="academy-ai-strategy-text">{aiStrategyCache.text}</pre>
+            </div>
+          )}
 
           {(optimizer.highImpactCourses.length > 0 || optimizer.nearThresholdCourses.length > 0) && (
             <div className="academy-insights-grid">
@@ -1010,27 +1616,51 @@ export const AcademyHall = React.memo(function AcademyHall({
                     </div>
                     <div className="academy-plan-gpa font-mono">
                       <strong>{plan.achievedGpa4.toFixed(2)}</strong>
-                      <small>{plan.meetsTarget ? "Đạt mục tiêu" : "Tối đa khả thi"}</small>
+                      <small>
+                        {plan.meetsTarget ? "Đạt mục tiêu" : "Tối đa khả thi"} · Dự phòng{" "}
+                        {plan.bufferToTarget >= 0 ? `+${plan.bufferToTarget.toFixed(2)}` : plan.bufferToTarget.toFixed(2)}
+                      </small>
                     </div>
                   </div>
 
                   <div className="academy-plan-table">
                     {plan.proposals.map((p) => (
-                      <div className="academy-plan-row" key={p.courseId}>
-                        <span className="exam-code-badge font-mono">{p.courseCode}</span>
-                        <span className="academy-plan-cname">
-                          {p.name} ({p.credits} TC)
-                        </span>
-                        <span className="font-mono">
-                          <strong>{p.targetScore10.toFixed(1)}</strong> ({p.targetLetter})
-                        </span>
-                        <span className="font-mono academy-plan-ck">
-                          {p.requiredFinalScore !== null
-                            ? p.feasibleFinal
-                              ? `CK ≥ ${p.requiredFinalScore.toFixed(1)}`
-                              : `CK > 10`
-                            : "—"}
-                        </span>
+                      <div className="academy-plan-row-wrap" key={p.courseId}>
+                        <div className="academy-plan-row">
+                          <span className="exam-code-badge font-mono">{p.courseCode}</span>
+                          <span className="academy-plan-cname">
+                            {p.name} ({p.credits} TC)
+                          </span>
+                          <span className="font-mono">
+                            <strong>{p.targetScore10.toFixed(1)}</strong> ({p.targetLetter})
+                          </span>
+                          <span className={`academy-diff-pill is-${p.difficulty === "Dễ" ? "easy" : p.difficulty === "Khó" || p.difficulty === "Rất khó" ? "hard" : "med"}`}>
+                            {p.difficulty}
+                          </span>
+                        </div>
+                        <div className="academy-plan-subrow">
+                          {p.hasValidWeights && p.missingComponents.length > 0 ? (
+                            <span className="font-mono">
+                              Cần ở ô trống:{" "}
+                              {p.missingComponents
+                                .map((m) => `${m.key.toUpperCase()} ≥ ${m.neededScore?.toFixed(1) ?? "—"}`)
+                                .join(" · ")}
+                            </span>
+                          ) : !p.hasValidWeights ? (
+                            <span className="academy-warn-txt">
+                              Thiếu trọng số chuẩn 100% — bổ sung trọng số để tính điểm thành phần
+                            </span>
+                          ) : (
+                            <span className="font-mono">
+                              {p.requiredFinalScore !== null
+                                ? p.feasibleFinal
+                                  ? `CK ≥ ${p.requiredFinalScore.toFixed(1)}`
+                                  : "CK > 10"
+                                : "Đã đủ thành phần"}
+                            </span>
+                          )}
+                          <span className="academy-muted"> · {p.rationale}</span>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1055,7 +1685,26 @@ export const AcademyHall = React.memo(function AcademyHall({
         </div>
       )}
 
-      {/* ==================== TAB 3: AI QUÂN SƯ ==================== */}
+      {/* ==================== TAB 4: STUDY PLANNER ==================== */}
+      {subTab === "planner" && (
+        <StudyPlannerTab
+          userId={user.id}
+          courses={courses}
+          examDeadlines={user.preferences.examDeadlines ?? []}
+          profile={studyProfile}
+          onSaveProfile={persistStudyProfile}
+          onStartPomodoro={(subjectCode, plannedMinutes, goalText) => {
+            if (onStartPomodoro) {
+              onStartPomodoro(subjectCode, plannedMinutes, goalText);
+            } else {
+              onNotify(`Đã chọn môn ${subjectCode} (${plannedMinutes} phút). Mở Tĩnh Tâm Đàn để bắt đầu!`);
+            }
+          }}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* ==================== TAB 4: AI QUÂN SƯ ==================== */}
       {subTab === "advisor" && (
         <AiAdvisorChat
           userId={user.id}
@@ -1063,6 +1712,20 @@ export const AcademyHall = React.memo(function AcademyHall({
           targetGpa4={targetGpa4}
           scope={scope}
           onApplyPlan={handleApplyPlan}
+          onApplyStudyPlan={(sessions: StudySessionSlot[], mode: StudyMode, freeHoursPerDay: number, title: string) => {
+            persistStudyProfile({
+              ...studyProfile,
+              mode,
+              freeHoursPerDay,
+              sessions,
+              updatedAt: new Date().toISOString(),
+            });
+            onNotify(`Đã áp dụng "${title}" (${sessions.length} buổi) vào Thời khóa biểu tự học.`);
+          }}
+          initialHistory={user.preferences.advisorChatHistory as AdvisorMessage[] | undefined}
+          onSaveHistory={(hist) => {
+            void onUpdatePreferences({ advisorChatHistory: hist });
+          }}
         />
       )}
     </section>

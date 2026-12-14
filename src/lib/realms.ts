@@ -317,6 +317,26 @@ export interface UserPreferences {
   smartCalendarRateWindow?: SmartCalendarRateWindow;
   gpaProfile?: import("./uitGpaEngine").UitGpaProfile;
   aiAdvisorRateWindow?: SmartCalendarRateWindow;
+  studyPlannerProfile?: import("./studyPlannerEngine").StudyPlannerProfile;
+  advisorChatHistory?: Array<{
+    id: string;
+    role: "user" | "assistant";
+    content: string;
+    usedAi?: boolean;
+    modelUsed?: string;
+    createdAt: string;
+  }>;
+  verifiedWeightsCache?: Record<
+    string,
+    {
+      components: Array<{ name: string; weight: number; isFinal?: boolean }>;
+      sourceTitle?: string;
+      sourceUrl?: string;
+      syllabusVersion?: string;
+      status: "grounded_verified" | "syllabus_ai";
+      verifiedAt: string;
+    }
+  >;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {

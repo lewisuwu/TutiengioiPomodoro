@@ -9,6 +9,7 @@ import {
   Drama,
   Gem,
   PawPrint,
+  Sparkles,
   X,
 } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -253,11 +254,15 @@ export function ExpandedVisuals({
   session,
   onUpdatePreferences,
   onPreview,
+  onOpenThienCo,
+  thienCoActive,
 }: {
   user: UserProfile;
   session: FocusSessionItem | null;
   onUpdatePreferences?: (partial: Record<string, unknown>, immediate?: boolean) => Promise<void>;
   onPreview: (major: number, outcome: "success" | "fail") => void;
+  onOpenThienCo?: () => void;
+  thienCoActive?: boolean;
 }) {
   const key = "v16." + user.id,
     realm = Math.max(1, user.realm.majorIndex),
@@ -829,10 +834,24 @@ export function ExpandedVisuals({
               if (i === 6 && !canPresent) return null;
               const Icon = icons[i];
               return (
-                <button data-panel={i} key={name} onClick={() => open(i)}>
-                  <Icon size={15} />
-                  {name}
-                </button>
+                <React.Fragment key={name}>
+                  <button data-panel={i} onClick={() => open(i)}>
+                    <Icon size={15} />
+                    {name}
+                  </button>
+                  {i === 4 && onOpenThienCo && (
+                    <button
+                      type="button"
+                      id="nav-thienco-bar"
+                      className={thienCoActive ? "is-active" : undefined}
+                      onClick={onOpenThienCo}
+                      title="Thiên Cơ Các — UIT GPA & AI Quân Sư"
+                    >
+                      <Sparkles size={15} />
+                      Thiên cơ
+                    </button>
+                  )}
+                </React.Fragment>
               );
             })}
           </>

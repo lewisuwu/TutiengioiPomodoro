@@ -67,6 +67,25 @@ export const DEFAULT_UIT_WEIGHTS: CourseComponentWeights = {
 
 export type CourseScoreStatus = "official" | "projected" | "pending";
 
+export type CourseConfidence = "high" | "medium" | "low";
+
+export interface EvaluationComponentItem {
+  id: string;
+  name: string;
+  weight: number; // % (0..100)
+  score: number | null; // 0..10 or null
+  isFinal?: boolean;
+}
+
+export interface WeightSourceMeta {
+  status: "unconfigured" | "manual" | "syllabus_ai" | "grounded_verified";
+  sourceTitle?: string;
+  sourceUrl?: string;
+  syllabusVersion?: string;
+  verifiedAt?: string;
+  userConfirmed?: boolean;
+}
+
 export interface UitCourseRecord {
   id: string;
   semester: string; // e.g., "HK1 2025-2026"
@@ -81,7 +100,13 @@ export interface UitCourseRecord {
   isImprovement?: boolean;
   weights: CourseComponentWeights;
   scores: CourseComponentScores;
+  customComponents?: EvaluationComponentItem[]; // Per-course custom evaluation components (takes precedence over default 5-field weights)
+  weightMeta?: WeightSourceMeta;
   manualFinal10?: number | null; // Direct total score (used when transcript only has total score)
+  targetScore10?: number | null; // Per-course target score (scale 10)
+  confidence?: CourseConfidence; // Student confidence level for optimizer & planner
+  aiSuggested?: boolean; // True when current projected scores came from AI/Optimizer plan
+  proposedPlanLabel?: string; // Label of applied plan
   note?: string;
 }
 
@@ -137,6 +162,14 @@ export interface FullGpaReport {
   evaluatedById: Record<string, EvaluatedCourse>;
 }
 
+export interface MissingComponentTarget {
+  key: string;
+  label: string;
+  weightPct: number;
+  neededScore: number | null;
+  feasible: boolean;
+}
+
 export interface OptimizerCourseProposal {
   courseId: string;
   courseCode: string;
@@ -148,6 +181,10 @@ export interface OptimizerCourseProposal {
   targetLetter: UitLetterGrade;
   requiredFinalScore: number | null; // Minimum Cuối kỳ needed based on known non-final components
   feasibleFinal: boolean;
+  hasValidWeights: boolean;
+  missingComponents: MissingComponentTarget[];
+  difficulty: "Dễ" | "Trung bình" | "Khó" | "Rất khó";
+  rationale: string;
 }
 
 export interface OptimizerPlan {
@@ -156,6 +193,7 @@ export interface OptimizerPlan {
   subtitle: string;
   achievedGpa4: number;
   achievedGpa10: number;
+  bufferToTarget: number; // achievedGpa4 - targetGpa4
   meetsTarget: boolean;
   proposals: OptimizerCourseProposal[];
 }
@@ -222,59 +260,71 @@ export function classifyGpa4(gpa4: number): string {
   return "Kém";
 }
 
-function normalizeWeights(w: CourseComponentWeights): {
-  qt: number;
-  gk: number;
-  th: number;
-  da: number;
-  ck: number;
-  total: number;
+export function getEffectiveComponents(course: UitCourseRecord): {
+  items: Array<{ id: string; label: string; weightPct: number; ratio: number; val: number | null; isFinal: boolean }>;
+  totalWeight: number;
+  hasValidWeights: boolean;
 } {
-  const qt = Math.max(0, Number(w.qt) || 0);
-  const gk = Math.max(0, Number(w.gk) || 0);
-  const th = Math.max(0, Number(w.th) || 0);
-  const da = Math.max(0, Number(w.da) || 0);
-  const ck = Math.max(0, Number(w.ck) || 0);
-  const total = qt + gk + th + da + ck;
-  if (total <= 0) {
-    return { qt: 0.2, gk: 0.2, th: 0.2, da: 0, ck: 0.4, total: 100 };
+  if (Array.isArray(course.customComponents) && course.customComponents.length > 0) {
+    const totalWeight = course.customComponents.reduce((s, c) => s + Math.max(0, Number(c.weight) || 0), 0);
+    const hasValidWeights = Math.abs(totalWeight - 100) <= 1;
+    const items = course.customComponents.map((c) => {
+      const w = Math.max(0, Number(c.weight) || 0);
+      return {
+        id: c.id,
+        label: c.name,
+        weightPct: w,
+        ratio: totalWeight > 0 ? w / totalWeight : 0,
+        val: c.score !== null && Number.isFinite(c.score) ? clampScore10(c.score) : null,
+        isFinal: Boolean(c.isFinal) || /cuoi ky|final|\bck\b/i.test(c.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")),
+      };
+    });
+    return { items, totalWeight, hasValidWeights };
   }
+
+  const raw: Array<{ id: keyof CourseComponentScores; label: string; w: number; val: number | null; isFinal: boolean }> = [
+    { id: "qt", label: "Quá trình", w: Math.max(0, Number(course.weights.qt) || 0), val: course.scores.qt, isFinal: false },
+    { id: "gk", label: "Giữa kỳ", w: Math.max(0, Number(course.weights.gk) || 0), val: course.scores.gk, isFinal: false },
+    { id: "th", label: "Thực hành", w: Math.max(0, Number(course.weights.th) || 0), val: course.scores.th, isFinal: false },
+    { id: "da", label: "Đồ án", w: Math.max(0, Number(course.weights.da) || 0), val: course.scores.da, isFinal: false },
+    { id: "ck", label: "Cuối kỳ", w: Math.max(0, Number(course.weights.ck) || 0), val: course.scores.ck, isFinal: true },
+  ];
+  const totalWeight = raw.reduce((s, r) => s + r.w, 0);
+  const hasValidWeights = Math.abs(totalWeight - 100) <= 1;
   return {
-    qt: qt / total,
-    gk: gk / total,
-    th: th / total,
-    da: da / total,
-    ck: ck / total,
-    total,
+    items: raw.map((r) => ({
+      id: r.id,
+      label: r.label,
+      weightPct: r.w,
+      ratio: totalWeight > 0 ? r.w / totalWeight : 0,
+      val: r.val !== null && Number.isFinite(r.val) ? clampScore10(r.val) : null,
+      isFinal: r.isFinal,
+    })),
+    totalWeight,
+    hasValidWeights,
   };
 }
 
 /**
  * Compute required Cuối kỳ score (0..10) to achieve `targetTotal10` (after 1-decimal rounding).
- * Uses `targetTotal10 - 0.05` boundary so rounding to 1 decimal reaches `targetTotal10` cleanly,
- * then rounds up to 1 decimal for safe student planning.
  */
 export function computeRequiredFinalScore(
   course: UitCourseRecord,
   targetTotal10: number
 ): { required: number | null; feasible: boolean } {
-  const nw = normalizeWeights(course.weights);
-  if (nw.ck <= 0.0001) {
+  const { items, hasValidWeights } = getEffectiveComponents(course);
+  if (!hasValidWeights) {
+    return { required: null, feasible: true };
+  }
+  const finalRatio = items.filter((p) => p.isFinal).reduce((s, p) => s + p.ratio, 0);
+  if (finalRatio <= 0.0001) {
     return { required: null, feasible: false };
   }
 
-  // Known non-final components (if a non-final component is null, assume 0 for worst-case or use known only)
-  const nonFinalParts: Array<{ ratio: number; val: number | null }> = [
-    { ratio: nw.qt, val: course.scores.qt },
-    { ratio: nw.gk, val: course.scores.gk },
-    { ratio: nw.th, val: course.scores.th },
-    { ratio: nw.da, val: course.scores.da },
-  ];
-
   let knownNonFinalSum = 0;
   let missingNonFinalWeight = 0;
-  for (const p of nonFinalParts) {
-    if (p.ratio <= 0) continue;
+  for (const p of items) {
+    if (p.isFinal || p.ratio <= 0) continue;
     if (p.val !== null && Number.isFinite(p.val)) {
       knownNonFinalSum += clampScore10(p.val) * p.ratio;
     } else {
@@ -282,9 +332,8 @@ export function computeRequiredFinalScore(
     }
   }
 
-  // If non-final components are missing, assume they score at targetTotal10 so the required final stays realistic
   const assumedNonFinalSum = knownNonFinalSum + missingNonFinalWeight * clampScore10(targetTotal10);
-  const rawNeeded = (targetTotal10 - 0.049 - assumedNonFinalSum) / nw.ck;
+  const rawNeeded = (targetTotal10 - 0.049 - assumedNonFinalSum) / finalRatio;
 
   if (rawNeeded <= 0) return { required: 0, feasible: true };
   if (rawNeeded > 10.0) return { required: round1(rawNeeded), feasible: false };
@@ -292,27 +341,22 @@ export function computeRequiredFinalScore(
 }
 
 export function evaluateCourse(course: UitCourseRecord): EvaluatedCourse {
-  const nw = normalizeWeights(course.weights);
-  const parts: Array<{ key: keyof CourseComponentScores; ratio: number; val: number | null }> = [
-    { key: "qt", ratio: nw.qt, val: course.scores.qt },
-    { key: "gk", ratio: nw.gk, val: course.scores.gk },
-    { key: "th", ratio: nw.th, val: course.scores.th },
-    { key: "da", ratio: nw.da, val: course.scores.da },
-    { key: "ck", ratio: nw.ck, val: course.scores.ck },
-  ];
+  const { items, totalWeight } = getEffectiveComponents(course);
 
   let knownWeightedSum = 0;
   let knownWeight = 0;
   let nonFinalKnownSum = 0;
   let missingWeight = 0;
+  let finalWeightRatio = 0;
 
-  for (const p of parts) {
+  for (const p of items) {
     if (p.ratio <= 0) continue;
+    if (p.isFinal) finalWeightRatio += p.ratio;
     if (p.val !== null && Number.isFinite(p.val)) {
       const clamped = clampScore10(p.val);
       knownWeightedSum += clamped * p.ratio;
       knownWeight += p.ratio;
-      if (p.key !== "ck") nonFinalKnownSum += clamped * p.ratio;
+      if (!p.isFinal) nonFinalKnownSum += clamped * p.ratio;
     } else {
       missingWeight += p.ratio;
     }
@@ -322,24 +366,20 @@ export function evaluateCourse(course: UitCourseRecord): EvaluatedCourse {
   if (course.manualFinal10 !== null && course.manualFinal10 !== undefined && Number.isFinite(course.manualFinal10)) {
     score10 = round1(clampScore10(course.manualFinal10));
   } else if (knownWeight > 0) {
-    // If all active weighted components are filled -> exact weighted sum; else partial projection normalized or raw
     score10 =
       missingWeight <= 0.0001
         ? round1(clampScore10(knownWeightedSum))
         : round1(clampScore10(knownWeightedSum / knownWeight));
   }
 
-  // Max reachable 10-point score respecting locked/already-known non-final components
   let maxReachable10 = 10.0;
   if (course.locked || course.status === "official") {
     maxReachable10 = score10 ?? 10.0;
   } else if (course.manualFinal10 !== null && course.manualFinal10 !== undefined) {
     maxReachable10 = 10.0;
-  } else {
-    // Assume any missing components (including CK if not locked) can still reach 10.0;
-    // known non-final components constrain the ceiling!
-    const nonFinalKnownWeight = parts
-      .filter((p) => p.key !== "ck" && p.ratio > 0 && p.val !== null && Number.isFinite(p.val))
+  } else if (totalWeight > 0) {
+    const nonFinalKnownWeight = items
+      .filter((p) => !p.isFinal && p.ratio > 0 && p.val !== null && Number.isFinite(p.val))
       .reduce((acc, p) => acc + p.ratio, 0);
     const remainingForMax = Math.max(0, 1 - nonFinalKnownWeight);
     maxReachable10 = round1(clampScore10(nonFinalKnownSum + remainingForMax * 10));
@@ -350,7 +390,6 @@ export function evaluateCourse(course: UitCourseRecord): EvaluatedCourse {
 
   let nextTier: EvaluatedCourse["nextTier"] = null;
   if (score10 !== null && score10 < 9.0) {
-    // Find the lowest UIT tier strictly above current tier
     const currentIdx = UIT_GRADE_TABLE.findIndex((t) => score10! >= t.min10);
     if (currentIdx > 0) {
       const target = UIT_GRADE_TABLE[currentIdx - 1];
@@ -373,8 +412,8 @@ export function evaluateCourse(course: UitCourseRecord): EvaluatedCourse {
     letter: tier ? tier.letter : null,
     label: tier ? tier.label : "Chưa có điểm",
     passed: tier ? tier.passed : null,
-    weightTotal: nw.total,
-    finalWeightRatio: nw.ck,
+    weightTotal: totalWeight,
+    finalWeightRatio,
     knownWeightedSum: round2(knownWeightedSum),
     maxReachable10,
     minFinalForPass: passCalc.feasible ? passCalc.required : null,
@@ -529,6 +568,105 @@ const PASSING_TIERS_ASC: readonly UitGradeTier[] = [
   UIT_GRADE_TABLE[0], // A+ (9.0 -> 4.0)
 ];
 
+const COMPONENT_LABELS: Array<{ key: keyof CourseComponentScores; label: string }> = [
+  { key: "qt", label: "Quá trình" },
+  { key: "gk", label: "Giữa kỳ" },
+  { key: "th", label: "Thực hành" },
+  { key: "da", label: "Đồ án" },
+  { key: "ck", label: "Cuối kỳ" },
+];
+
+export function computeMissingComponentTargets(
+  course: UitCourseRecord,
+  targetTotal10: number
+): { hasValidWeights: boolean; missingComponents: MissingComponentTarget[] } {
+  const { items, hasValidWeights } = getEffectiveComponents(course);
+  if (!hasValidWeights) {
+    return { hasValidWeights: false, missingComponents: [] };
+  }
+
+  let knownWeightedSum = 0;
+  const missing: Array<{ key: string; label: string; weightPct: number }> = [];
+
+  for (const item of items) {
+    if (item.weightPct <= 0) continue;
+    if (item.val !== null && Number.isFinite(item.val)) {
+      knownWeightedSum += clampScore10(item.val) * (item.weightPct / 100);
+    } else {
+      missing.push({ key: item.id, label: item.label, weightPct: item.weightPct });
+    }
+  }
+
+  const missingWeightRatio = missing.reduce((s, m) => s + m.weightPct / 100, 0);
+  if (missingWeightRatio <= 0.0001) {
+    return { hasValidWeights: true, missingComponents: [] };
+  }
+
+  const rawNeeded = (targetTotal10 - 0.049 - knownWeightedSum) / missingWeightRatio;
+  const clampedNeeded =
+    rawNeeded <= 0 ? 0 : rawNeeded > 10 ? round1(rawNeeded) : Math.min(10, Math.ceil(rawNeeded * 10) / 10);
+  const feasible = rawNeeded <= 10.0;
+
+  return {
+    hasValidWeights: true,
+    missingComponents: missing.map((m) => ({
+      key: m.key,
+      label: m.label,
+      weightPct: m.weightPct,
+      neededScore: clampedNeeded,
+      feasible,
+    })),
+  };
+}
+
+function buildCourseProposal(
+  ev: EvaluatedCourse,
+  targetScore10: number,
+  daysLeft?: number
+): OptimizerCourseProposal {
+  const actualTier = convertUitScore10(targetScore10);
+  const reqFinal = computeRequiredFinalScore(ev.course, targetScore10);
+  const { hasValidWeights, missingComponents } = computeMissingComponentTargets(ev.course, targetScore10);
+
+  const delta = ev.score10 !== null ? targetScore10 - ev.score10 : targetScore10 - 6.0;
+  const ckNeed = reqFinal.required ?? targetScore10;
+  const conf = ev.course.confidence ?? "medium";
+
+  let difficulty: OptimizerCourseProposal["difficulty"] = "Trung bình";
+  if (!reqFinal.feasible || ckNeed > 9.3 || (delta > 2.2 && conf === "low")) {
+    difficulty = "Rất khó";
+  } else if (ckNeed >= 8.3 || delta >= 1.4 || (conf === "low" && targetScore10 >= 7.5)) {
+    difficulty = "Khó";
+  } else if (ckNeed <= 6.5 && delta <= 0.5 && conf !== "low") {
+    difficulty = "Dễ";
+  }
+
+  const reasons: string[] = [];
+  if (ev.course.credits >= 4) reasons.push(`${ev.course.credits} TC (ảnh hưởng GPA cao)`);
+  if (ev.nextTier && ev.nextTier.delta10 <= 0.5) reasons.push(`gần ngưỡng ${ev.nextTier.letter}`);
+  if (daysLeft !== undefined && daysLeft >= 0 && daysLeft <= 10) reasons.push(`còn ${daysLeft} ngày thi`);
+  if (conf === "high") reasons.push("tự tin cao");
+  else if (conf === "low") reasons.push("môn khó/tự tin thấp");
+  if (!hasValidWeights) reasons.push("thiếu trọng số chuẩn 100%");
+
+  return {
+    courseId: ev.course.id,
+    courseCode: ev.course.courseCode,
+    name: ev.course.name,
+    credits: ev.course.credits,
+    currentScore10: ev.score10,
+    targetScore10,
+    targetPoint4: actualTier.point4,
+    targetLetter: actualTier.letter,
+    requiredFinalScore: reqFinal.required,
+    feasibleFinal: reqFinal.feasible,
+    hasValidWeights,
+    missingComponents,
+    difficulty,
+    rationale: reasons.length > 0 ? reasons.join(" · ") : "Phân bổ tối ưu theo tín chỉ",
+  };
+}
+
 function buildStrategyPlan(params: {
   id: "safe" | "balanced" | "breakthrough";
   title: string;
@@ -537,8 +675,9 @@ function buildStrategyPlan(params: {
   allScopeCourses: EvaluatedCourse[];
   editableCourses: EvaluatedCourse[];
   deduplicate: boolean;
+  examDaysByCourseKey?: Record<string, number>;
 }): OptimizerPlan {
-  const { id, title, subtitle, allScopeCourses, editableCourses, deduplicate } = params;
+  const { id, title, subtitle, allScopeCourses, editableCourses, deduplicate, examDaysByCourseKey } = params;
   const effectiveGoal4 =
     id === "breakthrough" ? Math.min(4.0, round2(params.targetGpa4 + 0.15)) : params.targetGpa4;
 
@@ -562,14 +701,11 @@ function buildStrategyPlan(params: {
       }
     }
     if (id === "safe") {
-      // Start at C (5.0) or current passing grade (whichever is lower if above C, to find minimum effort? Actually keep >= C)
       tierIndexById.set(ev.course.id, Math.min(maxIdx, Math.max(0, startIdx)));
     } else if (id === "balanced") {
-      // Start near the tier matching targetGpa4 - 0.5, clamped to [0, maxIdx]
       const baseIdx = Math.max(0, Math.min(maxIdx, Math.floor((params.targetGpa4 - 2.0) / 0.5)));
       tierIndexById.set(ev.course.id, Math.min(maxIdx, Math.max(startIdx, baseIdx)));
     } else {
-      // Breakthrough: start one tier higher when reachable
       const baseIdx = Math.max(0, Math.min(maxIdx, Math.ceil((effectiveGoal4 - 2.0) / 0.5)));
       tierIndexById.set(ev.course.id, Math.min(maxIdx, Math.max(startIdx, baseIdx)));
     }
@@ -612,17 +748,15 @@ function buildStrategyPlan(params: {
       const nextTier = PASSING_TIERS_ASC[curIdx + 1];
       const credits = Math.max(1, ev.course.credits);
       const distFromCurrent = Math.max(0.1, nextTier.min10 - (ev.score10 ?? 5.0));
+      const confBonus = ev.course.confidence === "high" ? 1.5 : ev.course.confidence === "low" ? -1.5 : 0;
 
       let priority: number;
       if (id === "safe") {
-        // Prioritize lower target tiers & smallest jump from current score
-        priority = credits * 2 - curIdx * 3 - distFromCurrent;
+        priority = credits * 2 - curIdx * 3 - distFromCurrent + confBonus;
       } else if (id === "balanced") {
-        // Favor lifting the lowest-tier courses first so effort is evenly balanced
-        priority = (4 - curIdx) * 4 + credits * 1.5 - distFromCurrent * 0.5;
+        priority = (4 - curIdx) * 4 + credits * 1.5 - distFromCurrent * 0.5 + confBonus * 0.6;
       } else {
-        // Breakthrough: push highest-credit courses to A / A+
-        priority = credits * 4 + (curIdx >= 2 ? 2 : 0) - distFromCurrent * 0.3;
+        priority = credits * 4 + (curIdx >= 2 ? 2 : 0) - distFromCurrent * 0.3 + confBonus;
       }
 
       if (priority > bestScore) {
@@ -635,7 +769,7 @@ function buildStrategyPlan(params: {
     tierIndexById.set(bestCourseId, (tierIndexById.get(bestCourseId) ?? 0) + 1);
   }
 
-  // For "safe" and "balanced", trim any unnecessary over-allocation if we exceeded targetGpa4 by a lot
+  // For "safe", trim any unnecessary over-allocation if we exceeded targetGpa4
   if (id === "safe") {
     for (let step = 0; step < editableCourses.length * 4; step++) {
       let trimmed = false;
@@ -658,20 +792,10 @@ function buildStrategyPlan(params: {
     const idx = tierIndexById.get(ev.course.id) ?? 0;
     const tier = PASSING_TIERS_ASC[idx];
     const targetScore10 = round1(Math.min(10, Math.min(ev.maxReachable10, tier.min10)));
-    const actualTier = convertUitScore10(targetScore10);
-    const reqFinal = computeRequiredFinalScore(ev.course, targetScore10);
-    return {
-      courseId: ev.course.id,
-      courseCode: ev.course.courseCode,
-      name: ev.course.name,
-      credits: ev.course.credits,
-      currentScore10: ev.score10,
-      targetScore10,
-      targetPoint4: actualTier.point4,
-      targetLetter: actualTier.letter,
-      requiredFinalScore: reqFinal.required,
-      feasibleFinal: reqFinal.feasible,
-    };
+    const daysLeft =
+      examDaysByCourseKey?.[normalizeCourseCodeKey(ev.course.classCode ?? "")] ??
+      examDaysByCourseKey?.[normalizeCourseCodeKey(ev.course.courseCode)];
+    return buildCourseProposal(ev, targetScore10, daysLeft);
   });
 
   return {
@@ -680,6 +804,7 @@ function buildStrategyPlan(params: {
     subtitle,
     achievedGpa4: finalSummary.gpa4,
     achievedGpa10: finalSummary.gpa10,
+    bufferToTarget: round2(finalSummary.gpa4 - params.targetGpa4),
     meetsTarget: finalSummary.gpa4 >= params.targetGpa4 - 1e-6,
     proposals,
   };
@@ -689,6 +814,7 @@ export function optimizeGpaTarget(params: {
   courses: UitCourseRecord[];
   targetGpa4: number;
   scope?: "cumulative" | string;
+  examDaysByCourseKey?: Record<string, number>;
 }): TargetOptimizerResult {
   const scope = params.scope ?? "cumulative";
   const targetGpa4 = Math.max(0, Math.min(4.0, round2(params.targetGpa4)));
@@ -776,6 +902,7 @@ export function optimizeGpaTarget(params: {
             allScopeCourses: evaluated,
             editableCourses: editable,
             deduplicate,
+            examDaysByCourseKey: params.examDaysByCourseKey,
           }),
           buildStrategyPlan({
             id: "balanced",
@@ -785,6 +912,7 @@ export function optimizeGpaTarget(params: {
             allScopeCourses: evaluated,
             editableCourses: editable,
             deduplicate,
+            examDaysByCourseKey: params.examDaysByCourseKey,
           }),
           buildStrategyPlan({
             id: "breakthrough",
@@ -794,6 +922,7 @@ export function optimizeGpaTarget(params: {
             allScopeCourses: evaluated,
             editableCourses: editable,
             deduplicate,
+            examDaysByCourseKey: params.examDaysByCourseKey,
           }),
         ]
       : [];
@@ -876,22 +1005,9 @@ export function verifyAiProposedPlan(params: {
 
     const ev = evaluateCourse(target);
     const clamped10 = round1(Math.min(10, Math.min(ev.maxReachable10, clampScore10(item.targetScore10))));
-    const tier = convertUitScore10(clamped10);
-    const req = computeRequiredFinalScore(target, clamped10);
 
     overrideById.set(target.id, clamped10);
-    validProposals.push({
-      courseId: target.id,
-      courseCode: target.courseCode,
-      name: target.name,
-      credits: target.credits,
-      currentScore10: ev.score10,
-      targetScore10: clamped10,
-      targetPoint4: tier.point4,
-      targetLetter: tier.letter,
-      requiredFinalScore: req.required,
-      feasibleFinal: req.feasible,
-    });
+    validProposals.push(buildCourseProposal(ev, clamped10));
   }
 
   const scoped =
