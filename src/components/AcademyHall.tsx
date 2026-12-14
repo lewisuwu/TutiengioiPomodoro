@@ -4,11 +4,14 @@ import React, { useCallback, useMemo, useRef, useState } from "react";
 import { getVietnamDateKey, type ExamDeadlineItem } from "@/lib/realms";
 import type { UserProfile } from "@/lib/types";
 import {
-  applyAddOnlyImport,
+  applySafeMergeImport,
   ASSESSMENT_TYPE_LABELS,
   clampScore10,
-  classifyAddOnlyImportBatch,
+  classifySafeMergeImportBatch,
   computeFullGpaReport,
+  findDuplicateCourseGroups,
+  mergeDuplicateCourseGroups,
+  normalizeSemesterLabel,
   optimizeGpaTarget,
   round1,
   UIT_GRADE_TABLE,
@@ -201,10 +204,21 @@ export const AcademyHall = React.memo(function AcademyHall({
   const [importConsentNotice, setImportConsentNotice] = useState<string | null>(null);
   const [importPreview, setImportPreview] = useState<TranscriptImportRow[] | null>(null);
   const [importImageCount, setImportImageCount] = useState<number>(0);
+  const [committingImport, setCommittingImport] = useState(false);
+  const [overwriteConflictIds, setOverwriteConflictIds] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const defaultAcademicSemester = useMemo(
+    () =>
+      normalizeSemesterLabel(
+        user.preferences.academicKnowledge?.profile.semester || newSemester || "HK1 2026-2027",
+        "HK1 2026-2027"
+      ),
+    [user.preferences.academicKnowledge?.profile.semester, newSemester]
+  );
+
   const persistProfile = useCallback(
-    (nextCourses: UitCourseRecord[], nextTarget: number, nextSemester?: string) => {
+    async (nextCourses: UitCourseRecord[], nextTarget: number, nextSemester?: string): Promise<boolean> => {
       const savedIso = new Date().toISOString();
       lastLocalUpdatedAtRef.current = savedIso;
       const profile: UitGpaProfile = {
@@ -214,14 +228,15 @@ export const AcademyHall = React.memo(function AcademyHall({
         updatedAt: savedIso,
       };
       setSaveState("saving");
-      void onUpdatePreferences({ gpaProfile: profile }, true)
-        .then(() => {
-          setSaveState("saved");
-          setLastSavedAt(savedIso);
-        })
-        .catch(() => {
-          setSaveState("error");
-        });
+      try {
+        await onUpdatePreferences({ gpaProfile: profile }, true);
+        setSaveState("saved");
+        setLastSavedAt(savedIso);
+        return true;
+      } catch {
+        setSaveState("error");
+        return false;
+      }
     },
     [onUpdatePreferences, newSemester]
   );
@@ -553,26 +568,72 @@ export const AcademyHall = React.memo(function AcademyHall({
   }
 
   const importClassification = useMemo(
-    () => (importPreview ? classifyAddOnlyImportBatch(courses, importPreview) : null),
-    [courses, importPreview]
+    () =>
+      importPreview
+        ? classifySafeMergeImportBatch(courses, importPreview, defaultAcademicSemester)
+        : null,
+    [courses, importPreview, defaultAcademicSemester]
   );
 
-  function handleCommitTranscriptPreview() {
-    if (!importPreview || importPreview.length === 0) return;
-    const { nextCourses, addedCourses, classification } = applyAddOnlyImport(
-      courses,
-      importPreview,
-      (idx) => makeId(`imp${idx}`)
-    );
+  const duplicateGroups = useMemo(
+    () => findDuplicateCourseGroups(courses, defaultAcademicSemester),
+    [courses, defaultAcademicSemester]
+  );
+
+  const handleMergeDuplicates = useCallback(async () => {
+    const { nextCourses, removedCount } = mergeDuplicateCourseGroups(courses, defaultAcademicSemester);
+    if (removedCount === 0) return;
+    const prevCourses = courses;
     setCourses(nextCourses);
-    persistProfile(nextCourses, targetGpa4);
+    const ok = await persistProfile(nextCourses, targetGpa4);
+    if (!ok) {
+      setCourses(prevCourses);
+      onNotify("Không thể lưu hợp nhất bản ghi trùng lên máy chủ. Vui lòng thử lại.");
+      return;
+    }
+    onNotify(`Đã hợp nhất an toàn ${removedCount} bản ghi trùng (bảo toàn điểm & tách riêng LT/TH).`);
+  }, [courses, defaultAcademicSemester, persistProfile, targetGpa4, onNotify]);
+
+  const handleCommitTranscriptPreview = useCallback(async () => {
+    if (!importPreview || importPreview.length === 0 || committingImport) return;
+    setCommittingImport(true);
+    setImportError(null);
+    const prevCourses = courses;
+    const { nextCourses, addedCourses, updatedCourseIds, classification } = applySafeMergeImport({
+      existingCourses: courses,
+      incomingRows: importPreview,
+      defaultSemester: defaultAcademicSemester,
+      overwriteConflictIds: new Set(overwriteConflictIds),
+      idFactory: (idx) => makeId(`imp${idx}`),
+    });
+
+    const ok = await persistProfile(nextCourses, targetGpa4);
+    setCommittingImport(false);
+    if (!ok) {
+      // Keep preview & extracted scores intact so the user can retry!
+      setCourses(prevCourses);
+      setImportError("Không thể lưu lên máy chủ (API save thất bại). Dữ liệu xem trước và điểm đã trích xuất vẫn được giữ nguyên — hãy thử lại.");
+      return;
+    }
+
+    setCourses(nextCourses);
     setImportPreview(null);
+    setOverwriteConflictIds([]);
     setQueuedImportFiles([]);
     setImportImageCount(0);
     onNotify(
-      `ADD-ONLY: Đã thêm ${addedCourses.length} môn mới (điểm để trống null), bỏ qua ${classification.existingSkipped.length} môn đã có và giữ nguyên điểm cũ.`
+      `SAFE MERGE: Đã thêm ${addedCourses.length} môn mới, bổ sung điểm cho ${updatedCourseIds.length} môn đã có, giữ nguyên ${classification.unchangedRows.length + classification.lockedSkipped.length} môn không đổi.`
     );
-  }
+  }, [
+    importPreview,
+    committingImport,
+    courses,
+    defaultAcademicSemester,
+    overwriteConflictIds,
+    persistProfile,
+    targetGpa4,
+    onNotify,
+  ]);
 
   function handlePanelPaste(e: React.ClipboardEvent) {
     // Allow consecutive Ctrl+V/Cmd+V image pastes into the Grades tab queue!
@@ -1345,17 +1406,54 @@ export const AcademyHall = React.memo(function AcademyHall({
             </div>
           )}
 
-          {/* Transcript Import Preview (ADD-ONLY Classification) */}
+          {/* Safe Duplicate Merge Banner (when existing duplicates detected) */}
+          {duplicateGroups.length > 0 && (
+            <div className="smart-cal-banner" id="academy-duplicate-merge-banner" style={{ marginBottom: "10px" }}>
+              <div className="smart-banner-head" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <AlertTriangle size={15} />
+                  <strong>
+                    Phát hiện {duplicateGroups.length} nhóm lớp trùng học kỳ ({duplicateGroups.map((g) => g.classCode || g.courseCode).join(", ")})
+                  </strong>
+                  <span style={{ opacity: 0.85, fontSize: "0.78rem" }}>
+                    (Giữ nguyên tách riêng IT001 LT/TH và bảo toàn điểm đã có)
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  id="btn-merge-duplicates"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => void handleMergeDuplicates()}
+                >
+                  Hợp nhất an toàn ({duplicateGroups.reduce((s, g) => s + g.courses.length - 1, 0)} dòng dư)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Transcript Import Preview (SAFE MERGE IMPORT) */}
           {importPreview && (
-            <div className="academy-import-preview" id="academy-import-preview">
+            <div
+              className="academy-import-preview"
+              id="academy-import-preview"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !committingImport) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void handleCommitTranscriptPreview();
+                }
+              }}
+            >
               <div className="smart-review-head">
                 <strong>
-                  Xem trước ADD-ONLY ({importImageCount} tệp/ảnh · {importPreview.length} dòng):{" "}
-                  {importClassification?.newRows.length ?? 0} môn mới · {importClassification?.existingSkipped.length ?? 0} đã có (bỏ qua) ·{" "}
-                  {importClassification?.needsReview.length ?? 0} cần kiểm tra
+                  Xem trước SAFE MERGE ({importImageCount} tệp/ảnh · {importPreview.length} dòng):{" "}
+                  {importClassification?.newRows.length ?? 0} môn mới ·{" "}
+                  {importClassification?.mergeableRows.length ?? 0} bổ sung điểm trống ·{" "}
+                  {importClassification?.conflictRows.length ?? 0} xung đột ·{" "}
+                  {(importClassification?.unchangedRows.length ?? 0) + (importClassification?.lockedSkipped.length ?? 0)} giữ nguyên
                 </strong>
                 <span className="smart-review-meta">
-                  Mặc định ADD-ONLY: chỉ thêm môn mới với các ô điểm trống (null). Điểm hiển thị bên dưới chỉ để tham khảo, không tự ghi vào bảng điểm và không sửa môn cũ.
+                  SAFE MERGE: Lưu đầy đủ điểm đã trích xuất & xác nhận (kể cả điểm 0 và khi tỷ trọng chưa xác minh). Với môn đã có, chỉ bổ sung ô trống; xung đột mặc định giữ điểm cũ. Nhấn Enter hoặc nút Đồng ý để lưu.
                 </span>
               </div>
               <div className="academy-excel-wrap">
@@ -1529,20 +1627,52 @@ export const AcademyHall = React.memo(function AcademyHall({
                   </tbody>
                 </table>
               </div>
+              {importClassification && importClassification.conflictRows.length > 0 && (
+                <div style={{ marginTop: "8px", padding: "8px 10px", borderRadius: "8px", background: "rgba(255,193,7,0.1)", fontSize: "0.78rem" }}>
+                  <strong>Xung đột điểm (mặc định giữ điểm cũ — tích chọn nếu muốn ghi đè):</strong>
+                  <div style={{ display: "grid", gap: "4px", marginTop: "4px" }}>
+                    {importClassification.conflictRows.map((item) => {
+                      const id = item.matchedExistingId ?? "";
+                      const checked = overwriteConflictIds.includes(id);
+                      return (
+                        <label key={id} style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setOverwriteConflictIds((prev) =>
+                                e.target.checked ? [...prev, id] : prev.filter((x) => x !== id)
+                              )
+                            }
+                          />
+                          <span>
+                            <strong>{item.row.courseCode}</strong>: {item.reason}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="smart-banner-actions">
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  onClick={handleCommitTranscriptPreview}
+                  disabled={committingImport}
+                  onClick={() => void handleCommitTranscriptPreview()}
                   id="btn-academy-confirm-import"
                 >
                   <CheckCircle2 size={14} />
-                  Lưu {importPreview.length} môn vào Học Phủ
+                  {committingImport ? "Đang lưu vào DB…" : `Đồng ý & Lưu ${importPreview.length} môn`}
                 </button>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  onClick={() => setImportPreview(null)}
+                  disabled={committingImport}
+                  onClick={() => {
+                    setImportPreview(null);
+                    setOverwriteConflictIds([]);
+                  }}
                 >
                   Hủy
                 </button>
@@ -1724,15 +1854,19 @@ export const AcademyHall = React.memo(function AcademyHall({
                         </td>
                         {(["qt", "gk", "th", "da", "ck"] as Array<keyof CourseComponentScores>).map((k) => {
                           const weightPct = c.weights[k] ?? 0;
+                          const hasScoreValue = c.scores[k] !== null && c.scores[k] !== undefined;
                           const courseCls = classifyUitCourse(c, user.preferences.academicKnowledge?.profile);
                           const compCls = courseCls.assessmentComponents.find((item) => item.key === k);
-                          const isNotApplicable =
+                          const classifiedNa =
                             Boolean(ev?.hasValidWeights && weightPct <= 0) ||
                             compCls?.applicability === "not_applicable";
+                          // NEVER hide or erase a real score (including 0) even if classified N/A or weights unknown!
+                          const isNotApplicable = classifiedNa && !hasScoreValue;
+                          const hasNaScoreConflict = classifiedNa && hasScoreValue;
                           const isUnknownWeight = !ev?.hasValidWeights && !isNotApplicable;
                           const missingHint =
                             !isNotApplicable &&
-                            c.scores[k] === null &&
+                            !hasScoreValue &&
                             !c.locked &&
                             activeProp?.hasValidWeights
                               ? activeProp.missingComponents.find((m) => m.key === k)
@@ -1771,11 +1905,13 @@ export const AcademyHall = React.memo(function AcademyHall({
                                 }
                                 disabled={c.locked}
                                 title={
-                                  hintScore !== null
-                                    ? `${k.toUpperCase()} (${weightPct}%) · ${activeProp?.isMissingCombination ? "Tổ hợp phương án" : "Cần đạt"}: ${hintScore.toFixed(1)}`
-                                    : isUnknownWeight
-                                      ? `${k.toUpperCase()} — Tỷ trọng chưa xác minh (?) · Cần kiểm tra đề cương hoặc nhập thủ công`
-                                      : `${k.toUpperCase()} (${weightPct}%)`
+                                  hasNaScoreConflict
+                                    ? `⚠ Xung đột: đã có điểm ${c.scores[k]} nhưng phân loại học phần là N/A — cần kiểm tra lại đề cương`
+                                    : hintScore !== null
+                                      ? `${k.toUpperCase()} (${weightPct}%) · ${activeProp?.isMissingCombination ? "Tổ hợp phương án" : "Cần đạt"}: ${hintScore.toFixed(1)}`
+                                      : isUnknownWeight
+                                        ? `${k.toUpperCase()} — Tỷ trọng chưa xác minh (?) · Điểm đã nhập vẫn được bảo toàn`
+                                        : `${k.toUpperCase()} (${weightPct}%)`
                                 }
                                 className="input font-mono academy-cell-num"
                                 value={c.scores[k] ?? ""}

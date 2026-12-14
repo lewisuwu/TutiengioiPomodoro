@@ -200,6 +200,28 @@
   - `Thien-Co-Cac-P0-Recovery-GitHub-Upload-Only.zip` (đủ toàn bộ 18 file thêm/sửa tích lũy)
   - `Thien-Co-Cac-P0-Recovery-Vercel-Full.zip` (toàn bộ mã nguồn dự án, loại trừ `node_modules/`, `.next/`, `.git/`)
 
+## 11. P0 Hotfix — Import Grade Preservation & Safe Merge
+- **Hủy bỏ ADD-ONLY cũ → Chuyển sang SAFE MERGE IMPORT**:
+  - **Nguyên nhân gốc mất điểm khi xác nhận import**: `applyAddOnlyImport()` trong `src/lib/uitGpaEngine.ts` trước đây cố tình đặt `scores: { qt: null, gk: null, th: null, da: null, ck: null }`, `manualFinal10: null`, `specialGrade: null` cho môn mới và bỏ qua (`existing_skip`) toàn bộ môn đã tồn tại. Ngoài ra, `handleCommitTranscriptPreview` trong `src/components/AcademyHall.tsx` đóng preview ngay trước khi `PATCH /api/auth/me` xác nhận lưu thành công.
+  - **Nguyên nhân gốc trùng 12 dòng thay vì 9 dòng**: `normSem` không chuẩn hóa `"HK hiện tại"` và `"1/2026-2027"` về cùng `"HK1 2026-2027"`, làm `MA003.R12.CTTA`, `MA006.R11.CTTA`, `SS006.R11.CTTA` bị tách thành 2 bản ghi.
+- **Triển khai thực tế**:
+  - `src/lib/uitGpaEngine.ts`: Bổ sung `normalizeSemesterLabel`, `classifySafeMergeImportBatch`, `applySafeMergeImport`, `findDuplicateCourseGroups`, `mergeDuplicateCourseGroups`.
+    - Môn mới: bảo toàn đầy đủ điểm `QT/GK/TH/ĐA/CK/TK` (phân biệt `0` vs `null`), trạng thái miễn `M/BL`, chuẩn hóa học kỳ; không tự nâng lên `official` nếu chưa xác nhận.
+    - Môn đã tồn tại: bổ sung ô `null`, giữ điểm cũ khi import `null`, phát hiện xung đột (mặc định giữ điểm cũ, chỉ ghi đè khi người dùng tích chọn rõ ràng), bảo vệ tuyệt đối môn đã khóa.
+    - Giữ nguyên 2 dòng `IT001.R11.CTTA` (3 TC) & `IT001.R11.CTTA.2` (1 TC); bổ sung banner **Hợp nhất an toàn** cho dữ liệu trùng đã tồn tại.
+  - `src/components/AcademyHall.tsx`:
+    - Nút **Đồng ý & Lưu** và phím **Enter** trong Import Preview gọi cùng 1 handler `handleCommitTranscriptPreview` bất đồng bộ có khóa chống double-submit (`committingImport`), chỉ đóng preview sau khi server xác nhận lưu thành công; khi API lỗi giữ nguyên preview & điểm để thử lại.
+    - Tỷ trọng chưa xác minh hoặc phân loại `N/A` tuyệt đối không ẩn/xóa điểm đã nhập (vd. `GK = 10` vẫn hiển thị `10` kèm tooltip cảnh báo).
+- **Kết quả kiểm thử**:
+  - `npx tsc --noEmit`: **Pass (0 lỗi)**.
+  - `node --import tsx --test tests/academy.test.ts tests/gemini-router.test.ts tests/multi-course-priority.test.ts tests/uit-knowledge.test.ts tests/safe-merge-import.test.ts`: **30/30 pass**.
+  - `npx next build --webpack`: **Pass (exit 0)**.
+  - **Browser E2E thực tế (`http://localhost:3001` + PostgreSQL 16 Docker)**: PASS Tests 1–9, 11, 12 (Enter confirm `MA003 GK=10`, Đồng ý confirm `MA006 GK=10`, `SS006 QT=0 & GK=6.5`, 2 dòng `IT001` 3 TC + 1 TC, 9 dòng = `27 TC`, miễn `IEL04`/`IEL05` = `12 TC` / `15 TC GPA`, re-import idempotent không trùng, F5 reload & đăng xuất/đăng nhập lại còn nguyên 100%). Test 10 (giả lập 500 qua `page.route`) không hỗ trợ trong sandbox `webview_browser`, đã được kiểm chứng trực tiếp qua logic `if (!ok) { setCourses(prevCourses); setImportError(...); return; }` giữ nguyên `importPreview`.
+- **Gói xuất bản tích lũy cuối cùng (19 file thêm/sửa so với baseline `173c7b6`)**:
+  - `Thien-Co-Cac-P0-SafeMerge-GitHub-Upload-Only.zip`
+  - `Thien-Co-Cac-P0-SafeMerge-Vercel-Full.zip`
+
+
 
 
 

@@ -1821,16 +1821,61 @@ export interface AddOnlyClassificationResult {
   batchDuplicates: ClassifiedImportRow[];
 }
 
-function normSem(s?: string): string {
-  return (s ?? "").trim().toUpperCase().replace(/\s+/g, " ");
+/**
+ * Normalizes UIT semester strings to a canonical format so equivalent labels
+ * like `"1/2026-2027"`, `"HK1/2026-2027"`, `"Học kỳ 1 2026-2027"`, `"HK hiện tại"`
+ * do NOT create duplicate course rows.
+ */
+export function normalizeSemesterLabel(raw?: string, defaultSemester: string = "HK1 2026-2027"): string {
+  const trimmed = (raw ?? "").trim();
+  const fallback = (defaultSemester ?? "").trim() || "HK1 2026-2027";
+  if (!trimmed) return fallback;
+
+  const folded = trimmed
+    .replace(/[đĐ]/g, "d")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (
+    folded === "hk hien tai" ||
+    folded === "hoc ky hien tai" ||
+    folded === "hien tai" ||
+    folded === "current"
+  ) {
+    return fallback;
+  }
+
+  // Match "1/2026-2027", "HK1 2026-2027", "HK 1/2026-2027", "Hoc ky 1 nam hoc 2026-2027"
+  const m = folded.match(/(?:hk|hoc ky)?\s*([123]|he)\s*(?:nam hoc\s*)?[\/\-,\s]+\s*(\d{4})\s*[-–/]\s*(\d{4})/);
+  if (m) {
+    const term = m[1] === "he" ? "3" : m[1];
+    return `HK${term} ${m[2]}-${m[3]}`;
+  }
+
+  // Match "2026-2027 HK1" or "2026-2027 (1)"
+  const mRev = folded.match(/(\d{4})\s*[-–/]\s*(\d{4})\s*(?:hk|hoc ky|\()?\s*([123]|he)/);
+  if (mRev) {
+    const term = mRev[3] === "he" ? "3" : mRev[3];
+    return `HK${term} ${mRev[1]}-${mRev[2]}`;
+  }
+
+  return trimmed.replace(/\s+/g, " ");
+}
+
+function normSem(s?: string, defaultSemester?: string): string {
+  return normalizeSemesterLabel(s, defaultSemester).toUpperCase();
 }
 
 function matchesCourseIdentity(
   existing: { semester: string; courseCode: string; classCode?: string },
-  incoming: { semester: string; courseCode: string; classCode?: string }
+  incoming: { semester: string; courseCode: string; classCode?: string },
+  defaultSemester?: string
 ): { matched: boolean; exact: boolean } {
-  const eSem = normSem(existing.semester);
-  const iSem = normSem(incoming.semester);
+  const eSem = normSem(existing.semester, defaultSemester);
+  const iSem = normSem(incoming.semester, defaultSemester);
   const eCode = normalizeCourseCodeKey(existing.courseCode);
   const iCode = normalizeCourseCodeKey(incoming.courseCode);
   if (!eCode || !iCode || eCode !== iCode || eSem !== iSem) {
@@ -1839,9 +1884,10 @@ function matchesCourseIdentity(
   const eCls = normalizeCourseCodeKey(existing.classCode ?? "");
   const iCls = normalizeCourseCodeKey(incoming.classCode ?? "");
   if (eCls && iCls) {
+    // IT001.R11.CTTA vs IT001.R11.CTTA.2 have distinct classCodes -> NEVER deduplicated together!
     return { matched: eCls === iCls, exact: eCls === iCls };
   }
-  // If either lacks classCode, treat same (semester, courseCode) as existing to prevent duplicate creation
+  // If either lacks classCode, treat same (normalized semester, courseCode) as existing
   return { matched: true, exact: false };
 }
 
@@ -1854,14 +1900,15 @@ function matchesCourseIdentity(
  */
 export function classifyAddOnlyImportBatch(
   existingCourses: UitCourseRecord[],
-  incomingRows: ImportCandidateRow[]
+  incomingRows: ImportCandidateRow[],
+  defaultSemester?: string
 ): AddOnlyClassificationResult {
   const items: ClassifiedImportRow[] = [];
   const acceptedNew: ImportCandidateRow[] = [];
 
   for (const row of incomingRows) {
     const codeKey = normalizeCourseCodeKey(row.courseCode);
-    const semKey = normSem(row.semester);
+    const semKey = normSem(row.semester, defaultSemester);
     if (!codeKey || !semKey) {
       items.push({
         row,
@@ -1871,7 +1918,7 @@ export function classifyAddOnlyImportBatch(
       continue;
     }
 
-    const existingMatch = existingCourses.find((ex) => matchesCourseIdentity(ex, row).matched);
+    const existingMatch = existingCourses.find((ex) => matchesCourseIdentity(ex, row, defaultSemester).matched);
     if (existingMatch) {
       items.push({
         row,
@@ -1882,7 +1929,7 @@ export function classifyAddOnlyImportBatch(
       continue;
     }
 
-    const batchDup = acceptedNew.find((prev) => matchesCourseIdentity(prev, row).matched);
+    const batchDup = acceptedNew.find((prev) => matchesCourseIdentity(prev, row, defaultSemester).matched);
     if (batchDup) {
       items.push({
         row,
@@ -1896,7 +1943,7 @@ export function classifyAddOnlyImportBatch(
     items.push({
       row,
       action: "new",
-      reason: "Môn mới — sẽ thêm với các ô điểm để trống (null).",
+      reason: "Môn mới — sẽ thêm vào bảng điểm.",
     });
   }
 
@@ -1910,10 +1957,7 @@ export function classifyAddOnlyImportBatch(
 }
 
 /**
- * Apply V1.1 ADD-ONLY import idempotently:
- * - Never modifies or deletes any existing course.
- * - New courses always have all score cells set to `null` (and `manualFinal10: null`, `status: "pending"`),
- *   even if the source image contained scores.
+ * Legacy V1.1 ADD-ONLY helper (retained for backward-compatible unit tests).
  */
 export function applyAddOnlyImport(
   existingCourses: UitCourseRecord[],
@@ -1951,4 +1995,454 @@ export function applyAddOnlyImport(
     classification,
   };
 }
+
+/* ============================================================================
+ * P0 HOTFIX: SAFE MERGE IMPORT (PRESERVES CONFIRMED GRADES & PROTECTS EXISTING)
+ * ============================================================================ */
+
+export type ScoreFieldKey = "qt" | "gk" | "th" | "da" | "ck" | "total10";
+
+export interface ScoreConflictDetail {
+  field: ScoreFieldKey;
+  existingValue: number;
+  incomingValue: number;
+}
+
+export type SafeMergeRowAction =
+  | "new"
+  | "merge_fill_null"
+  | "conflict_keep_existing"
+  | "no_change"
+  | "locked_skip"
+  | "needs_review"
+  | "batch_duplicate_skip";
+
+export interface SafeMergeClassifiedRow {
+  row: ImportCandidateRow;
+  normalizedSemester: string;
+  action: SafeMergeRowAction;
+  matchedExistingId?: string;
+  fillableFields: ScoreFieldKey[];
+  conflicts: ScoreConflictDetail[];
+  reason: string;
+}
+
+export interface SafeMergeClassificationResult {
+  items: SafeMergeClassifiedRow[];
+  newRows: SafeMergeClassifiedRow[];
+  mergeableRows: SafeMergeClassifiedRow[];
+  conflictRows: SafeMergeClassifiedRow[];
+  unchangedRows: SafeMergeClassifiedRow[];
+  lockedSkipped: SafeMergeClassifiedRow[];
+  needsReview: SafeMergeClassifiedRow[];
+  batchDuplicates: SafeMergeClassifiedRow[];
+}
+
+function sanitizeScoreVal(v: number | null | undefined): number | null {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return null;
+  const n = Number(v);
+  if (n < 0 || n > 10) return null;
+  return Math.round(n * 100) / 100;
+}
+
+function getExistingScoreField(c: UitCourseRecord, field: ScoreFieldKey): number | null {
+  if (field === "total10") return sanitizeScoreVal(c.manualFinal10);
+  return sanitizeScoreVal(c.scores?.[field]);
+}
+
+function getIncomingScoreField(r: ImportCandidateRow, field: ScoreFieldKey): number | null {
+  return sanitizeScoreVal(r[field]);
+}
+
+/**
+ * Classifies an import batch under SAFE MERGE rules:
+ * - Normalizes semester labels using the student's confirmed default semester.
+ * - Matches by (normalizedSemester, courseCode, classCode) — keeps IT001 LT & TH distinct.
+ * - New courses preserve all confirmed scores (including 0!), status, and exemption state.
+ * - Existing unlocked courses: fills null cells with incoming scores; keeps existing scores when
+ *   incoming is null; detects conflicts when both have different scores (defaults to keeping existing).
+ * - Locked courses are strictly protected.
+ */
+export function classifySafeMergeImportBatch(
+  existingCourses: UitCourseRecord[],
+  incomingRows: ImportCandidateRow[],
+  defaultSemester: string = "HK1 2026-2027"
+): SafeMergeClassificationResult {
+  const items: SafeMergeClassifiedRow[] = [];
+  const acceptedNew: ImportCandidateRow[] = [];
+  const scoreFields: ScoreFieldKey[] = ["qt", "gk", "th", "da", "ck", "total10"];
+
+  for (const row of incomingRows) {
+    const codeKey = normalizeCourseCodeKey(row.courseCode);
+    const normalizedSemester = normalizeSemesterLabel(row.semester, defaultSemester);
+    if (!codeKey || !normalizedSemester) {
+      items.push({
+        row,
+        normalizedSemester,
+        action: "needs_review",
+        fillableFields: [],
+        conflicts: [],
+        reason: "Thiếu mã môn học hoặc học kỳ — cần xác nhận thủ công.",
+      });
+      continue;
+    }
+
+    const existingMatch = existingCourses.find((ex) =>
+      matchesCourseIdentity(ex, row, defaultSemester).matched
+    );
+
+    if (existingMatch) {
+      if (existingMatch.locked) {
+        items.push({
+          row,
+          normalizedSemester,
+          action: "locked_skip",
+          matchedExistingId: existingMatch.id,
+          fillableFields: [],
+          conflicts: [],
+          reason: `Học phần đã khóa (${existingMatch.courseCode}) — bảo vệ tuyệt đối, không ghi đè.`,
+        });
+        continue;
+      }
+
+      const fillableFields: ScoreFieldKey[] = [];
+      const conflicts: ScoreConflictDetail[] = [];
+
+      for (const f of scoreFields) {
+        const oldVal = getExistingScoreField(existingMatch, f);
+        const newVal = getIncomingScoreField(row, f);
+        if (newVal === null) continue;
+        if (oldVal === null) {
+          fillableFields.push(f);
+        } else if (Math.abs(oldVal - newVal) > 1e-6) {
+          conflicts.push({ field: f, existingValue: oldVal, incomingValue: newVal });
+        }
+      }
+
+      if (conflicts.length > 0) {
+        items.push({
+          row,
+          normalizedSemester,
+          action: "conflict_keep_existing",
+          matchedExistingId: existingMatch.id,
+          fillableFields,
+          conflicts,
+          reason: `Xung đột điểm ở ${conflicts.map((c) => `${c.field.toUpperCase()} (cũ ${c.existingValue} vs mới ${c.incomingValue})`).join(", ")} — mặc định giữ điểm cũ.`,
+        });
+      } else if (fillableFields.length > 0) {
+        items.push({
+          row,
+          normalizedSemester,
+          action: "merge_fill_null",
+          matchedExistingId: existingMatch.id,
+          fillableFields,
+          conflicts: [],
+          reason: `Bổ sung điểm còn trống: ${fillableFields.map((f) => f.toUpperCase()).join(", ")} (giữ nguyên điểm cũ).`,
+        });
+      } else {
+        items.push({
+          row,
+          normalizedSemester,
+          action: "no_change",
+          matchedExistingId: existingMatch.id,
+          fillableFields: [],
+          conflicts: [],
+          reason: `Đã tồn tại (${existingMatch.courseCode}${existingMatch.classCode ? ` · ${existingMatch.classCode}` : ""}) — không có điểm mới để bổ sung.`,
+        });
+      }
+      continue;
+    }
+
+    const batchDup = acceptedNew.find((prev) =>
+      matchesCourseIdentity(prev, row, defaultSemester).matched
+    );
+    if (batchDup) {
+      items.push({
+        row,
+        normalizedSemester,
+        action: "batch_duplicate_skip",
+        fillableFields: [],
+        conflicts: [],
+        reason: `Trùng trong cùng đợt import (${batchDup.courseCode}).`,
+      });
+      continue;
+    }
+
+    acceptedNew.push(row);
+    const presentScores = scoreFields.filter((f) => getIncomingScoreField(row, f) !== null);
+    items.push({
+      row,
+      normalizedSemester,
+      action: "new",
+      fillableFields: presentScores,
+      conflicts: [],
+      reason:
+        presentScores.length > 0
+          ? `Môn mới — lưu kèm điểm đã xác nhận (${presentScores.map((f) => f.toUpperCase()).join(", ")}).`
+          : "Môn mới — chưa có điểm (để trống null).",
+    });
+  }
+
+  return {
+    items,
+    newRows: items.filter((x) => x.action === "new"),
+    mergeableRows: items.filter((x) => x.action === "merge_fill_null"),
+    conflictRows: items.filter((x) => x.action === "conflict_keep_existing"),
+    unchangedRows: items.filter((x) => x.action === "no_change"),
+    lockedSkipped: items.filter((x) => x.action === "locked_skip"),
+    needsReview: items.filter((x) => x.action === "needs_review"),
+    batchDuplicates: items.filter((x) => x.action === "batch_duplicate_skip"),
+  };
+}
+
+/**
+ * Applies SAFE MERGE IMPORT:
+ * - New courses keep all user-confirmed scores (distinguishing 0 vs null), exemption state, and normalized semester.
+ *   Does NOT auto-promote extracted scores to `official` unless the user explicitly selected `official`.
+ * - Existing unlocked courses: fills null score cells with incoming scores; keeps existing scores on null incoming;
+ *   on conflict, keeps existing by default unless `overwriteConflictIds` explicitly contains the courseId.
+ * - Locked courses and existing exemptions are strictly preserved.
+ */
+export function applySafeMergeImport(params: {
+  existingCourses: UitCourseRecord[];
+  incomingRows: ImportCandidateRow[];
+  defaultSemester?: string;
+  overwriteConflictIds?: Set<string>;
+  idFactory?: (index: number) => string;
+}): {
+  nextCourses: UitCourseRecord[];
+  addedCourses: UitCourseRecord[];
+  updatedCourseIds: string[];
+  classification: SafeMergeClassificationResult;
+} {
+  const defaultSemester = params.defaultSemester ?? "HK1 2026-2027";
+  const overwriteSet = params.overwriteConflictIds ?? new Set<string>();
+  const classification = classifySafeMergeImportBatch(
+    params.existingCourses,
+    params.incomingRows,
+    defaultSemester
+  );
+
+  const nextById = new Map<string, UitCourseRecord>(
+    params.existingCourses.map((c) => [c.id, { ...c, scores: { ...c.scores } }])
+  );
+  const updatedCourseIds: string[] = [];
+
+  for (const item of classification.items) {
+    if (
+      (item.action === "merge_fill_null" || item.action === "conflict_keep_existing") &&
+      item.matchedExistingId
+    ) {
+      const existing = nextById.get(item.matchedExistingId);
+      if (!existing || existing.locked) continue;
+
+      const allowOverwrite = overwriteSet.has(existing.id);
+      const nextScores = { ...existing.scores };
+      let nextManualFinal10 = existing.manualFinal10 ?? null;
+      let changed = false;
+
+      for (const f of ["qt", "gk", "th", "da", "ck"] as const) {
+        const incomingVal = getIncomingScoreField(item.row, f);
+        if (incomingVal === null) continue;
+        const oldVal = sanitizeScoreVal(nextScores[f]);
+        if (oldVal === null || (allowOverwrite && Math.abs(oldVal - incomingVal) > 1e-6)) {
+          nextScores[f] = incomingVal;
+          changed = true;
+        }
+      }
+
+      const incomingTotal = getIncomingScoreField(item.row, "total10");
+      if (incomingTotal !== null) {
+        const oldTotal = sanitizeScoreVal(nextManualFinal10);
+        if (oldTotal === null || (allowOverwrite && Math.abs(oldTotal - incomingTotal) > 1e-6)) {
+          nextManualFinal10 = incomingTotal;
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        const hasAnyScore =
+          nextManualFinal10 !== null ||
+          Object.values(nextScores).some((v) => v !== null);
+        nextById.set(existing.id, {
+          ...existing,
+          semester: normalizeSemesterLabel(existing.semester, defaultSemester),
+          scores: nextScores,
+          manualFinal10: nextManualFinal10,
+          status:
+            existing.status === "pending" && hasAnyScore
+              ? "projected"
+              : existing.status,
+        });
+        updatedCourseIds.push(existing.id);
+      }
+    }
+  }
+
+  const addedCourses: UitCourseRecord[] = classification.newRows.map((item, idx) => {
+    const { row, normalizedSemester } = item;
+    const scores: CourseComponentScores = {
+      qt: sanitizeScoreVal(row.qt),
+      gk: sanitizeScoreVal(row.gk),
+      th: sanitizeScoreVal(row.th),
+      da: sanitizeScoreVal(row.da),
+      ck: sanitizeScoreVal(row.ck),
+    };
+    const manualFinal10 = sanitizeScoreVal(row.total10);
+    const hasAnyScore =
+      manualFinal10 !== null || Object.values(scores).some((v) => v !== null);
+    const specialGrade = row.specialGrade ?? null;
+    const excludedFromGpa = Boolean(row.excludedFromGpa || specialGrade === "M" || specialGrade === "BL");
+
+    // Never auto-promote extracted scores to `official` unless explicitly confirmed as official
+    const resolvedStatus: CourseScoreStatus =
+      row.status === "official"
+        ? "official"
+        : hasAnyScore
+          ? "projected"
+          : "pending";
+
+    return {
+      id: params.idFactory ? params.idFactory(idx) : `imp_${Date.now()}_${idx}`,
+      semester: normalizedSemester,
+      courseCode: normalizeCourseCodeKey(row.courseCode),
+      classCode: row.classCode?.trim().toUpperCase() || undefined,
+      name: row.name.trim().slice(0, 120) || `Học phần ${normalizeCourseCodeKey(row.courseCode)}`,
+      credits: Math.max(1, Math.min(12, Math.round(Number(row.credits) || 3))),
+      assessmentType: row.assessmentType ?? "unknown",
+      assessmentDeadline: row.assessmentDeadline,
+      status: resolvedStatus,
+      locked: false,
+      excludedFromGpa,
+      specialGrade,
+      weights: { ...UNCONFIGURED_UIT_WEIGHTS },
+      weightMeta: { status: "unconfigured" },
+      scores,
+      manualFinal10: specialGrade === "M" || specialGrade === "BL" ? null : manualFinal10,
+      confidence: "medium",
+    };
+  });
+
+  const nextCourses = [
+    ...params.existingCourses.map((c) => nextById.get(c.id) ?? c),
+    ...addedCourses,
+  ];
+
+  return {
+    nextCourses,
+    addedCourses,
+    updatedCourseIds,
+    classification,
+  };
+}
+
+export interface DuplicateCourseGroup {
+  key: string;
+  courseCode: string;
+  classCode?: string;
+  normalizedSemester: string;
+  courses: UitCourseRecord[];
+  mergedPreview: UitCourseRecord;
+}
+
+/**
+ * Detects duplicate course rows in existing data (e.g., `"HK hiện tại"` vs `"1/2026-2027"`
+ * for the same classCode like `MA003.R12.CTTA`), while strictly keeping distinct classCodes
+ * such as `IT001.R11.CTTA` (LT) and `IT001.R11.CTTA.2` (TH) separate.
+ */
+export function findDuplicateCourseGroups(
+  courses: UitCourseRecord[],
+  defaultSemester: string = "HK1 2026-2027"
+): DuplicateCourseGroup[] {
+  const buckets = new Map<string, UitCourseRecord[]>();
+  for (const c of courses) {
+    const sem = normSem(c.semester, defaultSemester);
+    const code = normalizeCourseCodeKey(c.courseCode);
+    const cls = normalizeCourseCodeKey(c.classCode ?? "");
+    const key = `${sem}::${code}::${cls}`;
+    const list = buckets.get(key) ?? [];
+    list.push(c);
+    buckets.set(key, list);
+  }
+
+  const groups: DuplicateCourseGroup[] = [];
+  for (const [key, list] of buckets.entries()) {
+    if (list.length < 2) continue;
+    const primary = list[0];
+    const normalizedSemester = normalizeSemesterLabel(primary.semester, defaultSemester);
+    const mergedScores: CourseComponentScores = { ...primary.scores };
+    let mergedManualFinal10 = primary.manualFinal10 ?? null;
+    let mergedSpecial = primary.specialGrade ?? null;
+    let mergedExcluded = Boolean(primary.excludedFromGpa);
+    let mergedWeights = { ...primary.weights };
+    let mergedWeightMeta = primary.weightMeta;
+
+    for (const dup of list.slice(1)) {
+      for (const f of ["qt", "gk", "th", "da", "ck"] as const) {
+        if (mergedScores[f] === null && dup.scores[f] !== null) {
+          mergedScores[f] = dup.scores[f];
+        }
+      }
+      if (mergedManualFinal10 === null && dup.manualFinal10 !== null && dup.manualFinal10 !== undefined) {
+        mergedManualFinal10 = dup.manualFinal10;
+      }
+      if (!mergedSpecial && dup.specialGrade) mergedSpecial = dup.specialGrade;
+      if (dup.excludedFromGpa) mergedExcluded = true;
+      const primaryW = mergedWeights.qt + mergedWeights.gk + mergedWeights.th + mergedWeights.da + mergedWeights.ck;
+      const dupW = dup.weights.qt + dup.weights.gk + dup.weights.th + dup.weights.da + dup.weights.ck;
+      if (primaryW !== 100 && dupW === 100) {
+        mergedWeights = { ...dup.weights };
+        mergedWeightMeta = dup.weightMeta;
+      }
+    }
+
+    groups.push({
+      key,
+      courseCode: primary.courseCode,
+      classCode: primary.classCode,
+      normalizedSemester,
+      courses: list,
+      mergedPreview: {
+        ...primary,
+        semester: normalizedSemester,
+        scores: mergedScores,
+        manualFinal10: mergedManualFinal10,
+        specialGrade: mergedSpecial,
+        excludedFromGpa: mergedExcluded,
+        weights: mergedWeights,
+        weightMeta: mergedWeightMeta,
+      },
+    });
+  }
+
+  return groups;
+}
+
+/**
+ * Safely merges user-confirmed duplicate groups, preserving all non-null scores and metadata.
+ */
+export function mergeDuplicateCourseGroups(
+  courses: UitCourseRecord[],
+  defaultSemester: string = "HK1 2026-2027"
+): { nextCourses: UitCourseRecord[]; removedCount: number } {
+  const groups = findDuplicateCourseGroups(courses, defaultSemester);
+  if (groups.length === 0) return { nextCourses: courses, removedCount: 0 };
+
+  const dropIds = new Set<string>();
+  const replaceById = new Map<string, UitCourseRecord>();
+
+  for (const g of groups) {
+    replaceById.set(g.courses[0].id, g.mergedPreview);
+    for (const dup of g.courses.slice(1)) {
+      dropIds.add(dup.id);
+    }
+  }
+
+  const nextCourses = courses
+    .filter((c) => !dropIds.has(c.id))
+    .map((c) => replaceById.get(c.id) ?? c);
+
+  return { nextCourses, removedCount: dropIds.size };
+}
+
 
