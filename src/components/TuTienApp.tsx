@@ -1030,38 +1030,141 @@ export function TuTienApp() {
       }
     }
 
+    async function handleQuickStartBreak() {
+      if (miniActionBusyRef.current || activeSessionRef.current || !user) return;
+      sessionEpoch.current++;
+      miniActionBusyRef.current = true;
+      const nowMs = Date.now();
+      const mins = user.preferences.shortBreakMinutes || 5;
+      const totalSec = mins * 60;
+      const tempId = `temp_brk_${nowMs}`;
+
+      pipTimer.syncSession({
+        isRunning: true,
+        startedAtMs: nowMs,
+        totalSec,
+        realmName: user.realm.fullName,
+        daoHieu: user.daoHieu,
+        theme: user.preferences.theme,
+      });
+
+      if (user.preferences.soundEnabled) {
+        audioEngine.playBell("start");
+      }
+
+      const optimisticSession: FocusSessionItem = {
+        id: tempId,
+        mode: "SHORT_BREAK",
+        plannedMinutes: mins,
+        startedAt: new Date(nowMs).toISOString(),
+        endedAt: null,
+        status: "IN_PROGRESS",
+        expEarned: 0,
+        stonesEarned: 0,
+        contributionEarned: 0,
+        taskId: null,
+        task: null,
+      };
+      activeSessionRef.current = optimisticSession;
+      setActiveSession(optimisticSession);
+      setTab("altar");
+
+      try {
+        const res = await fetch("/api/sessions/start", {
+          signal: AbortSignal.timeout(15000),
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "SHORT_BREAK", plannedMinutes: mins, ...sessionMeta(user.id) }),
+        });
+        const data = await res.json();
+        if (res.ok && data.session) {
+          if (activeSessionRef.current?.id === tempId) {
+            activeSessionRef.current = data.session;
+            setActiveSession(data.session);
+          }
+          void fetchWorld();
+          notifyOtherTabsSync();
+        } else if (activeSessionRef.current?.id === tempId) {
+          activeSessionRef.current = null;
+          setActiveSession(null);
+          notify(data?.error || "Không thể bắt đầu phiên điều tức.");
+        }
+      } catch {
+        notify("Chưa xác nhận được phiên điều tức. Đang đồng bộ lại.");
+        queueMicrotask(() => void syncAllAndWorld());
+        if (activeSessionRef.current?.id === tempId) {
+          activeSessionRef.current = null;
+          setActiveSession(null);
+        }
+      } finally {
+        miniActionBusyRef.current = false;
+        sessionEpoch.current++;
+      }
+    }
+
     async function handleCompleteFromPip() {
       const sess = activeSessionRef.current;
       if (!sess || sess.pausedAt || miniActionBusyRef.current || sess.id.startsWith("temp_") || pipCompletingRef.current === sess.id) {
         return;
       }
-      if(Date.now()<Date.parse(sess.startedAt)+sess.plannedMinutes*60000)return;
-      pipCompletingRef.current=sess.id;
+      const due = Date.parse(sess.startedAt) + sess.plannedMinutes * 60000;
+      if (Date.now() + 80 < due) return;
+      pipCompletingRef.current = sess.id;
       sessionEpoch.current++;
-      if(lastBell.current!==sess.id){
-        lastBell.current=sess.id;
-        try{
+
+      // 0ms instant visual & audio completion — never stall at 00:00 waiting for network
+      activeSessionRef.current = null;
+      setActiveSession(null);
+      if (lastBell.current !== sess.id) {
+        lastBell.current = sess.id;
+        try {
           audioEngine.stopAmbient();
-          if(user?.preferences.soundEnabled) audioEngine.playBell("complete");
-          if(typeof Notification!=="undefined" && Notification.permission==="granted")
-            new Notification("Tĩnh Tâm Tiên Lộ",{body:"Đã hết giờ tu luyện."});
-        }catch{}
+          if (user?.preferences.soundEnabled) audioEngine.playBell("complete");
+          if (typeof Notification !== "undefined" && Notification.permission === "granted")
+            new Notification("Tĩnh Tâm Tiên Lộ", { body: "Đã hết giờ tu luyện." });
+        } catch {}
       }
-      try{
-        const res=await fetch("/api/sessions/"+sess.id+"/complete",{method:"POST",signal:AbortSignal.timeout(12000)});
-        const data=await res.json();
-        if(activeSessionRef.current?.id!==sess.id)return;
-        if(res.ok || res.status===409 || res.status===404){
-          activeSessionRef.current=null;
-          setActiveSession(null);
+      if (sess.mode === "FOCUS") {
+        window.dispatchEvent(new CustomEvent("session16", {
+          detail: {
+            mode: "FOCUS",
+            owner: user?.id,
+            session: sess,
+            expEarned: null,
+            stonesEarned: null,
+            optimistic: true,
+          },
+        }));
+      }
+
+      try {
+        const res = await fetch("/api/sessions/" + sess.id + "/complete", {
+          method: "POST",
+          signal: AbortSignal.timeout(12000),
+        });
+        const data = await res.json();
+        if (res.ok || res.status === 409 || res.status === 404) {
           sessionEpoch.current++;
-          if(res.ok)window.dispatchEvent(new CustomEvent("session16",{detail:{...data,owner:user?.id,session:sess}}));
-          if(res.ok)notify(data.mode==="FOCUS"?
-            `Xuất quan viên mãn! +${data.expEarned} Linh Khí, +${data.stonesEarned} Linh Thạch, +${data.contributionEarned} Cống Hiến.`:"Điều tức hoàn tất!");
+          if (res.ok) {
+            window.dispatchEvent(new CustomEvent("session16", {
+              detail: { ...data, owner: user?.id, session: sess, optimistic: false },
+            }));
+            notify(
+              data.mode === "FOCUS"
+                ? `Xuất quan viên mãn! +${data.expEarned} Linh Khí, +${data.stonesEarned} Linh Thạch, +${data.contributionEarned} Cống Hiến.`
+                : "Điều tức hoàn tất!"
+            );
+          }
           void syncAllAndWorld();
-        }else notify(data.error||"Đang thử ghi nhận lại phiên.");
-      }catch{notify("Chưa nhận được kết quả. Đang thử lại…")}
-      finally{pipCompletingRef.current=null}
+        } else {
+          notify(data.error || "Đang thử ghi nhận lại phiên.");
+        }
+      } catch {
+        notify("Chưa nhận được kết quả. Đang đồng bộ lại…");
+        void syncAllAndWorld();
+      } finally {
+        pipCompletingRef.current = null;
+      }
     }
 
   React.useLayoutEffect(()=>{
@@ -1080,6 +1183,14 @@ export function TuTienApp() {
       void handleCompleteFromPip();
     };
 
+  });
+
+  useEffect(() => {
+    const onStartBreak = () => {
+      void handleQuickStartBreak();
+    };
+    window.addEventListener("start-break16", onStartBreak);
+    return () => window.removeEventListener("start-break16", onStartBreak);
   });
     async function handleToggleFloatingTimer() {
       if (pipTimer.isOpen()) {

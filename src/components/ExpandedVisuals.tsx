@@ -366,20 +366,22 @@ export function ExpandedVisuals({
       const x = (e as CustomEvent).detail;
       if (x.owner !== user.id || x.mode !== "FOCUS") return;
       write(x.session.id);
-      if (p.ceremony)
+      if (p.ceremony) {
+        const rewardText =
+          typeof x.expEarned === "number" && typeof x.stonesEarned === "number"
+            ? ` · +${x.expEarned} EXP · +${x.stonesEarned} Linh Thạch`
+            : " · Đang ghi nhận Linh Khí…";
         show({
           heading: "Xuất quan viên mãn",
           desc:
             nameOf(x.session.subjectCode) +
             " · " +
             x.session.plannedMinutes +
-            " phút · +" +
-            x.expEarned +
-            " EXP · +" +
-            x.stonesEarned +
-            " Linh Thạch",
+            " phút" +
+            rewardText,
           id: x.session.id,
         });
+      }
     };
     window.addEventListener("session16", complete);
     return () => window.removeEventListener("session16", complete);
@@ -387,6 +389,8 @@ export function ExpandedVisuals({
   useEffect(() => {
     if (!ceremony) return;
     tone16("ui", 880);
+    // Completion edict (has ceremony.id) stays open until the user explicitly closes it or starts Điều tức.
+    if (ceremony.id) return;
     const t = setTimeout(() => show(undefined), 6500);
     return () => clearTimeout(t);
   }, [ceremony]);
@@ -604,17 +608,34 @@ export function ExpandedVisuals({
         <aside className="edict16" role="status">
           <strong>{ceremony.heading}</strong>
           <p>{ceremony.desc}</p>
-          {ceremony.id && (
-            <button
-              onClick={() => {
-                open(4);
-                show(undefined);
-              }}
-            >
-              Ghi nhật ký
+          <div className="edict16-actions">
+            {ceremony.id && (
+              <>
+                <button
+                  type="button"
+                  className="edict16-break-btn"
+                  onClick={() => {
+                    show(undefined);
+                    window.dispatchEvent(new CustomEvent("start-break16"));
+                  }}
+                >
+                  Bắt đầu điều tức ({user.preferences.shortBreakMinutes || 5}p)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    open(4);
+                    show(undefined);
+                  }}
+                >
+                  Ghi nhật ký
+                </button>
+              </>
+            )}
+            <button type="button" onClick={() => show(undefined)}>
+              Đóng
             </button>
-          )}{" "}
-          <button onClick={() => show(undefined)}>Đóng</button>
+          </div>
         </aside>
       )}
       <div className="v15-controls tools16">

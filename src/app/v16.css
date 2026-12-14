@@ -1524,3 +1524,26 @@ dialog.ascension-dialog.realm-stage .is-realm-stage-card.is-revealed {
   color:#f5ebd4!important;
 }
 
+/* 4. Yellow Completion Edict (Xuất quan viên mãn) — Sticky Actions Row */
+.edict16{
+  width:min(540px,94vw)!important;
+}
+.edict16-actions{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  margin-top:10px;
+}
+.edict16 .edict16-break-btn{
+  background:linear-gradient(180deg,#1a6b5a,#0f4a3e)!important;
+  color:#fff6d6!important;
+  border-color:#e5bd6c!important;
+  font-weight:700;
+}
+.edict16 .edict16-break-btn:hover{
+  background:linear-gradient(180deg,#22826e,#145c4d)!important;
+}
+
+
