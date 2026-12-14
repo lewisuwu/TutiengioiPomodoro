@@ -6,6 +6,8 @@ import {
   buildValidIsoDate,
   formatCourseCodeDisplay,
   normalizeClassCode,
+  parseManualCoursesText,
+  isClassCode,
 } from "@/lib/smartCalendarParser";
 import { mergeExamDeadlines, type PlannedCalendarItem } from "@/lib/smartCalendarMatcher";
 
@@ -43,7 +45,7 @@ function sanitizeIncomingItem(raw: unknown, idx: number): PlannedCalendarItem | 
         ? obj.examFormat.trim().slice(0, 40)
         : undefined,
     note: typeof obj.note === "string" && obj.note.trim() ? obj.note.trim().slice(0, 140) : undefined,
-    kind: courseCode ? "exam" : "event",
+    kind: classCode || courseCode || obj.kind === "exam" ? "exam" : "event",
     source: obj.source === "ai" ? "ai" : "import",
   };
 }
@@ -55,6 +57,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
     }
 
+    if (Number(request.headers.get("content-length")) > 512 * 1024) {
+      return NextResponse.json({ error: "Yêu cầu quá lớn." }, { status: 413 });
+    }
     const body = (await request.json()) as {
       items?: unknown[];
       enrolledCoursesText?: string;
@@ -72,17 +77,18 @@ export async function POST(request: Request) {
       );
     }
 
-    const sanitized: PlannedCalendarItem[] = [];
-    for (let i = 0; i < Math.min(body.items.length, 300); i++) {
-      const item = sanitizeIncomingItem(body.items[i], i);
-      if (item) sanitized.push(item);
+    const enrolledText = typeof body.enrolledCoursesText === "string" ? body.enrolledCoursesText : "";
+    const enrolled = new Set(parseManualCoursesText(enrolledText).map(c => c.classCode));
+    if (body.items.length > 300 || enrolledText.length > 12000) {
+      return NextResponse.json({ error: "Tối đa 300 lịch mỗi lần xác nhận." }, { status: 413 });
     }
-
-    if (sanitized.length === 0) {
-      return NextResponse.json(
-        { error: "Tất cả các mục được gửi lên đều thiếu tên hoặc sai ngày." },
-        { status: 400 }
-      );
+    const sanitized: PlannedCalendarItem[] = [];
+    for (const [index, raw] of body.items.entries()) {
+      const item = sanitizeIncomingItem(raw, index);
+      if (!item || (item.kind === "exam" && (!item.classCode || !isClassCode(item.classCode) || !enrolled.has(item.classCode)))) {
+        return NextResponse.json({ error: "Kiểm tra tên, ngày và mã lớp. Mọi lịch thi phải khớp mã lớp trong B." }, { status: 400 });
+      }
+      sanitized.push(item);
     }
 
     const prefs = parsePreferences(user.preferences);
@@ -95,16 +101,14 @@ export async function POST(request: Request) {
     const nextPrefs = {
       ...prefs,
       examDeadlines: merged,
-      enrolledCoursesText:
-        typeof body.enrolledCoursesText === "string" && body.enrolledCoursesText.trim()
-          ? body.enrolledCoursesText.slice(0, 12000)
-          : prefs.enrolledCoursesText,
+      enrolledCoursesText: [...enrolled].join("\n") || prefs.enrolledCoursesText,
     };
 
-    await prisma.user.update({
-      where: { id: user.id },
+    const saved = await prisma.user.updateMany({
+      where: { id: user.id, preferences: user.preferences },
       data: { preferences: JSON.stringify(nextPrefs) },
     });
+    if (!saved.count) return NextResponse.json({ error: "Dữ liệu vừa thay đổi. Vui lòng dò lại." }, { status: 409 });
 
     return NextResponse.json({
       ok: true,

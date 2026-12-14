@@ -55,7 +55,10 @@ export async function PATCH(request: Request) {
     const body = await request.json();
     const currentPrefs = parsePreferences(user.preferences);
     const nextPrefs = body.preferences
-      ? { ...currentPrefs, ...body.preferences, cancelCount:currentPrefs.cancelCount, mortalMinutesDone:currentPrefs.mortalMinutesDone }
+      ? { ...currentPrefs, ...body.preferences,
+          smartCalendarCache: currentPrefs.smartCalendarCache,
+          smartCalendarRateWindow: currentPrefs.smartCalendarRateWindow,
+          cancelCount:currentPrefs.cancelCount, mortalMinutesDone:currentPrefs.mortalMinutesDone }
       : currentPrefs;
 
     const daoHieu =

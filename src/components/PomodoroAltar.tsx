@@ -64,6 +64,7 @@ interface PomodoroAltarProps {
   onRefreshWorld?: () => Promise<void>;
   onNotify: (msg: string) => void;
   onUpdatePreferences: (partial: Record<string, unknown>, immediate?: boolean) => Promise<void>;
+  onCalendarSaved: (deadlines: import("@/lib/realms").ExamDeadlineItem[], text?: string) => void;
   onOpenMiniTimer?: () => void;
   isMiniOpen?: boolean;
 
@@ -88,6 +89,7 @@ export function PomodoroAltar({
   onRefreshWorld,
   onNotify,
   onUpdatePreferences,
+  onCalendarSaved,
   onOpenMiniTimer,
   isMiniOpen,
 
@@ -122,15 +124,17 @@ export function PomodoroAltar({
   const handlePersistDeadlines = useCallback(
     (
       examDeadlines: import("@/lib/realms").ExamDeadlineItem[],
-      enrolledCoursesText?: string
+      enrolledCoursesText?: string,
+      alreadySaved?: boolean
     ) => {
+      if (alreadySaved) return onCalendarSaved(examDeadlines, enrolledCoursesText);
       if (typeof enrolledCoursesText === "string") {
         void onUpdatePreferences({ examDeadlines, enrolledCoursesText });
       } else {
         void onUpdatePreferences({ examDeadlines });
       }
     },
-    [onUpdatePreferences]
+    [onUpdatePreferences, onCalendarSaved]
   );
 
   const handlePlannerSave = useCallback(
@@ -1248,6 +1252,7 @@ export function PomodoroAltar({
           </div>
 
           <ExamCountdownBar
+            key={user.id}
             userId={user.id}
             today={todayVnKey}
             savedDeadlines={user.preferences.examDeadlines}

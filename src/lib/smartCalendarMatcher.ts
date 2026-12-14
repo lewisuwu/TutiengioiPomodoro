@@ -2,10 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { ExamDeadlineItem } from "./realms";
 import {
   buildValidIsoDate,
-  foldVi,
   formatCourseCodeDisplay,
   normalizeClassCode,
-  normalizeCourseCode,
+  isClassCode,
   type RawCourseRow,
   type RawScheduleRow,
 } from "./smartCalendarParser";
@@ -63,13 +62,7 @@ function isStrictIsoDate(iso?: string): iso is string {
   return buildValidIsoDate(y, m, d) === iso;
 }
 
-/**
- * Deterministic Smart Matching Engine.
- * - Matches schedule rows against enrolled courses by normalized courseCode (+ classCode when both have it).
- * - Preserves standalone events (no courseCode and not flagged as missing/ambiguous).
- * - Flags missing-code exam rows for explicit user confirmation instead of guessing.
- * - Detects multiple matching sessions for the same courseCode when classCode cannot uniquely resolve them.
- */
+// Only verified section identifiers may select exam rows.
 export function buildSmartMatchPlan(params: {
   scheduleRows: RawScheduleRow[];
   enrolledCourses: RawCourseRow[];
@@ -78,25 +71,10 @@ export function buildSmartMatchPlan(params: {
 }): MatchPlanResult {
   const { scheduleRows, enrolledCourses, source } = params;
   const invalidRows = [...(params.initialInvalidRows ?? [])];
-  const hasEnrolledFilter = enrolledCourses.length > 0;
-
-  // Index enrolled courses by normalized courseCode
-  const enrolledMap = new Map<string, RawCourseRow[]>();
-  for (const c of enrolledCourses) {
-    const code = normalizeCourseCode(c.courseCode);
-    if (!code) continue;
-    const list = enrolledMap.get(code) ?? [];
-    list.push({
-      courseCode: formatCourseCodeDisplay(c.courseCode),
-      classCode: c.classCode ? normalizeClassCode(c.classCode) : undefined,
-      name: c.name?.trim(),
-    });
-    enrolledMap.set(code, list);
-  }
-
+  const enrolled = new Set(enrolledCourses.map(c => normalizeClassCode(c.classCode)).filter(isClassCode));
   const readyItems: PlannedCalendarItem[] = [];
   const needsConfirmation: PlannedCalendarItem[] = [];
-  const matchedByCourse = new Map<string, { enrolled: RawCourseRow[]; candidates: PlannedCalendarItem[] }>();
+  const sessions = new Map<string, PlannedCalendarItem[]>();
   const unmatchedSet = new Set<string>();
   let unmatchedCount = 0;
 
@@ -112,7 +90,7 @@ export function buildSmartMatchPlan(params: {
       return;
     }
 
-    const normCode = normalizeCourseCode(row.courseCode);
+    const normCode = row.courseCode?.trim();
     const normClass = normalizeClassCode(row.classCode);
     const displayCode = row.courseCode ? formatCourseCodeDisplay(row.courseCode) : undefined;
     const displayName = name || (displayCode ? `Thi môn ${displayCode}` : "");
@@ -137,100 +115,40 @@ export function buildSmartMatchPlan(params: {
       room: row.room?.trim().slice(0, 40) || undefined,
       examFormat: row.examFormat?.trim().slice(0, 40) || undefined,
       note: row.note?.trim().slice(0, 140) || undefined,
-      kind: normCode ? "exam" : "event",
+      kind: normClass || normCode || row.kind === "exam" ? "exam" : "event",
       source,
       confirmReason: row.confirmReason,
     };
 
-    // Case 1: Ambiguous / missing courseCode flagged during parse/OCR -> ask user confirmation!
-    if (row.needsConfirmation || (!normCode && row.kind === "exam")) {
-      needsConfirmation.push({
-        ...planned,
-        kind: normCode ? "exam" : "event",
-        confirmReason:
-          row.confirmReason ||
-          "Dữ liệu thiếu mã môn hoặc có dấu hiệu mơ hồ — vui lòng xác nhận trước khi lưu.",
-      });
-      return;
-    }
-
-    // Case 2: No courseCode -> genuine standalone event
-    if (!normCode) {
-      readyItems.push({ ...planned, kind: "event" });
-      return;
-    }
-
-    // Case 3: Has courseCode
-    if (!hasEnrolledFilter) {
-      // No enrolled course filter provided -> accept all valid exam rows
-      readyItems.push({ ...planned, kind: "exam" });
-      return;
-    }
-
-    const enrolledList = enrolledMap.get(normCode);
-    if (!enrolledList || enrolledList.length === 0) {
+    if (isClassCode(normClass) && !enrolled.has(normClass)) {
       unmatchedCount++;
-      unmatchedSet.add(displayCode || normCode);
+      unmatchedSet.add(normClass);
       return;
     }
-
-    // Check classCode match when BOTH enrolled entry and schedule row have classCode
-    const enrolledWithClass = enrolledList.filter((e) => Boolean(e.classCode));
-    if (enrolledWithClass.length > 0 && normClass) {
-      const exactClassMatch = enrolledWithClass.find((e) => e.classCode === normClass);
-      if (!exactClassMatch) {
-        unmatchedCount++;
-        return;
-      }
-      // Enrich missing course name from enrolled list if needed
-      if (!name && exactClassMatch.name) {
-        planned.name = exactClassMatch.name;
-      }
-      readyItems.push({ ...planned, kind: "exam" });
+    if (row.needsConfirmation || (planned.kind === "exam" && !isClassCode(normClass))) {
+      needsConfirmation.push({ ...planned, confirmReason: row.confirmReason || "Cần xác nhận mã lớp học phần." });
       return;
     }
-
-    // Otherwise group by normalized courseCode to check for multiple ambiguous sessions
-    const bucket = matchedByCourse.get(normCode) ?? { enrolled: enrolledList, candidates: [] };
-    if (!name && enrolledList[0]?.name) {
-      planned.name = enrolledList[0].name;
+    if (planned.kind === "event") {
+      readyItems.push(planned);
+      return;
     }
-    bucket.candidates.push({ ...planned, kind: "exam" });
-    matchedByCourse.set(normCode, bucket);
+    const key = normClass + "|" + calendarName(planned.name);
+    const group = sessions.get(key) ?? [];
+    if (!group.some(x => x.date === planned.date && x.examTime === planned.examTime && x.room === planned.room)) {
+      group.push(planned);
+    }
+    sessions.set(key, group);
   });
 
-  // Resolve grouped matched courses: deduplicate exact identical rows, flag multiple distinct sessions as ambiguous
   const ambiguousGroups: AmbiguousSessionGroup[] = [];
-  for (const [normCode, { enrolled, candidates }] of matchedByCourse.entries()) {
-    // Deduplicate identical rows inside the same file
-    const uniqueCandidates: PlannedCalendarItem[] = [];
-    const sigs = new Set<string>();
-    for (const cand of candidates) {
-      const sig = [
-        normCode,
-        cand.classCode ?? "",
-        cand.date,
-        cand.examTime ?? "",
-        cand.room ?? "",
-      ].join("|");
-      if (!sigs.has(sig)) {
-        sigs.add(sig);
-        uniqueCandidates.push(cand);
-      }
-    }
-
-    if (uniqueCandidates.length === 1) {
-      readyItems.push(uniqueCandidates[0]);
-    } else if (uniqueCandidates.length > 1) {
-      // Multiple distinct exam sessions for the same course without resolving classCode -> let user choose
-      ambiguousGroups.push({
-        groupId: `grp_${normCode}`,
-        courseCode: uniqueCandidates[0].courseCode ?? normCode,
-        courseName: uniqueCandidates[0].name,
-        enrolledClassCode: enrolled.find((e) => e.classCode)?.classCode,
-        options: uniqueCandidates.sort((a, b) => a.date.localeCompare(b.date)),
-      });
-    }
+  for (const [key, options] of sessions) {
+    const first = options[0];
+    if (options.length === 1) readyItems.push(first);
+    else ambiguousGroups.push({
+      groupId: key, courseCode: first.courseCode || first.classCode!,
+      courseName: first.name, enrolledClassCode: first.classCode, options,
+    });
   }
 
   readyItems.sort(compareExamItems);
@@ -254,6 +172,11 @@ export function compareExamItems(
   const t = (a.examTime ?? "").localeCompare(b.examTime ?? "");
   if (t !== 0) return t;
   return a.name.localeCompare(b.name, "vi");
+}
+
+// Preserve accents and punctuation (e.g. C++ and C# are distinct events).
+function calendarName(name: string): string {
+  return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("vi");
 }
 
 function sameOptional(a?: string, b?: string): boolean {
@@ -285,89 +208,32 @@ export function mergeExamDeadlines(params: {
 
   for (const inc of params.incoming) {
     if (!isStrictIsoDate(inc.date) || !inc.name.trim()) continue;
-    const incCode = normalizeCourseCode(inc.courseCode);
-    const incClass = normalizeClassCode(inc.classCode);
-    const incNameFold = foldVi(inc.name);
-
-    // Find matching existing non-manual item (never overwrite manual items!)
-    let matchIdx = -1;
-
-    if (incCode) {
-      // 1. Exact courseCode + classCode match among imported/ai items
-      if (incClass) {
-        matchIdx = merged.findIndex(
-          (ex) =>
-            ex.source !== "manual" &&
-            normalizeCourseCode(ex.courseCode) === incCode &&
-            normalizeClassCode(ex.classCode) === incClass
-        );
-      }
-      // 2. Unique courseCode match when classCode absent on either side
-      if (matchIdx < 0) {
-        const sameCodeIndices = merged
-          .map((ex, idx) => ({ ex, idx }))
-          .filter(
-            ({ ex }) =>
-              ex.source !== "manual" &&
-              normalizeCourseCode(ex.courseCode) === incCode &&
-              (!incClass || !normalizeClassCode(ex.classCode))
-          );
-        if (sameCodeIndices.length === 1) {
-          matchIdx = sameCodeIndices[0].idx;
-        }
-      }
-      // 3. Check if an identical manual item already exists (avoid duplicate without overwriting it)
-      if (matchIdx < 0) {
-        const manualExact = merged.find(
-          (ex) =>
-            ex.source === "manual" &&
-            ex.date === inc.date &&
-            ((ex.courseCode && normalizeCourseCode(ex.courseCode) === incCode) ||
-              foldVi(ex.name) === incNameFold)
-        );
-        if (manualExact) {
-          duplicateCount++;
-          continue;
-        }
-      }
-    } else {
-      // Event without courseCode: match by normalized name + date (or same non-manual event name)
-      const exactEvent = merged.findIndex(
-        (ex) =>
-          !normalizeCourseCode(ex.courseCode) &&
-          foldVi(ex.name) === incNameFold &&
-          ex.date === inc.date
-      );
-      if (exactEvent >= 0) {
-        matchIdx = exactEvent;
-      } else {
-        const sameEventName = merged.findIndex(
-          (ex) =>
-            ex.source !== "manual" &&
-            !normalizeCourseCode(ex.courseCode) &&
-            foldVi(ex.name) === incNameFold
-        );
-        if (sameEventName >= 0) {
-          matchIdx = sameEventName;
-        }
-      }
-    }
+    const section = normalizeClassCode(inc.classCode);
+    const sameIdentity = (ex: ExamDeadlineItem) =>
+      normalizeClassCode(ex.classCode) === section &&
+      calendarName(ex.name) === calendarName(inc.name) &&
+      (section ? true : ex.date === inc.date && !ex.courseCode && !inc.courseCode);
+    const candidates = merged.filter(sameIdentity);
+    const exact = candidates.find(ex => ex.date === inc.date && sameOptional(ex.examTime, inc.examTime ?? ex.examTime));
+    const match = exact ?? (candidates.length === 1 ? candidates[0] : undefined);
+    const matchIdx = match ? merged.indexOf(match) : -1;
 
     if (matchIdx >= 0) {
       const ex = merged[matchIdx];
       // Never overwrite manual item
-      if (ex.source === "manual") {
+      if (ex.source !== "import" && ex.source !== "ai") {
         duplicateCount++;
         continue;
       }
 
       const unchanged =
         ex.date === inc.date &&
-        sameOptional(ex.examTime, inc.examTime) &&
-        sameOptional(ex.room, inc.room) &&
-        sameOptional(ex.examFormat, inc.examFormat) &&
-        sameOptional(ex.classCode, inc.classCode) &&
-        sameOptional(ex.note, inc.note) &&
+        sameOptional(ex.examTime, inc.examTime ?? ex.examTime) &&
+        sameOptional(ex.room, inc.room ?? ex.room) &&
+        sameOptional(ex.examFormat, inc.examFormat ?? ex.examFormat) &&
+        sameOptional(ex.classCode, inc.classCode ?? ex.classCode) &&
+        sameOptional(ex.note, inc.note ?? ex.note) &&
+        sameOptional(ex.courseCode, inc.courseCode ?? ex.courseCode) &&
         ex.name.trim() === inc.name.trim();
 
       if (unchanged) {

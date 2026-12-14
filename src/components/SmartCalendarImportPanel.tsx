@@ -32,6 +32,7 @@ interface SmartCalendarImportPanelProps {
 }
 
 interface AiConsentPrompt {
+  preview: boolean;
   notice: string;
   filesNeedingAi: Array<{ name: string; reason: string }>;
 }
@@ -46,6 +47,23 @@ function formatVnDateFull(iso: string): string {
   const parts = iso.split("-");
   if (parts.length !== 3) return iso;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function ImagePreview({ file }: { file: File }) {
+  const [url, setUrl] = useState("");
+  React.useEffect(() => {
+    if (!file.type.startsWith("image/")) return;
+    const objectUrl = URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
+  return url && file.type.startsWith("image/") ? (
+    <a href={url} target="_blank" rel="noopener noreferrer" aria-label="Xem ảnh">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} alt="Xem" width={48} height={40} style={{ objectFit: "contain" }} />
+      Xem
+    </a>
+  ) : null;
 }
 
 export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportPanel({
@@ -77,12 +95,38 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
   const coursesInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  function pickFile(target: "schedule" | "courses", file: File | null | undefined) {
-    if (!file) return;
-    setErrorMsg(null);
+  const [comparison, setComparison] = useState<{ matchedCodes: string[]; unmatchedCodes: string[] } | null>(null);
+
+  function resetResult() {
     setSummary(null);
-    setAiConsent(null);
+    setComparison(null);
     setReviewPlan(null);
+    setAiConsent(null);
+    setErrorMsg(null);
+  }
+
+  function paste(e: React.ClipboardEvent<HTMLDivElement>, zone: "schedule" | "courses") {
+    if (processing || (e.target as HTMLElement).closest("input,textarea,[contenteditable]")) return;
+    const text = e.clipboardData.getData("text/plain");
+    const image = Array.from(e.clipboardData.items).find(i => i.type.startsWith("image/"))?.getAsFile()
+      ?? Array.from(e.clipboardData.files).find(f => f.type.startsWith("image/"));
+    if (!image && !text.trim()) return;
+    e.preventDefault();
+    e.currentTarget.focus();
+    // Excel may supply a bitmap as well as TSV. Prefer the lossless table.
+    if (image && !text.includes("\t")) pickFile(zone, image);
+    else if (zone === "courses" && text.length <= 12000) {
+      resetResult();
+      setCoursesFile(null);
+      setManualCoursesText(text);
+    } else {
+      pickFile(zone, new File([text], zone + ".csv", { type: "text/csv" }));
+    }
+  }
+
+  function pickFile(target: "schedule" | "courses", file: File | null | undefined) {
+    if (!file || processing) return;
+    resetResult();
 
     if (file.size === 0) {
       setErrorMsg(`Tệp "${file.name}" đang trống (0 byte).`);
@@ -94,7 +138,10 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
     }
 
     if (target === "schedule") setScheduleFile(file);
-    else setCoursesFile(file);
+    else {
+      setCoursesFile(file);
+      setManualCoursesText("");
+    }
   }
 
   function handleCancelRequest() {
@@ -104,19 +151,20 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
     setStatusMessage(null);
   }
 
-  async function runImport(allowAi: boolean) {
+  async function runImport(allowAi: boolean, preview = false) {
     if (!scheduleFile || processing) return;
 
     setProcessing(true);
     setErrorMsg(null);
     setSummary(null);
+    setComparison(null);
     setInvalidPreview([]);
     setAiConsent(null);
     setReviewPlan(null);
     setStatusMessage(
       allowAi
-        ? "Đang trích xuất bằng Gemini AI & đối chiếu mã môn..."
-        : "Đang đọc tài liệu & đối chiếu mã môn..."
+        ? "Đang trích xuất bằng Gemini AI & đối chiếu mã lớp..."
+        : "Đang đọc tài liệu & đối chiếu mã lớp..."
     );
 
     const controller = new AbortController();
@@ -128,7 +176,7 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
       if (coursesFile) fd.append("coursesFile", coursesFile);
       fd.append("manualCoursesText", manualCoursesText);
       fd.append("allowAi", allowAi ? "true" : "false");
-      fd.append("autoCommit", "true");
+      fd.append("autoCommit", preview ? "false" : "true");
 
       const res = await fetch("/api/smart-calendar/import", {
         method: "POST",
@@ -137,6 +185,7 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
       });
 
       const data = await res.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
 
       if (!res.ok) {
         setErrorMsg(data.error || `Lỗi xử lý tài liệu (HTTP ${res.status}).`);
@@ -148,15 +197,26 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
 
       if (data.status === "ai_consent_required") {
         setAiConsent({
+          preview,
           notice: data.notice,
           filesNeedingAi: Array.isArray(data.filesNeedingAi) ? data.filesNeedingAi : [],
         });
         return;
       }
 
+      const recognized = (data.classCodes as string[] | undefined)?.join("\n") || "";
+      if (data.classCodes) {
+        setComparison({ matchedCodes: data.matchedCodes || [], unmatchedCodes: data.unmatchedCodes || [] });
+        if (recognized) setManualCoursesText(recognized);
+      }
+      if (data.status === "no_match") {
+        setSummary(data.summary);
+        setInvalidPreview(data.plan?.invalidRows ?? []);
+        return;
+      }
       if (data.status === "committed") {
         if (Array.isArray(data.deadlines)) {
-          onSavedDeadlines(data.deadlines, manualCoursesText.trim() || undefined);
+          onSavedDeadlines(data.deadlines, recognized || undefined);
         }
         setSummary(data.summary ?? null);
         setInvalidPreview(Array.isArray(data.invalidRows) ? data.invalidRows : []);
@@ -167,17 +227,12 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
         const plan = data.plan as MatchPlanResult;
         setReviewPlan(plan);
         setReviewMeta(data.summary ?? null);
-        // Default selections for ambiguous groups (first option) & needsConfirmation (unchecked by default so user explicitly confirms)
-        const initAmb: Record<string, string> = {};
-        for (const grp of plan.ambiguousGroups) {
-          if (grp.options[0]) initAmb[grp.groupId] = grp.options[0].tempId;
-        }
-        setSelectedAmbiguous(initAmb);
+        setSelectedAmbiguous({});
         const initCfm: Record<string, boolean> = {};
         const initCodes: Record<string, string> = {};
         for (const item of plan.needsConfirmation) {
           initCfm[item.tempId] = false;
-          initCodes[item.tempId] = item.courseCode ?? "";
+          initCodes[item.tempId] = item.classCode ?? "";
         }
         setConfirmedMap(initCfm);
         setConfirmCodeEdits(initCodes);
@@ -185,14 +240,16 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
       }
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
-        setStatusMessage("Đã hủy thao tác đọc tài liệu.");
+        return;
       } else {
         setErrorMsg("Không thể kết nối đến máy chủ. Vui lòng thử lại.");
       }
     } finally {
-      abortRef.current = null;
-      setProcessing(false);
-      setStatusMessage(null);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setProcessing(false);
+        setStatusMessage(null);
+      }
     }
   }
 
@@ -203,15 +260,19 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
     for (const grp of reviewPlan.ambiguousGroups) {
       const pickedId = selectedAmbiguous[grp.groupId];
       const match = grp.options.find((o) => o.tempId === pickedId);
-      if (match) chosen.push(match);
+      if (!match) {
+        setErrorMsg("Hãy chọn ca thi cho lớp " + grp.enrolledClassCode);
+        return;
+      }
+      chosen.push(match);
     }
     for (const item of reviewPlan.needsConfirmation) {
       if (confirmedMap[item.tempId]) {
         const editedCode = (confirmCodeEdits[item.tempId] ?? "").trim().toUpperCase();
         chosen.push({
           ...item,
-          courseCode: editedCode || undefined,
-          kind: editedCode ? "exam" : "event",
+          classCode: editedCode || undefined,
+          kind: editedCode ? "exam" : item.kind,
         });
       }
     }
@@ -261,6 +322,8 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
   function handleContainerKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     // Isolate Enter from Pomodoro or global shortcuts
     if (e.key === "Enter") {
+      e.stopPropagation();
+      if (e.nativeEvent.isComposing || e.repeat) return;
       const target = e.target as HTMLElement | null;
       const isTextarea = target?.tagName === "TEXTAREA";
       if (isTextarea && e.shiftKey) {
@@ -285,9 +348,14 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
       id="smart-calendar-import-panel"
       onKeyDown={handleContainerKeyDown}
     >
-      <div className="smart-cal-grid">
+      <div className="smart-cal-grid" inert={processing}>
         {/* Zone A: Lịch thi / Sự kiện */}
         <div
+          tabIndex={0}
+          onPaste={(e) => paste(e, "schedule")}
+          onClick={e => {
+            if (!(e.target as HTMLElement).closest("input,textarea,button,a")) e.currentTarget.focus();
+          }}
           className={`smart-dropzone ${dragZone === "schedule" ? "is-drag" : ""} ${scheduleFile ? "has-file" : ""}`}
           onDragOver={(e) => {
             e.preventDefault();
@@ -321,7 +389,8 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
           />
 
           {scheduleFile ? (
-            <div className="smart-file-chip">
+            <div className="smart-file-chip" style={{ flexWrap: "wrap" }}>
+              <ImagePreview file={scheduleFile} />
               <FileSpreadsheet size={15} aria-hidden="true" />
               <span className="smart-file-name" title={scheduleFile.name}>
                 {scheduleFile.name}
@@ -340,6 +409,7 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
                 type="button"
                 className="btn btn-ghost btn-sm icon-only-btn"
                 onClick={() => {
+                  resetResult();
                   setScheduleFile(null);
                   setAiConsent(null);
                   setReviewPlan(null);
@@ -357,13 +427,18 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
               onClick={() => scheduleInputRef.current?.click()}
             >
               <Upload size={15} aria-hidden="true" />
-              <span>Kéo thả hoặc chọn tệp lịch thi (tối đa 4 MB)</span>
+              <span>Kéo thả, chọn tệp hoặc Ctrl + V để dán ảnh</span>
             </button>
           )}
         </div>
 
-        {/* Zone B: Danh sách môn đang học */}
+        {/* Zone B: Mã lớp học phần đang học */}
         <div
+          tabIndex={0}
+          onPaste={(e) => paste(e, "courses")}
+          onClick={e => {
+            if (!(e.target as HTMLElement).closest("input,textarea,button,a")) e.currentTarget.focus();
+          }}
           className={`smart-dropzone ${dragZone === "courses" ? "is-drag" : ""} ${coursesFile ? "has-file" : ""}`}
           onDragOver={(e) => {
             e.preventDefault();
@@ -379,8 +454,8 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
           <div className="smart-dropzone-head">
             <span className="smart-zone-badge">B</span>
             <div>
-              <strong className="smart-zone-title">Danh sách môn đang học</strong>
-              <p className="smart-zone-sub">Tải tệp môn học (Excel/CSV/PDF/ảnh) hoặc dán mã môn bên dưới</p>
+              <strong className="smart-zone-title">Mã lớp học phần đang học</strong>
+              <p className="smart-zone-sub">Tải tệp môn học (Excel/CSV/PDF/ảnh) hoặc dán mã lớp bên dưới</p>
             </div>
           </div>
 
@@ -397,7 +472,8 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
           />
 
           {coursesFile ? (
-            <div className="smart-file-chip">
+            <div className="smart-file-chip" style={{ flexWrap: "wrap" }}>
+              <ImagePreview file={coursesFile} />
               <FileText size={15} aria-hidden="true" />
               <span className="smart-file-name" title={coursesFile.name}>
                 {coursesFile.name}
@@ -415,7 +491,11 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
               <button
                 type="button"
                 className="btn btn-ghost btn-sm icon-only-btn"
-                onClick={() => setCoursesFile(null)}
+                onClick={() => {
+                  resetResult();
+                  setCoursesFile(null);
+                  setManualCoursesText("");
+                }}
                 title="Xóa tệp môn học"
                 aria-label="Xóa tệp danh sách môn"
               >
@@ -429,22 +509,37 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
               onClick={() => coursesInputRef.current?.click()}
             >
               <Upload size={15} aria-hidden="true" />
-              <span>Chọn / kéo thả tệp danh sách môn (không bắt buộc)</span>
+              <span>Kéo thả, chọn tệp hoặc Ctrl + V để dán ảnh</span>
             </button>
           )}
 
           <textarea
             className="input smart-courses-textarea"
             rows={2}
-            placeholder="Hoặc dán mã môn (vd: IT3080 - 149201, MI1111, PH1110)... Nhấn Enter để tự động dò"
+            placeholder="Hoặc dán mã lớp (vd: IT001.R11, MA003.R12)... Nhấn Enter để tự động dò"
             value={manualCoursesText}
-            onChange={(e) => setManualCoursesText(e.target.value)}
-            aria-label="Nhập hoặc dán danh sách mã môn đang học"
+            disabled={processing}
+            maxLength={12000}
+            onChange={(e) => {
+              resetResult();
+              setCoursesFile(null);
+              setManualCoursesText(e.target.value);
+            }}
+            aria-label="Nhập hoặc dán danh sách mã lớp đang học"
             id="smart-cal-manual-courses"
           />
         </div>
       </div>
 
+      {comparison && (
+        <div className="smart-cal-hint" style={{ overflowWrap: "anywhere" }}>
+          <div>Lớp khớp ngay · {comparison.matchedCodes.join(", ") || "Không có"}</div>
+          {comparison.unmatchedCodes.length > 0 && (
+            <details><summary>Mã lớp không khớp (tối đa 30)</summary>{comparison.unmatchedCodes.join(", ")}</details>
+          )}
+          <div>Sửa mã lớp ở B rồi dò lại nếu cần.</div>
+        </div>
+      )}
       {/* Primary action bar */}
       <div className="smart-cal-actions">
         <button
@@ -467,7 +562,11 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
           )}
         </button>
 
-        {processing && (
+        <button type="button" className="btn btn-ghost btn-sm" id="btn-smart-cal-preview"
+          disabled={!scheduleFile || processing} onClick={() => void runImport(false, true)}>
+          Xem trước
+        </button>
+        {processing && abortRef.current && (
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -480,7 +579,7 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
         )}
 
         <span className="smart-cal-hint">
-          {statusMessage || "Ưu tiên đọc Excel/CSV nội bộ (0 quota) · Tự gọi Gemini AI cho PDF/ảnh."}
+          {statusMessage || "Ưu tiên đọc Excel/CSV nội bộ (0 quota) · Ảnh/PDF cần xác nhận trước khi gửi AI."}
         </span>
       </div>
 
@@ -505,7 +604,7 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={() => void runImport(true)}
+              onClick={() => void runImport(true, aiConsent.preview)}
               disabled={processing}
               id="btn-smart-cal-confirm-ai"
             >
@@ -544,6 +643,17 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
             </span>
           </div>
 
+          {reviewPlan.readyItems.length > 0 && (
+            <div style={{ maxHeight: 180, overflowY: "auto" }}>
+              {reviewPlan.readyItems.map(item => (
+                <p key={item.tempId}>
+                  <strong>{item.classCode || "Sự kiện"}</strong> · {item.name} · {formatVnDateFull(item.date)}
+                  {item.examTime && " · " + item.examTime}{item.room && " · " + item.room}
+                </p>
+              ))}
+            </div>
+          )}
+          <small>Bỏ qua {reviewPlan.unmatchedCount} dòng không khớp và {reviewPlan.invalidRows.length} dòng lỗi.</small>
           {reviewPlan.ambiguousGroups.map((grp) => (
             <div className="smart-review-group" key={grp.groupId}>
               <div className="smart-review-group-title">
@@ -592,7 +702,7 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
               <input
                 type="text"
                 className="input smart-review-code-input"
-                placeholder="Nhập mã môn nếu là kỳ thi (để trống = sự kiện)"
+                placeholder="Mã lớp phải trùng với B nếu là lịch thi"
                 value={confirmCodeEdits[item.tempId] ?? ""}
                 onChange={(e) =>
                   setConfirmCodeEdits((prev) => ({ ...prev, [item.tempId]: e.target.value }))
@@ -625,10 +735,12 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
 
       {/* Committed Summary Banner */}
       {summary && (
-        <div className="smart-cal-banner is-success" role="status" id="smart-cal-summary">
+        <div className={`smart-cal-banner ${summary.createdCount || summary.updatedCount ? "is-success" : "is-warning"}`} role="status" id="smart-cal-summary">
           <div className="smart-banner-head">
-            <CheckCircle2 size={16} />
-            <strong>Đã đồng bộ Thiên Đạo Học Lịch vào cơ sở dữ liệu</strong>
+            {summary.createdCount || summary.updatedCount ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+            <strong>{summary.createdCount ? "Đã thêm lịch" : summary.updatedCount ? "Đã cập nhật lịch" :
+              summary.duplicateCount ? "Lịch đã tồn tại" : summary.unmatchedCount ?
+                "Không khớp mã lớp. Kiểm tra B, chưa lưu lịch nào." : "Không có lịch hợp lệ để lưu."}</strong>
             <span className="smart-engine-pill">
               {summary.usedAi
                 ? summary.cacheHit
@@ -641,7 +753,7 @@ export const SmartCalendarImportPanel = React.memo(function SmartCalendarImportP
             <span>Mới thêm: <strong>{summary.createdCount}</strong></span>
             <span>Cập nhật: <strong>{summary.updatedCount}</strong></span>
             <span>Trùng lặp: <strong>{summary.duplicateCount}</strong></span>
-            <span>Không khớp môn: <strong>{summary.unmatchedCount}</strong></span>
+            <span>Không khớp lớp: <strong>{summary.unmatchedCount}</strong></span>
             <span>Dòng lỗi: <strong>{summary.invalidCount}</strong></span>
           </div>
           {invalidPreview.length > 0 && (

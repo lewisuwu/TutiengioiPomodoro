@@ -11,6 +11,7 @@ import {
 import { extractWithGemini } from "@/lib/geminiCalendar";
 import {
   MAX_UPLOAD_BYTES,
+  isClassCode,
   parseDocumentDeterministic,
   parseManualCoursesText,
   type RawCourseRow,
@@ -104,10 +105,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Vui lòng đăng nhập để sử dụng Thiên Đạo Học Lịch." }, { status: 401 });
     }
 
+    if (Number(request.headers.get("content-length")) > MAX_UPLOAD_BYTES + 65536) {
+      return NextResponse.json({ error: "Tổng dung lượng A và B tối đa 4 MB." }, { status: 413 });
+    }
     const formData = await request.formData();
     const scheduleEntry = formData.get("scheduleFile");
     const coursesEntry = formData.get("coursesFile");
-    const manualCoursesText = String(formData.get("manualCoursesText") ?? "").slice(0, 12000);
+    const manualCoursesText = String(formData.get("manualCoursesText") ?? "");
+    if (manualCoursesText.length > 12000) {
+      return NextResponse.json({ error: "Danh sách lớp quá dài. Hãy dùng tệp Excel." }, { status: 413 });
+    }
     const allowAi = String(formData.get("allowAi") ?? "false") === "true";
     const autoCommit = String(formData.get("autoCommit") ?? "true") !== "false";
 
@@ -127,24 +134,39 @@ export async function POST(request: Request) {
         { status: 413 }
       );
     }
-    if (coursesFile && coursesFile.size > MAX_UPLOAD_BYTES) {
+    if (coursesFile && coursesFile.size + scheduleFile.size > MAX_UPLOAD_BYTES) {
       return NextResponse.json(
-        { error: "Tệp Danh sách môn vượt quá giới hạn 4 MB." },
+        { error: "Tổng dung lượng A và B tối đa 4 MB." },
         { status: 413 }
       );
     }
 
     const prefs = parsePreferences(user.preferences);
+    const ownerId = user.id;
     const cache: Record<string, SmartCalendarCacheEntry> = { ...(prefs.smartCalendarCache ?? {}) };
     let rateWindow = prefs.smartCalendarRateWindow;
-    let prefsDirty = false;
+    // Compare-and-swap prevents a slow OCR response overwriting newer user data.
+    let version = user.preferences;
+    const conflict = () => NextResponse.json({ error: "Dữ liệu vừa thay đổi. Vui lòng dò lại." }, { status: 409 });
+    async function savePreferences(next: typeof prefs) {
+      const preferences = JSON.stringify(next);
+      const result = await prisma.user.updateMany({
+        where: { id: ownerId, preferences: version }, data: { preferences },
+      });
+      if (result.count !== 1) return false;
+      version = preferences;
+      return true;
+    }
+    const saveAiState = () => savePreferences({
+      ...prefs, smartCalendarCache: pruneCache(cache), smartCalendarRateWindow: rateWindow,
+    });
     let usedAi = false;
     let cacheHit = false;
     let modelUsed: string | undefined;
 
     // 1. Read buffers & run deterministic parser first
     const scheduleBuf = Buffer.from(await scheduleFile.arrayBuffer());
-    const scheduleHash = `sch:${sha256Hex(scheduleBuf)}`;
+    const scheduleHash = `sch2:${sha256Hex(scheduleBuf)}`;
     const scheduleDet = parseDocumentDeterministic(
       "schedule",
       scheduleFile.name,
@@ -157,13 +179,23 @@ export async function POST(request: Request) {
     let coursesDet: ReturnType<typeof parseDocumentDeterministic<"courses">> | null = null;
     if (coursesFile) {
       coursesBuf = Buffer.from(await coursesFile.arrayBuffer());
-      coursesHash = `crs:${sha256Hex(coursesBuf)}`;
+      coursesHash = `crs2:${sha256Hex(coursesBuf)}`;
       coursesDet = parseDocumentDeterministic(
         "courses",
         coursesFile.name,
         coursesFile.type,
         coursesBuf
       );
+    }
+
+    for (const parsed of [scheduleDet, coursesDet]) {
+      if (!parsed) continue;
+      if (parsed.fileKind === "xls" && parsed.needsAi && !parsed.sanitizedPreviewForAi) {
+        return NextResponse.json({ error: "Hãy lưu tệp XLS nhị phân thành XLSX hoặc CSV." }, { status: 400 });
+      }
+      if (!parsed.ok && !parsed.needsAi && parsed.invalidRows.length) {
+        return NextResponse.json({ error: parsed.invalidRows[0].reason }, { status: 400 });
+      }
     }
 
     // Check which files need external AI (and whether cache already has them!)
@@ -191,7 +223,7 @@ export async function POST(request: Request) {
         status: "ai_consent_required",
         filesNeedingAi,
         notice:
-          "Tài liệu này cần gửi đến dịch vụ Google Gemini AI bên ngoài để đọc cấu trúc (dữ liệu văn bản sẽ được lọc bỏ MSSV, email, số điện thoại). Bạn có đồng ý tiếp tục không?",
+          "Tài liệu này cần gửi đến dịch vụ Google Gemini AI bên ngoài để đọc cấu trúc (dữ liệu văn bản sẽ được lọc bỏ MSSV, email, số điện thoại). Ảnh/PDF sẽ được gửi nguyên tệp. Hãy cắt hoặc che thông tin cá nhân trước khi đồng ý.",
       });
     }
 
@@ -216,24 +248,13 @@ export async function POST(request: Request) {
           );
         }
         rateWindow = limit.nextWindow;
-        prefsDirty = true;
+        if (!await saveAiState()) return conflict();
 
         const aiRes = await extractWithGemini({
           kind: "schedule",
           mimeType: resolveGeminiMime(scheduleFile, scheduleDet.fileKind),
           fileBuffer: scheduleDet.sanitizedPreviewForAi ? undefined : scheduleBuf,
           sanitizedText: scheduleDet.sanitizedPreviewForAi,
-        });
-
-        // Persist updated rate window even if upstream failed to prevent spam
-        await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            preferences: JSON.stringify({
-              ...prefs,
-              smartCalendarRateWindow: rateWindow,
-            }),
-          },
         });
 
         if (!aiRes.ok) {
@@ -261,6 +282,7 @@ export async function POST(request: Request) {
           model: aiRes.modelUsed,
           items: scheduleRows,
         };
+        if (!await saveAiState()) return conflict();
       }
     } else if (!scheduleDet.ok && scheduleInvalid.length > 0 && scheduleRows.length === 0) {
       return NextResponse.json(
@@ -290,7 +312,7 @@ export async function POST(request: Request) {
           );
         }
         rateWindow = limit.nextWindow;
-        prefsDirty = true;
+        if (!await saveAiState()) return conflict();
 
         const aiRes = await extractWithGemini({
           kind: "courses",
@@ -300,15 +322,6 @@ export async function POST(request: Request) {
         });
 
         if (!aiRes.ok) {
-          await prisma.user.update({
-            where: { id: user.id },
-            data: {
-              preferences: JSON.stringify({
-                ...prefs,
-                smartCalendarRateWindow: rateWindow,
-              }),
-            },
-          });
           const status = aiRes.errorCode === "QUOTA_EXCEEDED" ? 429 : 503;
           return NextResponse.json(
             { error: aiRes.errorMessage, code: aiRes.errorCode, modelUsed: aiRes.modelUsed },
@@ -325,10 +338,15 @@ export async function POST(request: Request) {
           model: aiRes.modelUsed,
           items: fileCourses,
         };
+        if (!await saveAiState()) return conflict();
       }
     }
 
     const allEnrolledCourses: RawCourseRow[] = [...fileCourses, ...manualCourses];
+
+    const classCodes = [...new Set(allEnrolledCourses.map(c => c.classCode || "").filter(isClassCode))];
+    const enrolledText = classCodes.join("\n");
+    if (enrolledText.length > 12000) return NextResponse.json({ error: "Danh sách lớp quá dài." }, { status: 400 });
 
     // 4. Deterministic Smart Matching Engine (NEVER delegated to AI)
     const plan = buildSmartMatchPlan({
@@ -342,7 +360,13 @@ export async function POST(request: Request) {
     const prunedCache = pruneCache(cache);
 
     // 5. Auto-commit immediately when data is unambiguous & user enabled autoCommit
-    if (autoCommit && !hasAmbiguity) {
+    const comparison = {
+      classCodes,
+      matchedCodes: [...new Set(plan.readyItems.map(i => i.classCode).filter(Boolean))],
+      unmatchedCodes: plan.unmatchedCodes,
+    };
+    if (request.signal.aborted) return NextResponse.json({ error: "Đã hủy." }, { status: 409 });
+    if (autoCommit && !hasAmbiguity && plan.readyItems.length > 0) {
       const existing = Array.isArray(prefs.examDeadlines) ? prefs.examDeadlines : [];
       const { merged, createdCount, updatedCount, duplicateCount } = mergeExamDeadlines({
         existing,
@@ -352,17 +376,15 @@ export async function POST(request: Request) {
       const nextPrefs = {
         ...prefs,
         examDeadlines: merged,
-        enrolledCoursesText: manualCoursesText.trim() || prefs.enrolledCoursesText,
+        enrolledCoursesText: enrolledText || prefs.enrolledCoursesText,
         smartCalendarCache: prunedCache,
         smartCalendarRateWindow: rateWindow,
       };
 
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { preferences: JSON.stringify(nextPrefs) },
-      });
+      if (!await savePreferences(nextPrefs)) return conflict();
 
       return NextResponse.json({
+        ...comparison,
         status: "committed",
         deadlines: merged,
         summary: {
@@ -376,26 +398,12 @@ export async function POST(request: Request) {
           cacheHit,
         },
         invalidRows: plan.invalidRows.slice(0, 20),
-        unmatchedCodes: plan.unmatchedCodes,
-      });
-    }
-
-    // Persist cache/rateWindow if updated before returning preview for user confirmation
-    if (prefsDirty) {
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          preferences: JSON.stringify({
-            ...prefs,
-            smartCalendarCache: prunedCache,
-            smartCalendarRateWindow: rateWindow,
-          }),
-        },
       });
     }
 
     return NextResponse.json({
-      status: "needs_review",
+      ...comparison,
+      status: hasAmbiguity || plan.readyItems.length ? "needs_review" : "no_match",
       plan,
       summary: {
         createdCount: 0,

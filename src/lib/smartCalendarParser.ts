@@ -64,11 +64,13 @@ export function normalizeCourseCode(raw?: string | null): string {
 
 export function normalizeClassCode(raw?: string | null): string {
   if (!raw) return "";
-  return raw
-    .trim()
-    .toUpperCase()
-    .replace(/\s+/g, "")
-    .slice(0, 32);
+  return raw.normalize("NFKC").replace(/[\s\u200B-\u200D\uFEFF]/gu, "").toUpperCase();
+}
+
+// A bare subject (IT001), row number or MSSV cannot identify a section.
+export function isClassCode(value: string): boolean {
+  return value.length <= 64 &&
+    /^(?:[A-Z]+[0-9]+[A-Z0-9]*[._/-][A-Z0-9]+|[A-Z]+[0-9]+[A-Z]+[0-9]+)(?:[._/-][A-Z0-9]+)*$/.test(value);
 }
 
 export function formatCourseCodeDisplay(raw?: string | null): string {
@@ -85,7 +87,7 @@ export function stripPiiFromText(text: string): string {
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[EMAIL]")
     .replace(/(?:\+?84|0)(?:[\s.-]?\d){8,10}\b/g, "[PHONE]")
     .replace(/\b(?:mssv|ma sv|student id|cccd|cmnd)\s*[:#-]?\s*[A-Z0-9-]{5,15}\b/gi, "[ID]")
-    .replace(/\b\d{9,12}\b/g, "[ID]");
+    .replace(/\b\d{8,12}\b/g, "[ID]");
 }
 
 const PII_HEADER_TOKENS = [
@@ -409,9 +411,10 @@ function readZipEntries(buf: Buffer): Map<string, Buffer> {
     const compressed = buf.subarray(dataStart, dataEnd);
     let content: Buffer;
     if (method === 0) {
+      if (compSize !== uncompSize) throw new Error("Sai kích thước XLSX.");
       content = Buffer.from(compressed);
     } else if (method === 8) {
-      content = inflateRawSync(compressed);
+      content = inflateRawSync(compressed, { maxOutputLength: Math.max(1, uncompSize) });
     } else {
       continue;
     }
@@ -544,7 +547,7 @@ export function parseXlsxSheets(buffer: Buffer): ParsedSheet[] {
     let maxRow = -1;
     let maxCol = -1;
 
-    const cellRe = /<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    const cellRe = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
     let cm: RegExpExecArray | null;
     while ((cm = cellRe.exec(sheetXml)) !== null) {
       const attrs = cm[1];
@@ -580,7 +583,7 @@ export function parseXlsxSheets(buffer: Buffer): ParsedSheet[] {
             const num = Number(rawVal);
             if (Number.isFinite(num) && dateStyles.has(styleIdx)) {
               const iso = excelSerialToIsoDate(num, is1904);
-              value = iso ?? rawVal;
+              value = iso ? iso + (num % 1 ? " " + excelTime(num % 1) : "") : rawVal;
             } else {
               value = rawVal;
             }
@@ -603,7 +606,7 @@ export function parseXlsxSheets(buffer: Buffer): ParsedSheet[] {
     while ((mm = mergeRe.exec(sheetXml)) !== null) {
       const start = parseCellRef(mm[1]);
       const end = parseCellRef(mm[2]);
-      if (!start || !end) continue;
+      if (!start || !end || end.col > 80) continue;
       const topVal = grid.get(start.row)?.get(start.col);
       if (!topVal) continue;
       // Only propagate bounded merges (avoid huge title banner merges > 20 rows)
@@ -707,6 +710,7 @@ type ScheduleField =
   | "name"
   | "classCode"
   | "date"
+  | "shift"
   | "examTime"
   | "room"
   | "examFormat"
@@ -726,6 +730,9 @@ const SCHEDULE_HEADER_PATTERNS: Record<ScheduleField, string[]> = {
     "code",
   ],
   name: [
+    "ten",
+    "ten mh",
+    "ten mon thi",
     "ten mon",
     "ten mon hoc",
     "ten hp",
@@ -749,13 +756,22 @@ const SCHEDULE_HEADER_PATTERNS: Record<ScheduleField, string[]> = {
     "lop hp",
     "lop hoc phan",
     "lop",
-    "nhom",
-    "to thi",
+    "ma lop hoc phan",
+    "ma lhp",
+    "ma lop hp ly thuyet",
+    "ma lop hoc",
+    "ma lop hoc phan lhp",
+    "malophocphan",
+    "malophp",
+    "ma lop thi",
+    "lop thi",
+    "ma lop mh",
+    "malop",
     "class code",
     "class id",
     "class",
     "section",
-    "group",
+    "section code",
   ],
   date: [
     "ngay thi",
@@ -769,10 +785,11 @@ const SCHEDULE_HEADER_PATTERNS: Record<ScheduleField, string[]> = {
     "deadline",
     "due date",
   ],
+  shift: ["ca", "ca thi", "kip thi", "buoi thi"],
   examTime: [
     "gio thi",
     "gio",
-    "ca thi",
+
     "khung gio",
     "tiet",
     "gio bat dau",
@@ -815,8 +832,9 @@ function matchHeaderField(cell: string): ScheduleField | null {
   }
   // Substring match with priority order (courseCode & classCode before name)
   const priority: ScheduleField[] = [
-    "courseCode",
     "classCode",
+    "courseCode",
+    "shift",
     "date",
     "examTime",
     "room",
@@ -826,7 +844,7 @@ function matchHeaderField(cell: string): ScheduleField | null {
   ];
   for (const field of priority) {
     for (const pat of SCHEDULE_HEADER_PATTERNS[field]) {
-      if (pat.length >= 4 && f.includes(pat)) return field;
+      if (pat.length >= 4 && (" " + f + " ").includes(" " + pat + " ")) return field;
     }
   }
   return null;
@@ -838,16 +856,30 @@ function findHeaderRow(rows: string[][]): {
   score: number;
 } {
   let best = { headerIndex: -1, mapping: {} as Partial<Record<ScheduleField, number>>, score: 0 };
-  const limit = Math.min(rows.length, 15);
+  const limit = Math.min(rows.length, 40);
   for (let r = 0; r < limit; r++) {
     const mapping: Partial<Record<ScheduleField, number>> = {};
     let score = 0;
     for (let c = 0; c < rows[r].length; c++) {
       const field = matchHeaderField(rows[r][c]);
+      if (field === "classCode" && mapping.classCode !== undefined &&
+          /^ma ?lop/.test(foldVi(rows[r][c])) && !/^ma ?lop/.test(foldVi(rows[r][mapping.classCode]))) {
+        mapping.classCode = c;
+      }
       if (field && mapping[field] === undefined) {
         mapping[field] = c;
         score += field === "courseCode" || field === "date" || field === "name" ? 2 : 1;
       }
+    }
+    // A second header line may supply subcolumns under a merged heading.
+    if (score && rows[r + 1] && !rows[r + 1].some(v => /\d/.test(v))) {
+      rows[r + 1].forEach((v, c) => {
+        const field = matchHeaderField(v) || matchHeaderField([rows[r][c], v].join(" "));
+        if (field && mapping[field] === undefined && !Object.values(mapping).includes(c)) {
+          mapping[field] = c;
+          score++;
+        }
+      });
     }
     if (score > best.score) {
       best = { headerIndex: r, mapping, score };
@@ -859,10 +891,10 @@ function findHeaderRow(rows: string[][]): {
 function buildSanitizedTablePreview(sheets: ParsedSheet[]): string {
   const lines: string[] = [];
   for (const sheet of sheets.slice(0, 5)) {
-    lines.push(`=== Sheet: ${sheet.name} ===`);
+    lines.push(`=== Sheet ===`);
     const piiCols = new Set<number>();
     if (sheet.rows.length > 0) {
-      for (let r = 0; r < Math.min(5, sheet.rows.length); r++) {
+      for (let r = 0; r < Math.min(40, sheet.rows.length); r++) {
         sheet.rows[r].forEach((cell, idx) => {
           if (isPiiHeader(cell)) piiCols.add(idx);
         });
@@ -878,6 +910,14 @@ function buildSanitizedTablePreview(sheets: ParsedSheet[]): string {
     }
   }
   return lines.join("\n").slice(0, 14000);
+}
+
+function excelTime(fraction: number) {
+  return new Date(Math.round(fraction * 1440) * 60000).toISOString().slice(11, 16);
+}
+
+function isFooter(row: string[]) {
+  return /^(?:tong cong|noi nhan|nguoi lap|ky ten|truong phong|hieu truong|kt hieu truong|phong dao tao|tp hcm ngay|thanh pho ho chi minh ngay)(?: |$)/.test(foldVi(row.find(v => v.trim()) ?? ""));
 }
 
 export function extractScheduleFromSheets(
@@ -897,11 +937,16 @@ export function extractScheduleFromSheets(
       continue;
     }
     recognizedSheets++;
-    const hasCodeCol = mapping.courseCode !== undefined;
+    const hasCodeCol = mapping.courseCode !== undefined || mapping.classCode !== undefined;
+    const eventTable = mapping.name !== undefined &&
+      /^(?:ten su kien|su kien|event|event name)$/.test(foldVi(sheet.rows[headerIndex][mapping.name]));
+    const examTable = ((hasCodeCol || mapping.shift !== undefined) && !eventTable) ||
+      sheet.rows.slice(0, headerIndex + 1).some(row => row.some(v => /\b(thi|mon hoc|hoc phan|ten mon|ten mh|exam)\b/.test(foldVi(v))));
     if (hasCodeCol) anyCourseCodeCol = true;
 
     for (let r = headerIndex + 1; r < sheet.rows.length; r++) {
       const row = sheet.rows[r];
+      if (isFooter(row)) break;
       if (!row.some((c) => c.trim().length > 0)) continue;
       rowsScanned++;
 
@@ -926,14 +971,18 @@ export function extractScheduleFromSheets(
       }
 
       // Skip summary/footer rows with no date & no course code
-      if (!courseCodeRaw && !dateRaw && !nameRaw) continue;
+      if (!courseCodeRaw && !classCodeRaw && !dateRaw) continue;
 
       const parsedDate = parseFlexibleDate(dateRaw);
-      const examTime = timeRaw || parsedDate.extractedTime || undefined;
+      const shift = mapping.shift === undefined ? "" : row[mapping.shift]?.trim();
+      const clock = /^0[.,]\d+$/.test(timeRaw) ? excelTime(Number(timeRaw.replace(",", "."))) : timeRaw;
+      const examTime = [clock || parsedDate.extractedTime, shift && (/^ca/i.test(shift) ? shift : "Ca " + shift)].filter(Boolean).join(" · ");
+      const classCode = normalizeClassCode(classCodeRaw || (mapping.classCode === undefined &&
+        isClassCode(normalizeClassCode(courseCodeRaw)) ? courseCodeRaw : ""));
 
       if (!parsedDate.iso) {
         // Only record as invalid row if it actually looks like a data row (has name or code or non-empty date)
-        if (dateRaw || courseCodeRaw) {
+        if (dateRaw || courseCodeRaw || classCodeRaw) {
           invalidRows.push({
             rowNumber: r + 1,
             sheetName: sheet.name,
@@ -957,24 +1006,25 @@ export function extractScheduleFromSheets(
         continue;
       }
 
-      // If table has a courseCode column AND this row has exam signals (room/time/format) but empty courseCode -> flag ambiguous!
-      const hasExamSignals = Boolean(roomRaw || examTime || formatRaw || classCodeRaw);
-      const missingCodeInExamTable = hasCodeCol && !courseCodeRaw && hasExamSignals;
+      const embeddedCode = nameRaw.split(/[\s,;()]+/).some(v =>
+        isClassCode(normalizeClassCode(v)) || /^[A-Z]{2,6}\d{3,5}$/i.test(v));
+      const missingCodeInExamTable = !isClassCode(classCode) &&
+        (examTable || embeddedCode || !!courseCodeRaw || !!classCodeRaw || !!formatRaw || !!shift || /\b(thi|exam)\b/.test(foldVi(nameRaw)));
 
       items.push({
         courseCode: courseCodeRaw ? formatCourseCodeDisplay(courseCodeRaw) : undefined,
         name: displayName.slice(0, 120),
-        classCode: classCodeRaw ? normalizeClassCode(classCodeRaw) : undefined,
+        classCode: classCode || undefined,
         date: parsedDate.iso,
         rawDate: dateRaw,
         examTime: examTime?.slice(0, 40),
         room: roomRaw ? roomRaw.slice(0, 40) : undefined,
         examFormat: formatRaw ? formatRaw.slice(0, 40) : undefined,
         note: noteRaw ? stripPiiFromText(noteRaw).slice(0, 140) : undefined,
-        kind: courseCodeRaw ? "exam" : missingCodeInExamTable ? "exam" : "event",
-        needsConfirmation: missingCodeInExamTable,
-        confirmReason: missingCodeInExamTable
-          ? "Thiếu mã môn trong bảng lịch thi (có thể do lỗi đọc hoặc ô trống)"
+        kind: classCode || missingCodeInExamTable ? "exam" : "event",
+        needsConfirmation: missingCodeInExamTable || !nameRaw,
+        confirmReason: !nameRaw ? "Thiếu tên môn. Hãy kiểm tra trước khi lưu." : missingCodeInExamTable
+          ? "Cần xác nhận mã lớp học phần chưa rõ"
           : undefined,
         sheetName: sheet.name,
         rowNumber: r + 1,
@@ -1024,38 +1074,30 @@ export function extractCoursesFromSheets(
     if (sheet.rows.length === 0) continue;
     const { headerIndex, mapping } = findHeaderRow(sheet.rows);
 
-    if (headerIndex >= 0 && mapping.courseCode !== undefined) {
-      recognizedSheets++;
-      for (let r = headerIndex + 1; r < sheet.rows.length; r++) {
-        const row = sheet.rows[r];
-        rowsScanned++;
-        const codeRaw = (row[mapping.courseCode] ?? "").trim();
-        if (!codeRaw || matchHeaderField(codeRaw) === "courseCode") continue;
-        const normCode = normalizeCourseCode(codeRaw);
-        if (normCode.length < 2) continue;
-        const classCodeRaw =
-          mapping.classCode !== undefined ? normalizeClassCode(row[mapping.classCode]) : "";
-        const nameRaw = mapping.name !== undefined ? (row[mapping.name] ?? "").trim() : "";
-        const dedupKey = `${normCode}::${classCodeRaw}`;
-        if (seen.has(dedupKey)) continue;
-        seen.add(dedupKey);
-        items.push({
-          courseCode: formatCourseCodeDisplay(codeRaw),
-          name: nameRaw ? nameRaw.slice(0, 120) : undefined,
-          classCode: classCodeRaw || undefined,
-        });
+    const column = mapping.classCode ?? mapping.courseCode;
+    const start = column === undefined ? 0 : headerIndex + 1;
+    if (column !== undefined) recognizedSheets++;
+    for (const row of sheet.rows.slice(start)) {
+      if (isFooter(row)) break;
+      rowsScanned++;
+      const cells = column === undefined ? row : [row[column] || ""];
+      for (const cell of cells) {
+        const classCode = normalizeClassCode(cell);
+        if (!isClassCode(classCode) || seen.has(classCode)) continue;
+        seen.add(classCode);
+        const code = mapping.courseCode === undefined ? "" : row[mapping.courseCode];
+        items.push({ classCode, courseCode: code ? formatCourseCodeDisplay(code) : "" });
       }
     }
   }
 
-  if (recognizedSheets === 0 || items.length === 0) {
+  if (items.length === 0) {
     return {
       ok: false,
       items: [],
       invalidRows,
-      needsAi: true,
-      aiReason:
-        "Không tìm thấy cột Mã môn học chuẩn trong tệp danh sách môn. Có thể dùng Gemini AI để trích xuất.",
+      needsAi: recognizedSheets === 0,
+      aiReason: "Chưa đọc được mã lớp. Hãy nhập mã lớp thủ công.",
       fileKind,
       sheetsScanned: sheets.length,
       rowsScanned,
@@ -1074,86 +1116,37 @@ export function extractCoursesFromSheets(
   };
 }
 
-/**
- * Parse manually typed or pasted enrolled courses.
- * Supports:
- * - "IT3080, MI1111, PH1110"
- * - One per line: "IT3080 - Mạng máy tính - 149201" or "IT3080 | 149201" or "IT3080 (L01)"
- */
 export function parseManualCoursesText(rawText: string): RawCourseRow[] {
-  const items: RawCourseRow[] = [];
-  const seen = new Set<string>();
-  const lines = rawText
-    .split(/[\r\n;]+/)
-    .flatMap((line) => (line.includes(",") && !line.includes("|") && !line.includes("\t") ? line.split(",") : [line]))
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  for (const line of lines) {
-    // Format: CODE | CLASS | NAME or CODE - CLASS or CODE (CLASS)
-    let code = "";
-    let classCode: string | undefined;
-    let name: string | undefined;
-
-    if (line.includes("|") || line.includes("\t")) {
-      const parts = line.split(/[|\t]/).map((p) => p.trim()).filter(Boolean);
-      code = parts[0] ?? "";
-      if (parts.length === 2) {
-        if (/^[A-Za-z0-9._-]{2,16}$/.test(parts[1])) classCode = parts[1];
-        else name = parts[1];
-      } else if (parts.length >= 3) {
-        // Detect which is classCode vs name
-        if (/^[A-Za-z0-9._-]{2,16}$/.test(parts[1]) && !/^[A-Za-z0-9._-]{2,16}$/.test(parts[2])) {
-          classCode = parts[1];
-          name = parts[2];
-        } else {
-          name = parts[1];
-          classCode = parts[2];
-        }
-      }
-    } else {
-      const parenMatch = line.match(/^([A-Za-z0-9._-]{2,20})\s*\(([^)]+)\)(?:\s*[-–:]\s*(.+))?$/);
-      if (parenMatch) {
-        code = parenMatch[1];
-        classCode = parenMatch[2].trim();
-        name = parenMatch[3]?.trim();
-      } else {
-        const dashParts = line.split(/\s+[-–:]\s+/).map((p) => p.trim()).filter(Boolean);
-        if (dashParts.length >= 2) {
-          code = dashParts[0];
-          if (dashParts.length === 2) {
-            if (/^[A-Za-z0-9._-]{2,16}$/.test(dashParts[1])) classCode = dashParts[1];
-            else name = dashParts[1];
-          } else {
-            name = dashParts[1];
-            classCode = dashParts[2];
-          }
-        } else {
-          const tokens = line.split(/\s+/);
-          code = tokens[0] ?? "";
-          if (tokens.length === 2 && /^[A-Za-z0-9._-]{2,16}$/.test(tokens[1])) {
-            classCode = tokens[1];
-          } else if (tokens.length > 1) {
-            name = tokens.slice(1).join(" ");
-          }
-        }
-      }
-    }
-
-    const normCode = normalizeCourseCode(code);
-    if (normCode.length < 2) continue;
-    const normClass = classCode ? normalizeClassCode(classCode) : "";
-    const dedup = `${normCode}::${normClass}`;
-    if (seen.has(dedup)) continue;
-    seen.add(dedup);
-    items.push({
-      courseCode: formatCourseCodeDisplay(code),
-      classCode: normClass || undefined,
-      name: name?.slice(0, 120),
-    });
+  const rows = parseCsvMatrix(rawText);
+  if (findHeaderRow(rows).mapping.classCode !== undefined) {
+    return extractCoursesFromSheets([{ name: "B", rows }], "csv").items;
   }
+  const codes = rawText.normalize("NFKC").replace(/[^\S\r\n]*([.\/_])[^\S\r\n]*/g, "$1")
+    .split(/[\s,;|()]+/).map(normalizeClassCode).filter(isClassCode);
+  return [...new Set(codes)].map(classCode => ({ courseCode: "", classCode }));
+}
 
-  return items;
+// Headerless clipboard lines: classify only unambiguous class/name/date
+// or named public events. Other prose goes through the existing review path.
+function clipboardSchedule(rows: string[][]): string[][] | undefined {
+  const result: string[][] = [["Mã lớp", "Tên sự kiện", "Ngày", "Giờ", "Ca", "Phòng"]];
+  for (const cells of rows) {
+    if (isFooter(cells)) break;
+    const line = cells.join(" ").normalize("NFKC").trim();
+    const date = line.match(/\b(?:\d{1,2}[./-]\d{1,2}[./-]20\d{2}|20\d{2}-\d{2}-\d{2})\b/);
+    if (!date || line.length > 400) return;
+    const time = line.match(/\b\d{1,2}[:hH]\d{2}\b/);
+    const shift = line.match(/\bca\s*\d+\b/i);
+    const room = line.match(/\b(?:phòng|phong|room)\s*:?\s*([\w.-]+)/i);
+    const tokens = line.replace(date[0], " ").replace(time?.[0] || "", " ")
+      .replace(shift?.[0] || "", " ").replace(room?.[0] || "", " ").trim().split(/[\s|;]+/);
+    const codes = tokens.filter(v => isClassCode(normalizeClassCode(v)));
+    const name = tokens.filter(v => !codes.includes(v)).join(" ").replace(/^[-– ]+|[-– ]+$/g, "");
+    if (!name || codes.length > 1 || /\b\d{8,}\b/.test(name)) return;
+    if (!codes.length && !/^(hoi thao|seminar|nghi le|su kien|workshop|hoi nghi|le khai giang)\b/.test(foldVi(name))) return;
+    result.push([codes[0] || "", name, date[0], time?.[0] || "", shift?.[0] || "", room?.[1] || ""]);
+  }
+  return result.length > 1 ? result : undefined;
 }
 
 export function parseDocumentDeterministic<T extends "schedule" | "courses">(
@@ -1198,7 +1191,9 @@ export function parseDocumentDeterministic<T extends "schedule" | "courses">(
       sheets = parseXlsxSheets(buffer);
     } else if (fileKind === "csv") {
       const text = buffer.toString("utf8");
-      sheets = [{ name: filename, rows: parseCsvMatrix(text) }];
+      const rows = parseCsvMatrix(text);
+      const plain = kind === "schedule" && findHeaderRow(rows).score < 3 ? clipboardSchedule(rows) : undefined;
+      sheets = [{ name: filename, rows: plain ?? rows }];
     } else if (fileKind === "xls") {
       // Check if HTML or SpreadsheetML disguised as .xls
       const headText = buffer.subarray(0, 4096).toString("utf8");

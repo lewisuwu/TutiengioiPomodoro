@@ -1629,6 +1629,17 @@ export function TuTienApp() {
                 onRefreshWorld={fetchWorld}
                 onNotify={notify}
                 onUpdatePreferences={handleUpdatePreferences}
+                onCalendarSaved={(examDeadlines, enrolledCoursesText) => {
+                  profileReadVersion.current++;
+                  setUser(prev => !prev || prev.id !== user.id ? prev : {
+                    ...prev,
+                    preferences: {
+                      ...prev.preferences, examDeadlines,
+                      enrolledCoursesText: enrolledCoursesText ?? prev.preferences.enrolledCoursesText,
+                    },
+                  });
+                  notifyOtherTabsSync();
+                }}
                 onOpenMiniTimer={handleToggleFloatingTimer}
                 isMiniOpen={isFloatingOpen}
 

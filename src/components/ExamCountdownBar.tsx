@@ -21,7 +21,7 @@ interface ExamCountdownBarProps {
   today: string; // YYYY-MM-DD (Asia/Ho_Chi_Minh)
   savedDeadlines?: ExamDeadlineItem[];
   savedEnrolledCoursesText?: string;
-  onPersistDeadlines: (next: ExamDeadlineItem[], enrolledCoursesText?: string) => void;
+  onPersistDeadlines: (next: ExamDeadlineItem[], enrolledCoursesText?: string, alreadySaved?: boolean) => void;
 }
 
 function readLocalTasks(userId: string): ExamDeadlineItem[] {
@@ -81,16 +81,13 @@ export const ExamCountdownBar = React.memo(function ExamCountdownBar({
     return () => window.clearInterval(timer);
   }, [initialToday]);
 
-  const [items, setItems] = useState<ExamDeadlineItem[]>(() => {
-    const local = readLocalTasks(userId);
-    if (Array.isArray(savedDeadlines) && savedDeadlines.length > 0) {
-      const merged = new Map<string, ExamDeadlineItem>();
-      for (const t of local) merged.set(t.id, t);
-      for (const t of savedDeadlines) merged.set(t.id, t);
-      return sortDeadlines(Array.from(merged.values()));
-    }
-    return sortDeadlines(local);
+  // Keep legacy local-only tasks until the next explicit save migrates them.
+  // A server refresh used to immediately undo the initial union.
+  const [legacy] = useState(() => {
+    const known = new Set(savedDeadlines?.map(t => t.id));
+    return readLocalTasks(userId).filter(t => !known.has(t.id));
   });
+  const [items, setItems] = useState(() => sortDeadlines([...legacy, ...(savedDeadlines ?? [])]));
 
   const [expanded, setExpanded] = useState(false);
   const [drawerTab, setDrawerTab] = useState<"list" | "import">("list");
@@ -102,13 +99,14 @@ export const ExamCountdownBar = React.memo(function ExamCountdownBar({
   useEffect(() => {
     if (!Array.isArray(savedDeadlines)) return;
     setItems((prev) => {
-      const sorted = sortDeadlines(savedDeadlines);
-      if (sorted.length === 0 && prev.length > 0) return prev;
+      const ids = new Set(savedDeadlines.map(t => t.id));
+      const remaining = legacy.filter(t => !ids.has(t.id) && prev.some(x => x.id === t.id));
+      const sorted = sortDeadlines([...remaining, ...savedDeadlines]);
       if (JSON.stringify(prev) === JSON.stringify(sorted)) return prev;
       writeLocalTasks(userId, sorted);
       return sorted;
     });
-  }, [savedDeadlines, userId]);
+  }, [savedDeadlines, userId, legacy]);
 
   // Listen to live sync events from ExpandedVisuals (Học phủ)
   useEffect(() => {
@@ -144,10 +142,13 @@ export const ExamCountdownBar = React.memo(function ExamCountdownBar({
   const handleSmartImportSaved = useCallback(
     (next: ExamDeadlineItem[], enrolledText?: string) => {
       // Already persisted in DB by server API; update client state & notify parent/sibling panels
-      commit(next, false);
-      onPersistDeadlines(sortDeadlines(next), enrolledText);
+      const ids = new Set(next.map(t => t.id));
+      const remaining = legacy.filter(t => !ids.has(t.id) && items.some(x => x.id === t.id));
+      const combined = sortDeadlines([...remaining, ...next]);
+      commit(combined, false);
+      onPersistDeadlines(combined, enrolledText, !remaining.length);
     },
-    [commit, onPersistDeadlines]
+    [commit, onPersistDeadlines, legacy, items]
   );
 
   function handleAdd(e: React.FormEvent) {
