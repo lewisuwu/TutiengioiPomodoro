@@ -171,5 +171,35 @@
   - `Thien-Co-Dao-Tang-V2026-GitHub-Upload-Only.zip` (chỉ chứa 16 file thêm mới/chỉnh sửa trong đợt này)
   - `Thien-Co-Dao-Tang-V2026-Vercel-Full.zip` (toàn bộ mã nguồn dự án, loại trừ `node_modules/`, `.next/`, `.git/`)
 
+## 10. P0 — Regression Recovery & Real Implementation (Evidence-Based)
+- **Baseline GitHub**: `origin/main` = `b7e9f41` (trên nền `173c7b6`), working tree cục bộ bảo toàn đầy đủ toàn bộ tính năng Thiên Cơ Đạo Tàng V2026 + Thiên Cơ Chiến Lược + Multi-Model Router + Shared Context.
+- **Nguyên nhân gốc đã xác định trực tiếp từ code**:
+  1. **Auto-Save bị mất khi F5/reload nhanh**: `AcademyHall.tsx` gọi `onUpdatePreferences({ gpaProfile }, false)` (debounce 250ms, fire-and-forget `void`), không có `keepalive` flush khi `pagehide`/`beforeunload`, không kiểm tra lỗi HTTP từ `PATCH /api/auth/me`, và không đồng bộ lại khi `user.preferences.gpaProfile` cập nhật sau mount.
+  2. **Lỗi hiển thị "Bất khả thi" khi chưa có dữ liệu**: `AcademyHall.tsx` gắn nhãn đỏ `Bất khả thi` ngay cả khi `courses.length === 0` hoặc `maxPossibleGpa4 === null` thay vì `Chưa có dữ liệu`.
+  3. **Thiên Cơ Chiến Lược ẩn khi 0 môn**: `AcademyHall.tsx` có điều kiện `(courses.length > 0 || todayStudySessions.length > 0)` nên khi danh sách môn trống, toàn bộ panel biến mất.
+  4. **Phân loại sai môn chưa có điểm thành `EX`**: `src/lib/multiCoursePriorityEngine.ts` kiểm tra `ev && ev.missingWeightRatio <= 0` mà không kiểm tra `ev.hasValidWeights && ev.officialScore10 !== null`, khiến mọi môn chưa cấu hình tỷ trọng (`0/0/0/0/0`) bị gắn `locked_final` → `EX`.
+  5. **Thiếu 2 thành phần UI thực tế**: chưa có cột thao tác trực tiếp **Miễn / Công nhận** trong bảng Excel, dạng thẻ, Import Preview; chưa có **Dashboard Tín Chỉ Tích Lũy** hiển thị đủ 5 chỉ số từ Local Credit Engine.
+- **Khắc phục & triển khai thực tế**:
+  - `src/lib/multiCoursePriorityEngine.ts`: Chỉ gắn `locked_final` khi `ev.hasValidWeights && ev.missingWeightRatio <= 0 && ev.officialScore10 !== null`.
+  - `src/components/TuTienApp.tsx`: Bổ sung `pagehide`/`beforeunload` `keepalive: true` flush cho `PATCH /api/auth/me` và truyền lỗi lưu về caller.
+  - `src/components/AcademyHall.tsx`:
+    - Lưu DB tức thì (`immediate = true`) cho mọi thao tác GPA/môn học/miễn học phần kèm chỉ báo trạng thái thực (`✓ Đã lưu DB` / `Đang lưu DB…` / `⚠ Lỗi lưu DB`) và đồng bộ `user.preferences.gpaProfile`.
+    - Bổ sung cột **Miễn / Công nhận** (`Tính GPA` / `Miễn (M)` / `Công nhận TC (BL)` / `Không tính GPA`) trong bảng Excel, dạng thẻ và Import Preview (không bao giờ tự gán điểm 10/A+).
+    - Bổ sung **Dashboard Tín Chỉ Tích Lũy** (5 thẻ: Tổng TC, Tích lũy chính thức, Miễn/Công nhận, Tích lũy dự kiến, Tín chỉ tính GPA).
+    - Sửa nhãn trống thành `Chưa có dữ liệu` và luôn hiển thị **Thiên Cơ Chiến Lược**.
+- **Bằng chứng kiểm thử thực tế (Production Build + Local PostgreSQL + Browser E2E 12 bước)**:
+  - `npx tsc --noEmit`: **Pass (0 lỗi)**.
+  - `node --import tsx --test tests/academy.test.ts tests/gemini-router.test.ts tests/multi-course-priority.test.ts tests/uit-knowledge.test.ts`: **26/26 pass**.
+  - `npx next build --webpack`: **Pass (exit 0)**.
+  - **Browser E2E (`http://localhost:3000` + PostgreSQL 16 Docker test DB)**:
+    - Đăng ký tài khoản test `uit_e2e_2026` (`TuSiTest2026`) → trạng thái trống hiển thị `Chưa có dữ liệu`, hiện đủ `Thiên Cơ Đạo Tàng` & `Thiên Cơ Chiến Lược`.
+    - Thêm 9 học phần (27 TC), đặt mục tiêu `3.8`, chọn `Miễn (M)` cho `IEL04` (6 TC) & `IEL05` (6 TC) → Dashboard hiển thị **27 TC tổng · 12 TC tích lũy chính thức · 12 TC miễn/công nhận · 26 TC tích lũy dự kiến · 15 TC tính GPA**; chỉ 2 môn `IEL04`/`IEL05` thuộc `EX`, 7 môn chưa có điểm không bị gắn `EX` sai; nhập điểm `MA003 = 8.5` → hiện `✓ Đã lưu DB`.
+    - Sau **F5 reload** và sau **Đăng xuất + Đăng nhập lại**: toàn bộ 9 môn, mục tiêu `3.8`, 12 TC miễn, 15 TC GPA, điểm `MA003 = 8.5`, Thiên Cơ Đạo Tàng và Thiên Cơ Chiến Lược còn nguyên 100%.
+- **Protected files verified untouched**: `prisma/schema.prisma`, `src/components/BreakthroughModal.tsx`, Pomodoro, cursor, cinematic, SQL/migrations, env/secrets.
+- **Gói xuất bản tích lũy (so với baseline `173c7b6`, đã giải nén & kiểm chứng build sạch)**:
+  - `Thien-Co-Cac-P0-Recovery-GitHub-Upload-Only.zip` (đủ toàn bộ 18 file thêm/sửa tích lũy)
+  - `Thien-Co-Cac-P0-Recovery-Vercel-Full.zip` (toàn bộ mã nguồn dự án, loại trừ `node_modules/`, `.next/`, `.git/`)
+
+
 
 

@@ -342,7 +342,9 @@ export function buildMultiCourseStrategyReport(params: {
       const isLockedFinal =
         !isFullyExempt &&
         !isNonGpaRequired &&
-        (c.locked || c.status === "official" || (ev && ev.missingWeightRatio <= 0));
+        (c.locked ||
+          c.status === "official" ||
+          Boolean(ev && ev.hasValidWeights && ev.missingWeightRatio <= 0 && ev.officialScore10 !== null));
 
       const exemptCategory: ExemptCategory = isFullyExempt
         ? "fully_exempt"

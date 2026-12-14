@@ -95,6 +95,48 @@ function normalizeCode(v?: string): string {
   return (v ?? "").trim().toUpperCase().replace(/\s+/g, "");
 }
 
+type ExemptionUiMode = "gpa" | "exempt_m" | "credit_bl" | "non_gpa";
+
+function getExemptionMode(c: { specialGrade?: UitCourseRecord["specialGrade"]; excludedFromGpa?: boolean }): ExemptionUiMode {
+  if (c.specialGrade === "M") return "exempt_m";
+  if (c.specialGrade === "BL") return "credit_bl";
+  if (c.excludedFromGpa) return "non_gpa";
+  return "gpa";
+}
+
+function applyExemptionModeToCourse(prev: UitCourseRecord, mode: ExemptionUiMode): UitCourseRecord {
+  if (mode === "exempt_m") {
+    return {
+      ...prev,
+      specialGrade: "M",
+      excludedFromGpa: true,
+      manualFinal10: null,
+      aiSuggested: false,
+    };
+  }
+  if (mode === "credit_bl") {
+    return {
+      ...prev,
+      specialGrade: "BL",
+      excludedFromGpa: true,
+      manualFinal10: null,
+      aiSuggested: false,
+    };
+  }
+  if (mode === "non_gpa") {
+    return {
+      ...prev,
+      specialGrade: null,
+      excludedFromGpa: true,
+    };
+  }
+  return {
+    ...prev,
+    specialGrade: null,
+    excludedFromGpa: false,
+  };
+}
+
 export const AcademyHall = React.memo(function AcademyHall({
   user,
   onUpdatePreferences,
@@ -103,19 +145,35 @@ export const AcademyHall = React.memo(function AcademyHall({
 }: AcademyHallProps) {
   const initialProfile: UitGpaProfile = user.preferences.gpaProfile ?? {
     targetGpa4: 3.6,
-    activeSemester: "HK1 2025-2026",
+    activeSemester: "HK1 2026-2027",
     courses: [],
   };
 
   const [courses, setCourses] = useState<UitCourseRecord[]>(initialProfile.courses ?? []);
   const [undoStack, setUndoStack] = useState<UitCourseRecord[][]>([]);
   const [targetGpa4, setTargetGpa4] = useState<number>(initialProfile.targetGpa4 ?? 3.6);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(initialProfile.updatedAt ?? null);
+  const lastLocalUpdatedAtRef = useRef<string | null>(initialProfile.updatedAt ?? null);
   const [scope, setScope] = useState<GpaScopeType>("dtbc");
   const [subTab, setSubTab] = useState<"grades" | "weights" | "optimizer" | "planner" | "advisor">("grades");
   const [activePlanId, setActivePlanId] = useState<"safe" | "balanced" | "breakthrough">("balanced");
   const [gradeViewMode, setGradeViewMode] = useState<"excel" | "cards">("excel");
   const [expandedCourseId, setExpandedCourseId] = useState<string | null>(null);
   const [showUitScale, setShowUitScale] = useState(false);
+
+  // Sync if server gpaProfile updates externally (e.g., cross-tab sync or fresh fetchAll)
+  React.useEffect(() => {
+    const serverProfile = user.preferences.gpaProfile;
+    if (!serverProfile || !serverProfile.updatedAt) return;
+    if (serverProfile.updatedAt === lastLocalUpdatedAtRef.current) return;
+    lastLocalUpdatedAtRef.current = serverProfile.updatedAt;
+    setCourses(serverProfile.courses ?? []);
+    if (typeof serverProfile.targetGpa4 === "number" && Number.isFinite(serverProfile.targetGpa4)) {
+      setTargetGpa4(serverProfile.targetGpa4);
+    }
+    setLastSavedAt(serverProfile.updatedAt);
+  }, [user.preferences.gpaProfile]);
 
   // Study Planner state
   const [studyProfile, setStudyProfile] = useState<StudyPlannerProfile>(
@@ -128,7 +186,7 @@ export const AcademyHall = React.memo(function AcademyHall({
 
   // Add course form state
   const [showAddForm, setShowAddForm] = useState(false);
-  const [newSemester, setNewSemester] = useState(initialProfile.activeSemester || "HK1 2025-2026");
+  const [newSemester, setNewSemester] = useState(initialProfile.activeSemester || "HK1 2026-2027");
   const [newCode, setNewCode] = useState("");
   const [newClassCode, setNewClassCode] = useState("");
   const [newName, setNewName] = useState("");
@@ -147,13 +205,23 @@ export const AcademyHall = React.memo(function AcademyHall({
 
   const persistProfile = useCallback(
     (nextCourses: UitCourseRecord[], nextTarget: number, nextSemester?: string) => {
+      const savedIso = new Date().toISOString();
+      lastLocalUpdatedAtRef.current = savedIso;
       const profile: UitGpaProfile = {
         targetGpa4: nextTarget,
         activeSemester: nextSemester ?? newSemester,
         courses: nextCourses,
-        updatedAt: new Date().toISOString(),
+        updatedAt: savedIso,
       };
-      void onUpdatePreferences({ gpaProfile: profile });
+      setSaveState("saving");
+      void onUpdatePreferences({ gpaProfile: profile }, true)
+        .then(() => {
+          setSaveState("saved");
+          setLastSavedAt(savedIso);
+        })
+        .catch(() => {
+          setSaveState("error");
+        });
     },
     [onUpdatePreferences, newSemester]
   );
@@ -697,8 +765,32 @@ export const AcademyHall = React.memo(function AcademyHall({
           </span>
         </div>
 
-        <div className={`academy-kpi-card ${optimizer.feasible ? "is-feasible" : "is-infeasible"}`}>
-          <span className="academy-kpi-label">Mục Tiêu ({activeScopeLabel} · theo GPA thô)</span>
+        <div
+          className={`academy-kpi-card ${
+            courses.length === 0 || optimizer.maxPossibleGpa4 === null
+              ? ""
+              : optimizer.feasible
+                ? "is-feasible"
+                : "is-infeasible"
+          }`}
+        >
+          <span className="academy-kpi-label" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}>
+            <span>Mục Tiêu ({activeScopeLabel} · theo GPA thô)</span>
+            <span
+              id="academy-autosave-status"
+              className="font-mono"
+              style={{ fontSize: "0.7rem", opacity: 0.85 }}
+              title={lastSavedAt ? `Lần lưu DB gần nhất: ${new Date(lastSavedAt).toLocaleString("vi-VN")}` : "Tự động lưu vào tài khoản"}
+            >
+              {saveState === "saving"
+                ? "Đang lưu DB…"
+                : saveState === "error"
+                  ? "⚠ Lỗi lưu DB"
+                  : saveState === "saved" || lastSavedAt
+                    ? "✓ Đã lưu DB"
+                    : "Auto-Save sẵn sàng"}
+            </span>
+          </span>
           <div className="academy-target-inline">
             <input
               type="number"
@@ -711,8 +803,21 @@ export const AcademyHall = React.memo(function AcademyHall({
               aria-label="Mục tiêu GPA hệ 4"
               id="input-gpa-target"
             />
-            <span className={`academy-feas-pill ${optimizer.feasible ? "is-ok" : "is-no"}`}>
-              {optimizer.feasible ? "Khả thi" : "Bất khả thi"}
+            <span
+              id="kpi-feasibility-pill"
+              className={`academy-feas-pill ${
+                courses.length === 0 || optimizer.maxPossibleGpa4 === null
+                  ? ""
+                  : optimizer.feasible
+                    ? "is-ok"
+                    : "is-no"
+              }`}
+            >
+              {courses.length === 0 || optimizer.maxPossibleGpa4 === null
+                ? "Chưa có dữ liệu"
+                : optimizer.feasible
+                  ? "Khả thi"
+                  : "Bất khả thi"}
             </span>
           </div>
           <div className="academy-preset-row">
@@ -730,19 +835,78 @@ export const AcademyHall = React.memo(function AcademyHall({
         </div>
       </div>
 
-      {/* Thiên Cơ Chiến Lược — Multi-Course GPA Priority Optimizer */}
-      {(courses.length > 0 || todayStudySessions.length > 0) && (
+      {/* Dashboard Tín chỉ tích lũy (Local Credit Engine) */}
+      <section
+        id="academy-credit-dashboard"
+        aria-label="Dashboard Tín chỉ tích lũy"
+        style={{
+          marginTop: "10px",
+          marginBottom: "10px",
+          padding: "10px 14px",
+          borderRadius: "12px",
+          border: "1px solid var(--border-subtle, rgba(128,128,128,0.22))",
+          background: "var(--bg-card, rgba(128,128,128,0.04))",
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "8px" }}>
+          <strong style={{ fontSize: "0.86rem" }}>Dashboard Tín Chỉ Tích Lũy (Local Credit Engine)</strong>
+          <span style={{ fontSize: "0.75rem", opacity: 0.78 }}>
+            Tự động tách tín chỉ miễn/công nhận (M/BL) khỏi mẫu số GPA — không gán A+
+          </span>
+        </div>
         <div
-          className="academy-strategy-panel"
           style={{
-            marginTop: "10px",
-            marginBottom: "12px",
-            padding: "12px 14px",
-            borderRadius: "12px",
-            border: "1px solid var(--border-subtle, rgba(128,128,128,0.22))",
-            background: "var(--bg-card, rgba(128,128,128,0.05))",
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
+            gap: "8px",
           }}
         >
+          <div className="academy-kpi-card" style={{ padding: "8px 10px" }}>
+            <span className="academy-kpi-label">Tổng tín chỉ</span>
+            <strong className="academy-kpi-val font-mono" id="credit-total" style={{ fontSize: "1.15rem" }}>
+              {activeStrategy.creditSummary.totalCredits} TC
+            </strong>
+          </div>
+          <div className="academy-kpi-card" style={{ padding: "8px 10px" }}>
+            <span className="academy-kpi-label">Tích lũy chính thức</span>
+            <strong className="academy-kpi-val font-mono" id="credit-official-acc" style={{ fontSize: "1.15rem" }}>
+              {activeStrategy.creditSummary.officialAccumulatedCredits} TC
+            </strong>
+          </div>
+          <div className="academy-kpi-card" style={{ padding: "8px 10px" }}>
+            <span className="academy-kpi-label">Miễn / Công nhận</span>
+            <strong className="academy-kpi-val font-mono" id="credit-exempt" style={{ fontSize: "1.15rem" }}>
+              {activeStrategy.creditSummary.exemptCredits} TC
+            </strong>
+          </div>
+          <div className="academy-kpi-card" style={{ padding: "8px 10px" }}>
+            <span className="academy-kpi-label">Tích lũy dự kiến</span>
+            <strong className="academy-kpi-val font-mono" id="credit-projected-acc" style={{ fontSize: "1.15rem" }}>
+              {activeStrategy.creditSummary.projectedAccumulatedCredits} TC
+            </strong>
+          </div>
+          <div className="academy-kpi-card is-accent" style={{ padding: "8px 10px" }}>
+            <span className="academy-kpi-label">Tín chỉ tính GPA</span>
+            <strong className="academy-kpi-val font-mono" id="credit-gpa-eligible" style={{ fontSize: "1.15rem" }}>
+              {activeStrategy.creditSummary.gpaEligibleCredits} TC
+            </strong>
+          </div>
+        </div>
+      </section>
+
+      {/* Thiên Cơ Chiến Lược — Multi-Course GPA Priority Optimizer (always visible) */}
+      <div
+        id="thien-co-chien-luoc"
+        className="academy-strategy-panel"
+        style={{
+          marginTop: "10px",
+          marginBottom: "12px",
+          padding: "12px 14px",
+          borderRadius: "12px",
+          border: "1px solid var(--border-subtle, rgba(128,128,128,0.22))",
+          background: "var(--bg-card, rgba(128,128,128,0.05))",
+        }}
+      >
           <div
             style={{
               display: "flex",
@@ -968,7 +1132,6 @@ export const AcademyHall = React.memo(function AcademyHall({
             </button>
           </div>
         </div>
-      )}
 
       {/* Scope Bar & UIT Regulation Reference Toggle */}
       <div className="academy-toolbar">
@@ -1210,6 +1373,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                       <th>ĐA</th>
                       <th>CK</th>
                       <th>TK (10)</th>
+                      <th>Miễn / Công nhận</th>
                       <th>Trạng thái</th>
                       <th></th>
                     </tr>
@@ -1300,6 +1464,35 @@ export const AcademyHall = React.memo(function AcademyHall({
                             />
                           </td>
                         ))}
+                        <td>
+                          <select
+                            className="input academy-cell-select"
+                            aria-label={`Miễn/Công nhận import ${row.courseCode}`}
+                            value={getExemptionMode({ specialGrade: row.specialGrade, excludedFromGpa: row.excludedFromGpa })}
+                            onChange={(e) => {
+                              const mode = e.target.value as ExemptionUiMode;
+                              setImportPreview((prev) =>
+                                prev
+                                  ? prev.map((r, i) =>
+                                      i === idx
+                                        ? {
+                                            ...r,
+                                            specialGrade: mode === "exempt_m" ? "M" : mode === "credit_bl" ? "BL" : null,
+                                            excludedFromGpa: mode !== "gpa",
+                                            total10: mode === "exempt_m" || mode === "credit_bl" ? null : r.total10,
+                                          }
+                                        : r
+                                    )
+                                  : null
+                              );
+                            }}
+                          >
+                            <option value="gpa">Tính GPA</option>
+                            <option value="exempt_m">Miễn (M)</option>
+                            <option value="credit_bl">Công nhận TC (BL)</option>
+                            <option value="non_gpa">Không tính GPA</option>
+                          </select>
+                        </td>
                         <td>
                           <select
                             className="input academy-cell-select"
@@ -1479,6 +1672,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                     <th>CK</th>
                     <th>TK (10)</th>
                     <th>Chữ / 4</th>
+                    <th>Miễn / Công nhận</th>
                     <th>Mục tiêu</th>
                     <th>Tự tin</th>
                     <th>Trạng thái</th>
@@ -1627,8 +1821,31 @@ export const AcademyHall = React.memo(function AcademyHall({
                           />
                         </td>
                         <td className="font-mono academy-grade-cell">
-                          <strong>{ev?.letter ?? "—"}</strong>
-                          <small>{ev?.point4 !== null && ev?.point4 !== undefined ? ev.point4.toFixed(1) : ""}</small>
+                          <strong>{c.specialGrade ?? ev?.letter ?? "—"}</strong>
+                          <small>
+                            {c.specialGrade
+                              ? "Miễn"
+                              : ev?.point4 !== null && ev?.point4 !== undefined
+                                ? ev.point4.toFixed(1)
+                                : ""}
+                          </small>
+                        </td>
+                        <td>
+                          <select
+                            className="input academy-cell-select"
+                            aria-label={`Miễn/Công nhận ${c.courseCode}`}
+                            data-exemption-select={c.courseCode}
+                            value={getExemptionMode(c)}
+                            onChange={(e) => {
+                              const mode = e.target.value as ExemptionUiMode;
+                              updateCourse(c.id, (p) => applyExemptionModeToCourse(p, mode));
+                            }}
+                          >
+                            <option value="gpa">Tính GPA</option>
+                            <option value="exempt_m">Miễn (M)</option>
+                            <option value="credit_bl">Công nhận TC (BL)</option>
+                            <option value="non_gpa">Không tính GPA</option>
+                          </select>
                         </td>
                         <td>
                           <input
@@ -1755,9 +1972,30 @@ export const AcademyHall = React.memo(function AcademyHall({
                       <div className="academy-course-right">
                         <div className="academy-grade-pill font-mono">
                           <span>{ev?.score10 !== null && ev?.score10 !== undefined ? ev.score10.toFixed(1) : "—"}</span>
-                          <strong>{ev?.letter ?? "—"}</strong>
-                          <small>{ev?.point4 !== null && ev?.point4 !== undefined ? ev.point4.toFixed(1) : ""}</small>
+                          <strong>{c.specialGrade ?? ev?.letter ?? "—"}</strong>
+                          <small>
+                            {c.specialGrade
+                              ? "Miễn"
+                              : ev?.point4 !== null && ev?.point4 !== undefined
+                                ? ev.point4.toFixed(1)
+                                : ""}
+                          </small>
                         </div>
+
+                        <select
+                          className="input academy-status-select"
+                          aria-label={`Miễn/Công nhận thẻ ${c.courseCode}`}
+                          value={getExemptionMode(c)}
+                          onChange={(e) => {
+                            const mode = e.target.value as ExemptionUiMode;
+                            updateCourse(c.id, (prev) => applyExemptionModeToCourse(prev, mode));
+                          }}
+                        >
+                          <option value="gpa">Tính GPA</option>
+                          <option value="exempt_m">Miễn (M)</option>
+                          <option value="credit_bl">Công nhận TC (BL)</option>
+                          <option value="non_gpa">Không tính GPA</option>
+                        </select>
 
                         <select
                           className="input academy-status-select"

@@ -437,3 +437,37 @@ test("26-27. All models exhausted still allows local GPA calculation; Free-only 
   assert.equal(summary.verifiedCourseWeightsCount, 2); // IT001 LT + MA003
   assert.equal(summary.unverifiedCourseWeightsCount, 5);
 });
+
+test("P0 Regression: 9-course 27 TC fixture (IEL04+IEL05=12 TC exempt, 15 TC GPA) and ungraded courses NOT misclassified as EX", () => {
+  const nineCourses: UitCourseRecord[] = [
+    { id: "n1", semester: "HK1 2026-2027", courseCode: "CS005", name: "Giới thiệu ngành KHMT", credits: 1, status: "pending", locked: false, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
+    { id: "n2", semester: "HK1 2026-2027", courseCode: "IT001", classCode: "IT001.R11", name: "Nhập môn lập trình (LT)", credits: 3, hasPracticeCredits: true, status: "pending", locked: false, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
+    { id: "n3", semester: "HK1 2026-2027", courseCode: "IT001", classCode: "IT001.R11.1", name: "Nhập môn lập trình (TH)", credits: 1, hasPracticeCredits: true, status: "pending", locked: false, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
+    { id: "n4", semester: "HK1 2026-2027", courseCode: "SS003", name: "Tư tưởng Hồ Chí Minh", credits: 2, status: "pending", locked: false, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
+    { id: "n5", semester: "HK1 2026-2027", courseCode: "SS006", name: "Pháp luật đại cương", credits: 2, status: "pending", locked: false, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
+    { id: "n6", semester: "HK1 2026-2027", courseCode: "MA003", name: "Đại số tuyến tính", credits: 3, status: "pending", locked: false, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
+    { id: "n7", semester: "HK1 2026-2027", courseCode: "MA006", name: "Giải tích", credits: 3, status: "pending", locked: false, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
+    { id: "n8", semester: "HK1 2026-2027", courseCode: "IEL04", name: "IELTS 4", credits: 6, status: "pending", locked: false, specialGrade: "M", excludedFromGpa: true, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
+    { id: "n9", semester: "HK1 2026-2027", courseCode: "IEL05", name: "IELTS 5", credits: 6, status: "pending", locked: false, specialGrade: "M", excludedFromGpa: true, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
+  ];
+
+  const strategy = buildMultiCourseStrategyReport({
+    courses: nineCourses,
+    targetGpa4: 3.8,
+    scope: "dtbc",
+  });
+
+  // Total 27 TC: 12 TC exempt (official accumulated), 15 TC GPA eligible
+  assert.equal(strategy.creditSummary.totalCredits, 27);
+  assert.equal(strategy.creditSummary.exemptCredits, 12);
+  assert.equal(strategy.creditSummary.officialAccumulatedCredits, 12);
+  assert.equal(strategy.creditSummary.gpaEligibleCredits, 15);
+
+  // Only IEL04 and IEL05 should be EX; all 7 ungraded GPA courses MUST NOT be EX!
+  const balanced = strategy.strategies.balanced;
+  const exCodes = balanced.items.filter((i) => i.priorityGroup === "EX").map((i) => i.courseCode).sort();
+  assert.deepEqual(exCodes, ["IEL04", "IEL05"]);
+  const nonExItems = balanced.items.filter((i) => i.priorityGroup !== "EX");
+  assert.equal(nonExItems.length, 7);
+});
+

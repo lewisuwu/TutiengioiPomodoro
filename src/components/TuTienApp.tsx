@@ -746,6 +746,7 @@ export function TuTienApp() {
     if (Object.keys(payload).length === 0) return;
     const theme = (payload.preferences as {theme?:ThemeId}|undefined)?.theme;
     const revision = profileEpoch.current;
+    let saveError: Error | null = null;
     const save = async () => {
       try {
         const res = await fetch("/api/auth/me", {
@@ -753,10 +754,11 @@ export function TuTienApp() {
           headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload),
           signal:AbortSignal.timeout(12000)
         });
-        if (!res.ok) throw new Error();
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         if (theme && revision===profileEpoch.current) notify("Đã lưu cảnh sắc "+THEME_LABELS[theme]);
         notifyOtherTabsSync();
-      } catch {
+      } catch (err) {
+        saveError = err instanceof Error ? err : new Error("Save failed");
         notify("Chưa lưu được thiết lập. Đang tải lại dữ liệu từ máy chủ.");
         if(revision===profileEpoch.current) queueMicrotask(()=>void fetchAll(false));
       } finally {
@@ -768,7 +770,37 @@ export function TuTienApp() {
     const queued = saveQueue.current.then(save,save);
     saveQueue.current=queued;
     await queued;
+    if (saveError) throw saveError;
   }, [notifyOtherTabsSync,notify,fetchAll]);
+
+  useEffect(() => {
+    const flushOnLeave = () => {
+      const payload = pendingPatchRef.current;
+      if (Object.keys(payload).length === 0) return;
+      pendingPatchRef.current = {};
+      if (prefSaveTimerRef.current) {
+        clearTimeout(prefSaveTimerRef.current);
+        prefSaveTimerRef.current = null;
+      }
+      try {
+        void fetch("/api/auth/me", {
+          method: "PATCH",
+          credentials: "same-origin",
+          keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        // best-effort keepalive flush
+      }
+    };
+    window.addEventListener("pagehide", flushOnLeave);
+    window.addEventListener("beforeunload", flushOnLeave);
+    return () => {
+      window.removeEventListener("pagehide", flushOnLeave);
+      window.removeEventListener("beforeunload", flushOnLeave);
+    };
+  }, []);
 
   const handleUpdateProfile = useCallback(
     async (payload: Record<string, unknown>, immediate = true) => {
