@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import {sessionMeta} from "@/lib/study16";
 import {accessible} from "./gallery";
 import {CompanionSprite} from "./CompanionSprite";
-import { tone16, volume16 } from "@/lib/sound16";
+import { breakthroughSound, volume16 } from "@/lib/sound16";
 import {
   BREAKTHROUGH_BOOST_STEP_PCT,
   getBreakthroughStoneCostPer5Pct,
@@ -47,7 +47,7 @@ type ModalPhase = BreakthroughVfxPhase;
 
 function visualLightningMs(skipped: boolean) {
   const d = document.documentElement.dataset;
-  return skipped || document.hidden || d.motion === "off" || d.flash === "off" || d.v15Quality === "low" ? 0 : 5600;
+  return skipped || document.hidden || d.motion === "off" || d.flash === "off" ? 0 : 5600;
 }
 
 export function BreakthroughModal({
@@ -110,15 +110,16 @@ export function BreakthroughModal({
   );
 
   const realmTheme = getRealmBreakthroughTheme(activeMajorIndex);
-  const film = phase === "success" && activeMajorIndex >= 6;
-  const duration = phase === "fail" ? 1100 : film ? 4000 : realmTheme.cinemaDurationMs;
+  const film = phase === "success" && activeMajorIndex >= 7;
+  const duration = phase === "fail" ? 1100 : 5000;
   const filmRef = React.useRef<HTMLVideoElement>(null);
   const [failedRun, failFilm] = useState(-1);
-  const playingFilm = film && document.documentElement.dataset.flash!=="off" && document.documentElement.dataset.v15Quality!=="low" && !skip && failedRun !== vfxRunKey && (!cardRevealed || cardMinimized);
+  const playingFilm = film && document.documentElement.dataset.flash!=="off" && !skip && failedRun !== vfxRunKey && (!cardRevealed || cardMinimized);
   useEffect(() => {
     const video = filmRef.current;
     if (!video || !playingFilm) return;
     let live = true;
+    video.playbackRate = 0.8;
     video.volume = volume16("cinema");
     video.muted = !user.preferences.soundEnabled || video.volume === 0;
     void video.play().catch(async () => {
@@ -129,12 +130,11 @@ export function BreakthroughModal({
     return () => {live = false; video.pause();};
   }, [playingFilm, vfxRunKey, user.preferences.soundEnabled]);
 
-  // Keep the V16 audio mixer and cancel sounds when the visual is skipped.
+  const soundPhase = phase === "confirm" || (phase === "success" && !cardRevealed) ? null : phase;
   useEffect(() => {
-    if (film || skip || !user.preferences.soundEnabled || phase === "confirm" || document.hidden) return;
-    const stop = tone16("cinema", phase === "lightning" ? 110 : phase === "fail" ? 77 : 440, 0.65, phase === "success" ? 2 : 0.4);
-    return () => { stop?.(); };
-  }, [phase, skip, vfxRunKey, user.preferences.soundEnabled, film]);
+    if (!soundPhase || !user.preferences.soundEnabled || document.hidden) return;
+    return breakthroughSound(soundPhase);
+  }, [soundPhase, vfxRunKey, user.preferences.soundEnabled]);
 
   // Preload high-res realm paintings & mythic bird/dragon sprites immediately during confirm/lightning!
   useEffect(() => {
@@ -149,18 +149,18 @@ export function BreakthroughModal({
     }
   }, [activeMajorIndex, phase, previewOutcome]);
 
-  // Full 3.6-4.0s unobstructed cinema showcase when entering a new Realm Ascension Stage
+  // Reveal the outcome after the cinematic window.
   useEffect(() => {
     if (phase === "confirm" || phase === "lightning") return;
     if(skip)return;
     const delayMs=duration;
-    if (film && (document.documentElement.dataset.flash==="off" || document.documentElement.dataset.v15Quality==="low")) {
+    if (document.documentElement.dataset.flash === "off") {
       const quick = setTimeout(() => setRevealedRun(vfxRunKey),0);
       return () => clearTimeout(quick);
     }
     const t = setTimeout(() => setRevealedRun(vfxRunKey), delayMs);
     return () => clearTimeout(t);
-  }, [phase,vfxRunKey,duration,skip,film]);
+  }, [phase,vfxRunKey,duration,skip]);
 
   useEffect(() => {
     if (!previewOutcome) return;
@@ -193,7 +193,7 @@ export function BreakthroughModal({
     const t = window.setTimeout(() => {
       finishLightning.current = null;
       reveal();
-    }, previewOutcome === "success" && targetMajor >= 6 ? 0 : visualLightningMs(skipRef.current));
+    }, visualLightningMs(skipRef.current));
     finishLightning.current = () => {
       window.clearTimeout(t);
       finishLightning.current = null;
@@ -279,7 +279,7 @@ export function BreakthroughModal({
       }
 
       // Only the presentation waits. The request was sent immediately above.
-      const remaining = data.success && nextRealm.majorIndex >= 6 ? 0 : Math.max(0, lightningMs - (performance.now() - lightningStart));
+      const remaining = Math.max(0, lightningMs - (performance.now() - lightningStart));
       if (remaining && !skipRef.current && !document.hidden) {
         await new Promise<void>((resolve) => {
           const finish = () => {
@@ -313,7 +313,7 @@ export function BreakthroughModal({
         setVfxRunKey((k) => k + 1);
         setResultText(`Độ Kiếp Thất Bại — Tru Tiên Kiếm Phản Phệ!`);
         setSubText(
-          `Đột phá thành công · ${user.realm.fullName} → ${data.droppedRealm.fullName} · EXP ${user.currentExp} → ${data.currentExp} · Linh Thạch −${data.stonesSpent}. Hãy tĩnh tâm củng cố căn cơ rồi xung kích lại!`
+          `Đột phá thất bại · ${user.realm.fullName} → ${data.droppedRealm.fullName} · EXP ${user.currentExp} → ${data.currentExp} · Linh Thạch −${data.stonesSpent}. Hãy tĩnh tâm củng cố căn cơ rồi xung kích lại!`
         );
 
         onNotify(`Đột phá thất bại! Hạ xuống ${data.droppedRealm.fullName}.`);
@@ -340,7 +340,7 @@ export function BreakthroughModal({
 
   return (
     <dialog ref={box} onCancel={e=>{e.preventDefault();if(!skip&&phase!=="confirm")skipVisuals();else if(phase!=="lightning")onClose()}}
-      className={`tribulation-backdrop phase-${phase}${
+      className={`tribulation-backdrop ascension-dialog phase-${phase}${
         phase === "success" ? ` realm-stage realm-stage-${activeMajorIndex}` : ""
       }`}
       style={stageStyleVars}
@@ -352,7 +352,7 @@ export function BreakthroughModal({
       {playingFilm && <video key={vfxRunKey} ref={filmRef} className="ascension-film" playsInline
         aria-hidden="true" loop={cardMinimized} src={`/ascension/${activeMajorIndex}.mp4`}
         onError={()=>failFilm(vfxRunKey)} />}
-      {!playingFilm && !skip && phase!=="confirm"&&(!cardRevealed||cardMinimized||phase==="lightning")&&document.documentElement.dataset.flash!=="off"&&document.documentElement.dataset.v15Quality!=="low"&& <BreakthroughVfxCanvas
+      {!playingFilm && !skip && phase!=="confirm"&&(!cardRevealed||cardMinimized||phase==="lightning")&&document.documentElement.dataset.flash!=="off"&& <BreakthroughVfxCanvas
         phase={phase}
         runKey={vfxRunKey}
         covered={phase !== "lightning" && cardRevealed && !cardMinimized}

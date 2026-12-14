@@ -123,3 +123,54 @@ export function audio16(p: Mix) {
     mix = mixDefault;
   };
 }
+
+export function breakthroughSound(phase: "lightning" | "success" | "fail") {
+  const audio = ctx;
+  const volume = volume16("cinema");
+  if (!audio || !volume || audio.state === "closed") return;
+  void audio.resume().catch(() => {});
+  const start = audio.currentTime;
+  if (phase === "success") {
+    const notes = [440, 554.37, 659.25, 880].map((frequency, index) => {
+      const note = audio.createOscillator();
+      const gain = audio.createGain();
+      const at = start + index * 0.09;
+      note.frequency.value = frequency;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(volume * 0.12, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 1.35);
+      note.connect(gain).connect(audio.destination);
+      note.onended = () => { note.disconnect(); gain.disconnect(); };
+      note.start(at);
+      note.stop(at + 1.4);
+      return note;
+    });
+    return () => notes.forEach(note => note.stop());
+  }
+  const sword = phase === "fail";
+  const length = sword ? 1.12 : 2.65;
+  const buffer = audio.createBuffer(1, Math.floor(length * audio.sampleRate), audio.sampleRate);
+  const samples = buffer.getChannelData(0);
+  let bass = 0;
+  for (let index = 0; index < samples.length; index++) {
+    const time = index / audio.sampleRate;
+    const noise = Math.random() * 2 - 1;
+    bass += 0.018 * (noise - bass);
+    const impact = time - (sword ? 0.22 : 0.1);
+    const sweep = sword && impact < 0 ? noise * time * 1.7 * Math.sin(time * 2900) : 0;
+    const crack = impact >= 0 ? noise * Math.exp(-impact * 29) * 0.58 : 0;
+    const tail = impact >= 0 ? (sword
+      ? 0.25 * Math.sin(impact * 2680) + 0.18 * noise
+      : 3.2 * bass * (0.66 + 0.34 * Math.sin(time * 18))) *
+      Math.exp(-impact * (sword ? 7 : 1.6)) : 0;
+    samples[index] = Math.tanh(sweep + crack + tail);
+  }
+  const source = audio.createBufferSource();
+  const gain = audio.createGain();
+  gain.gain.value = volume * 0.72;
+  source.buffer = buffer;
+  source.connect(gain).connect(audio.destination);
+  source.onended = () => {source.disconnect(); gain.disconnect();};
+  source.start(start);
+  return () => source.stop();
+}

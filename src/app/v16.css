@@ -893,3 +893,14 @@ dialog.realm-stage .is-realm-stage-card .btn-secondary{
   background:#1d3850!important;color:#f2f8ff!important;border:1px solid #506579!important
 }
 dialog.realm-stage .is-realm-stage-card .btn-secondary:hover{background:#29506a!important}
+
+.planner-session-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:center; }
+.planner-session-row span { overflow-wrap:anywhere; }
+dialog.ascension-dialog.phase-lightning { background:radial-gradient(ellipse at 50% 28%,#32265c,#0c1024 57%,#040612); }
+dialog.ascension-dialog.realm-stage {
+ background:radial-gradient(ellipse at 50% 65%,var(--realm-card-glow),transparent 55%),#080c19f2;
+}
+dialog.ascension-dialog.realm-stage .is-realm-stage-card.is-revealed {
+ background:linear-gradient(150deg,#192639,#101526 68%);
+ border-color:var(--realm-accent);
+}
