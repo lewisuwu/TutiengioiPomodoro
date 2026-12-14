@@ -1,4 +1,9 @@
 import {
+  callGeminiGenerateContent,
+  DEFAULT_GEMINI_LITE_MODEL,
+  resolveGeminiModel,
+} from "./geminiClient";
+import {
   formatClassCodeDisplay,
   formatCourseCodeDisplay,
   parseFlexibleDate,
@@ -7,8 +12,7 @@ import {
   type RawScheduleRow,
 } from "./smartCalendarParser";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
-const FALLBACK_GEMINI_MODEL = "gemini-2.5-flash-lite";
+export const DEFAULT_GEMINI_MODEL = DEFAULT_GEMINI_LITE_MODEL;
 const GEMINI_TIMEOUT_MS = 25_000;
 
 export type GeminiExtractKind = "schedule" | "courses";
@@ -20,6 +24,7 @@ export interface GeminiExtractResult<T> {
   errorCode?:
     | "MISSING_API_KEY"
     | "INVALID_API_KEY"
+    | "NOT_FOUND"
     | "QUOTA_EXCEEDED"
     | "SERVICE_UNAVAILABLE"
     | "TIMEOUT"
@@ -100,13 +105,6 @@ const COURSES_SYSTEM_PROMPT = [
   "5. If a row's classCode is unreadable or absent, set classCode=null (NEVER guess or copy courseCode into classCode).",
   "6. Ignore student personal details (MSSV, student name, email, phone), totals, and signatures.",
 ].join("\n");
-
-function getConfiguredModels(): string[] {
-  const envModel = (process.env.GEMINI_MODEL ?? "").trim();
-  const primary = envModel || DEFAULT_GEMINI_MODEL;
-  if (primary === FALLBACK_GEMINI_MODEL) return [primary];
-  return [primary, FALLBACK_GEMINI_MODEL];
-}
 
 export function validateScheduleJsonPayload(raw: unknown): RawScheduleRow[] {
   if (!raw || typeof raw !== "object") return [];
@@ -213,8 +211,7 @@ export async function extractWithGemini<T extends GeminiExtractKind>(params: {
   fetchImpl?: typeof fetch;
 }): Promise<GeminiExtractResult<T extends "schedule" ? RawScheduleRow : RawCourseRow>> {
   const apiKey = (process.env.GEMINI_API_KEY ?? "").trim();
-  const models = getConfiguredModels();
-  const primaryModel = models[0];
+  const primaryModel = resolveGeminiModel("lite");
 
   if (!apiKey) {
     return {
@@ -269,132 +266,60 @@ export async function extractWithGemini<T extends GeminiExtractKind>(params: {
     },
   };
 
-  const fetchFn = params.fetchImpl ?? fetch;
+  const ai = await callGeminiGenerateContent({
+    tier: "lite",
+    body: requestBody,
+    timeoutMs: GEMINI_TIMEOUT_MS,
+    fetchImpl: params.fetchImpl,
+  });
 
-  for (let mIdx = 0; mIdx < models.length; mIdx++) {
-    const model = models[mIdx];
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-
-    try {
-      const response = await fetchFn(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-      });
-
-      if (response.status === 404 && mIdx < models.length - 1) {
-        continue;
-      }
-
-      if (response.status === 401 || response.status === 403) {
-        return {
-          ok: false,
-          items: [],
-          modelUsed: model,
-          errorCode: "INVALID_API_KEY",
-          errorMessage:
-            "GEMINI_API_KEY không hợp lệ hoặc bị từ chối quyền truy cập. Tệp Excel (.xlsx) / CSV vẫn hoạt động bình thường không cần AI.",
-        };
-      }
-
-      if (response.status === 429) {
-        return {
-          ok: false,
-          items: [],
-          modelUsed: model,
-          errorCode: "QUOTA_EXCEEDED",
-          errorMessage:
-            "Gemini AI đã đạt giới hạn Free Tier tạm thời (HTTP 429). Vui lòng thử lại sau hoặc dùng tệp Excel (.xlsx) / CSV nội bộ.",
-        };
-      }
-
-      if (response.status === 503 || response.status === 500) {
-        return {
-          ok: false,
-          items: [],
-          modelUsed: model,
-          errorCode: "SERVICE_UNAVAILABLE",
-          errorMessage:
-            "Dịch vụ Gemini AI đang bận (HTTP 503). Bạn có thể thử lại sau hoặc nhập tệp Excel/CSV nội bộ.",
-        };
-      }
-
-      if (!response.ok) {
-        return {
-          ok: false,
-          items: [],
-          modelUsed: model,
-          errorCode: "UPSTREAM_ERROR",
-          errorMessage: `Gemini AI trả về lỗi HTTP ${response.status}.`,
-        };
-      }
-
-      const payload = (await response.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-      if (!rawText) {
-        return {
-          ok: false,
-          items: [],
-          modelUsed: model,
-          errorCode: "INVALID_JSON",
-          errorMessage: "Gemini AI không trả về dữ liệu trích xuất hợp lệ.",
-        };
-      }
-
-      let parsed: unknown;
-      try {
-        const cleaned = rawText
-          .trim()
-          .replace(/^```(?:json)?\s*/i, "")
-          .replace(/\s*```$/i, "");
-        parsed = JSON.parse(cleaned);
-      } catch {
-        return {
-          ok: false,
-          items: [],
-          modelUsed: model,
-          errorCode: "INVALID_JSON",
-          errorMessage: "Kết quả JSON từ Gemini AI không hợp lệ và đã bị từ chối.",
-        };
-      }
-
-      const items = (
-        params.kind === "schedule"
-          ? validateScheduleJsonPayload(parsed)
-          : validateCoursesJsonPayload(parsed)
-      ) as Array<T extends "schedule" ? RawScheduleRow : RawCourseRow>;
-
-      return {
-        ok: true,
-        items,
-        modelUsed: model,
-      };
-    } catch (err) {
-      const isTimeout =
-        err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
-      return {
-        ok: false,
-        items: [],
-        modelUsed: model,
-        errorCode: isTimeout ? "TIMEOUT" : "UPSTREAM_ERROR",
-        errorMessage: isTimeout
-          ? "Kết nối Gemini AI quá thời gian chờ (25s). Vui lòng thử tệp gọn hơn hoặc dùng Excel/CSV."
-          : "Không thể kết nối đến Gemini AI lúc này.",
-      };
-    }
+  if (!ai.ok) {
+    return {
+      ok: false,
+      items: [],
+      modelUsed: ai.modelUsed,
+      errorCode: ai.errorCode ?? "UPSTREAM_ERROR",
+      errorMessage: ai.errorMessage ?? `Gemini AI trả về lỗi HTTP ${ai.status}.`,
+    };
   }
 
+  const rawText = ai.text;
+  if (!rawText) {
+    return {
+      ok: false,
+      items: [],
+      modelUsed: ai.modelUsed,
+      errorCode: "INVALID_JSON",
+      errorMessage: "Gemini AI không trả về dữ liệu trích xuất hợp lệ.",
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    const cleaned = rawText
+      .trim()
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "");
+    parsed = JSON.parse(cleaned);
+  } catch {
+    return {
+      ok: false,
+      items: [],
+      modelUsed: ai.modelUsed,
+      errorCode: "INVALID_JSON",
+      errorMessage: "Kết quả JSON từ Gemini AI không hợp lệ và đã bị từ chối.",
+    };
+  }
+
+  const items = (
+    params.kind === "schedule"
+      ? validateScheduleJsonPayload(parsed)
+      : validateCoursesJsonPayload(parsed)
+  ) as Array<T extends "schedule" ? RawScheduleRow : RawCourseRow>;
+
   return {
-    ok: false,
-    items: [],
-    modelUsed: primaryModel,
-    errorCode: "UPSTREAM_ERROR",
-    errorMessage: "Không tìm thấy model Gemini khả dụng.",
+    ok: true,
+    items,
+    modelUsed: ai.modelUsed,
   };
 }

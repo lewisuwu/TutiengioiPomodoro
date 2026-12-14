@@ -59,3 +59,23 @@
   - `npx tsc --noEmit`: **Pass (0 lỗi)**.
   - `node --import tsx --test tests/academy.test.ts`: **10/10 pass** (gồm đủ 7 QA Fixtures + Study Planner + 2 bộ regression V1.1 mục 8.4).
   - `npx next build --webpack`: **Pass (exit 0)**.
+
+## 6. P0 Hotfix — Gemini API 404 NOT_FOUND
+- **Nguyên nhân gốc (Root Cause)**:
+  1. `src/lib/geminiCalendar.ts` hardcode `DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"` — model ID không tồn tại trên Google Gemini API v1beta, dẫn đến HTTP `404 NOT_FOUND` từ phía Google Gemini (không phải 404 của Next.js/Vercel) khi gửi ảnh lịch học, lịch thi và bảng điểm.
+  2. Không chuẩn hóa tiền tố `models/` trong `GEMINI_MODEL`, nên nếu env chứa `models/...` sẽ tạo URL `/v1beta/models/models%2F...:generateContent` gây 404.
+  3. 5 nơi gọi Gemini (`/api/gpa/import`, `/api/gpa/weights-lookup`, `/api/study-planner/generate`, `/api/ai-advisor/chat`, `src/lib/geminiCalendar.ts`) tự hardcode `fetch` và tự vòng lặp qua nhiều model khi lỗi.
+- **Model cũ → Model thay thế (tập trung tại `src/lib/geminiClient.ts`)**:
+  - Cũ: `gemini-3.5-flash-lite` (hardcode trong `geminiCalendar.ts`) + mảng fallback rải rác ở từng route.
+  - Mới: tập trung tại `src/lib/geminiClient.ts` với `normalizeGeminiModelId()` (tự cắt tiền tố `models/` lặp):
+    - Tác vụ nhẹ (`lite` — chat, trích xuất ảnh/bảng điểm/lịch): `process.env.GEMINI_MODEL` || **`gemini-2.5-flash-lite`**
+    - Tác vụ phức tạp (`complex` — Search Grounding, batch > 2 ảnh): `process.env.GEMINI_COMPLEX_MODEL` || `process.env.GEMINI_MODEL` || **`gemini-2.5-flash`**
+  - Xử lý lỗi thống nhất: `404` báo rõ model/endpoint/quyền truy cập (không cascade nhiều model); `429` báo hết quota (không retry); `503` retry giới hạn tối đa 2 lần với backoff `400ms → 900ms`; không log API key/PII.
+- **Kết quả kiểm thử & Smoke Test trung thực**:
+  - `npx tsc --noEmit`: **Pass (0 lỗi)**.
+  - `node --import tsx --test tests/academy.test.ts`: **11/11 pass** (gồm test chuẩn hóa `models/`, 404/429 không cascade, 503 backoff giới hạn).
+  - `npx next build --webpack`: **Pass (exit 0)**.
+  - **Live ListModels / Smoke Test**: Môi trường VM **không có `GEMINI_API_KEY`** (`len=0`), nên chưa thể gọi live `ListModels` hay `generateContent` tới Google API từ VM. Khi deploy lên Vercel có `GEMINI_API_KEY`, nếu muốn dùng model khác (vd. sau khi kiểm tra `ListModels`), chỉ cần đặt `GEMINI_MODEL` / `GEMINI_COMPLEX_MODEL` trong env mà không cần sửa code.
+- **File thêm/sửa trong P0 Hotfix**:
+  - Thêm mới: `src/lib/geminiClient.ts`
+  - Sửa: `src/lib/geminiCalendar.ts`, `src/app/api/gpa/import/route.ts`, `src/app/api/gpa/weights-lookup/route.ts`, `src/app/api/study-planner/generate/route.ts`, `src/app/api/ai-advisor/chat/route.ts`, `tests/academy.test.ts`, `PROJECT-HANDOVER.md`.

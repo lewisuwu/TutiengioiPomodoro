@@ -6,7 +6,7 @@ import {
   parsePreferences,
   type SmartCalendarRateWindow,
 } from "@/lib/realms";
-import { DEFAULT_GEMINI_MODEL } from "@/lib/geminiCalendar";
+import { callGeminiGenerateContent } from "@/lib/geminiClient";
 import { stripPiiFromText } from "@/lib/smartCalendarParser";
 import {
   computeFullGpaReport,
@@ -325,7 +325,6 @@ export async function POST(request: Request) {
     }
 
     const apiKey = (process.env.GEMINI_API_KEY ?? "").trim();
-    const model = (process.env.GEMINI_MODEL ?? "").trim() || DEFAULT_GEMINI_MODEL;
 
     if (!apiKey) {
       const fb = buildDeterministicFallbackReply({
@@ -494,38 +493,22 @@ export async function POST(request: Request) {
     });
     contents.push({ role: "user", parts: currentParts });
 
-    const candidateModels = Array.from(new Set([model, "gemini-2.5-flash-lite", "gemini-2.5-flash"]));
-    let aiRes: Response | null = null;
-    let modelUsed = candidateModels[0];
-    for (const m of candidateModels) {
-      modelUsed = m;
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`;
-      aiRes = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: systemPrompt }] },
-          contents,
-          generationConfig: {
-            temperature: 0.35,
-            maxOutputTokens: 2048,
-          },
-        }),
-        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-      });
-      if (aiRes.ok || aiRes.status === 429) break;
-    }
+    const ai = await callGeminiGenerateContent({
+      tier: "lite",
+      timeoutMs: GEMINI_TIMEOUT_MS,
+      body: {
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents,
+        generationConfig: {
+          temperature: 0.35,
+          maxOutputTokens: 2048,
+        },
+      },
+    });
 
-    if (!aiRes || aiRes.status === 429 || aiRes.status === 503 || !aiRes.ok) {
-      const status = aiRes?.status ?? 502;
-      const reason =
-        status === 429
-          ? "Gemini AI tạm hết quota Free Tier (HTTP 429)."
-          : status === 503
-            ? "Dịch vụ Gemini AI đang bận (HTTP 503)."
-            : `Gemini AI trả về lỗi HTTP ${status}.`;
+    if (!ai.ok) {
       const fb = buildDeterministicFallbackReply({
-        reason,
+        reason: ai.errorMessage ?? `Gemini AI trả về lỗi HTTP ${ai.status}.`,
         targetGpa4,
         report,
         optimizer,
@@ -536,15 +519,12 @@ export async function POST(request: Request) {
         reply: fb.reply,
         verifiedPlan: fb.verifiedPlan,
         usedAi: false,
-        fallbackReason: `HTTP_${status}`,
+        fallbackReason: ai.errorCode ?? `HTTP_${ai.status}`,
       });
     }
 
-    const payload = (await aiRes.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
-    };
-    const rawReply = payload?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
+    const modelUsed = ai.modelUsed;
+    const rawReply = ai.text.trim();
     if (!rawReply) {
       const fb = buildDeterministicFallbackReply({
         reason: "Gemini AI không trả về nội dung.",
@@ -578,7 +558,7 @@ export async function POST(request: Request) {
       verifiedStudyPlan,
       usedAi: true,
       modelUsed,
-      usageMetadata: payload.usageMetadata,
+      usageMetadata: ai.usageMetadata,
     });
   } catch (err) {
     console.error("POST /api/ai-advisor/chat error:", err);

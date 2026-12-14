@@ -6,7 +6,7 @@ import {
   parsePreferences,
   type SmartCalendarRateWindow,
 } from "@/lib/realms";
-import { DEFAULT_GEMINI_MODEL } from "@/lib/geminiCalendar";
+import { callGeminiGenerateContent } from "@/lib/geminiClient";
 import { MAX_UPLOAD_BYTES, stripPiiFromText } from "@/lib/smartCalendarParser";
 
 export const dynamic = "force-dynamic";
@@ -79,7 +79,6 @@ export async function POST(request: Request) {
     const contentType = request.headers.get("content-type") ?? "";
     const prefs = parsePreferences(user.preferences);
     const apiKey = (process.env.GEMINI_API_KEY ?? "").trim();
-    const primaryModel = (process.env.GEMINI_MODEL ?? "").trim() || DEFAULT_GEMINI_MODEL;
 
     // MODE A: Syllabus Image/PDF upload (Ctrl+V or File)
     if (contentType.includes("multipart/form-data")) {
@@ -120,12 +119,11 @@ export async function POST(request: Request) {
 
       const buf = Buffer.from(await file.arrayBuffer());
       const mimeType = file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/png");
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(primaryModel)}:generateContent`;
 
-      const aiRes = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
+      const ai = await callGeminiGenerateContent({
+        tier: "lite",
+        timeoutMs: GEMINI_TIMEOUT_MS,
+        body: {
           system_instruction: {
             parts: [
               {
@@ -152,22 +150,17 @@ export async function POST(request: Request) {
             maxOutputTokens: 1024,
             responseMimeType: "application/json",
           },
-        }),
-        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+        },
       });
 
-      if (aiRes.status === 429 || !aiRes.ok) {
+      if (!ai.ok) {
         return NextResponse.json(
-          { error: `Gemini AI không khả dụng (HTTP ${aiRes.status}). Bạn có thể nhập tỷ trọng thủ công.` },
-          { status: aiRes.status === 429 ? 429 : 502 }
+          { error: ai.errorMessage ?? `Gemini AI không khả dụng (HTTP ${ai.status}). Bạn có thể nhập tỷ trọng thủ công.`, code: ai.errorCode },
+          { status: ai.status }
         );
       }
 
-      const payload = (await aiRes.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
-      };
-      const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+      const rawText = ai.text;
       let parsed: { found?: boolean; syllabusVersion?: string | null; components?: unknown[] } = {};
       try {
         parsed = JSON.parse(rawText.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, ""));
@@ -185,7 +178,7 @@ export async function POST(request: Request) {
         sourceTitle: `Đề cương tải lên (${file.name.slice(0, 40)})`,
         syllabusVersion: typeof parsed.syllabusVersion === "string" ? parsed.syllabusVersion.slice(0, 60) : undefined,
         verificationStatus: "syllabus_ai",
-        usageMetadata: payload.usageMetadata,
+        usageMetadata: ai.usageMetadata,
       });
     }
 
@@ -248,8 +241,6 @@ export async function POST(request: Request) {
     });
 
     const allowSearch = Boolean(body.allowSearchGrounding);
-    const lookupModel = allowSearch ? "gemini-2.5-flash" : primaryModel;
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(lookupModel)}:generateContent`;
 
     const requestBody: Record<string, unknown> = {
       system_instruction: {
@@ -286,31 +277,20 @@ export async function POST(request: Request) {
       (requestBody.generationConfig as Record<string, unknown>).responseMimeType = "application/json";
     }
 
-    const aiRes = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+    const ai = await callGeminiGenerateContent({
+      tier: allowSearch ? "complex" : "lite",
+      timeoutMs: GEMINI_TIMEOUT_MS,
+      body: requestBody,
     });
 
-    if (aiRes.status === 429 || !aiRes.ok) {
+    if (!ai.ok) {
       return NextResponse.json(
-        { error: `Gemini AI tạm không khả dụng (HTTP ${aiRes.status}). Hãy nhập thủ công hoặc dán ảnh đề cương.` },
-        { status: aiRes.status === 429 ? 429 : 502 }
+        { error: ai.errorMessage ?? `Gemini AI tạm không khả dụng (HTTP ${ai.status}). Hãy nhập thủ công hoặc dán ảnh đề cương.`, code: ai.errorCode },
+        { status: ai.status }
       );
     }
 
-    const payload = (await aiRes.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-        groundingMetadata?: {
-          groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
-        };
-      }>;
-      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
-    };
-
-    const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    const rawText = ai.text;
     const jsonMatch = rawText.match(/\{[\s\S]*\}/);
     let parsed: { found?: boolean; syllabusVersion?: string; components?: unknown[]; note?: string } = {};
     try {
@@ -321,11 +301,11 @@ export async function POST(request: Request) {
         found: false,
         components: [],
         note: "Không trích xuất được tỷ trọng xác minh từ đề cương UIT. Vui lòng nhập thủ công hoặc dán ảnh đề cương.",
-        usageMetadata: payload.usageMetadata,
+        usageMetadata: ai.usageMetadata,
       });
     }
 
-    const chunks = payload?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+    const chunks = ai.groundingChunks ?? [];
     const firstWeb = chunks.find((c) => c.web?.uri)?.web;
     const components = sanitizeComponents(parsed.components);
     const total = components.reduce((s, c) => s + c.weight, 0);
@@ -361,7 +341,7 @@ export async function POST(request: Request) {
       syllabusVersion: typeof parsed.syllabusVersion === "string" ? parsed.syllabusVersion.slice(0, 60) : undefined,
       verificationStatus: firstWeb?.uri ? "grounded_verified" : "unverified",
       note: typeof parsed.note === "string" ? parsed.note.slice(0, 240) : undefined,
-      usageMetadata: payload.usageMetadata,
+      usageMetadata: ai.usageMetadata,
     });
   } catch (err) {
     console.error("POST /api/gpa/weights-lookup error:", err);

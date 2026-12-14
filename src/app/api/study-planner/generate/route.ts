@@ -6,7 +6,7 @@ import {
   parsePreferences,
   type SmartCalendarRateWindow,
 } from "@/lib/realms";
-import { DEFAULT_GEMINI_MODEL } from "@/lib/geminiCalendar";
+import { callGeminiGenerateContent } from "@/lib/geminiClient";
 import {
   generateDeterministicStudyPlan,
   validateStudySchedule,
@@ -138,7 +138,6 @@ export async function POST(request: Request) {
     let modelUsed: string | undefined;
 
     const apiKey = (process.env.GEMINI_API_KEY ?? "").trim();
-    const primaryModel = (process.env.GEMINI_MODEL ?? "").trim() || DEFAULT_GEMINI_MODEL;
 
     if (body.useAi && apiKey && sessions.length > 0) {
       const nowMs = Date.now();
@@ -162,11 +161,10 @@ export async function POST(request: Request) {
             target10: s.targetScore10,
             currentGoal: s.goal,
           }));
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(primaryModel)}:generateContent`;
-          const aiRes = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-            body: JSON.stringify({
+          const ai = await callGeminiGenerateContent({
+            tier: "lite",
+            timeoutMs: GEMINI_TIMEOUT_MS,
+            body: {
               system_instruction: {
                 parts: [
                   {
@@ -184,15 +182,10 @@ export async function POST(request: Request) {
                 maxOutputTokens: 1024,
                 responseMimeType: "application/json",
               },
-            }),
-            signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+            },
           });
-          if (aiRes.ok) {
-            const payload = (await aiRes.json()) as {
-              candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-            };
-            const raw = payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-            const parsed = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, ""));
+          if (ai.ok && ai.text) {
+            const parsed = JSON.parse(ai.text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, ""));
             const goalMap = new Map<string, string>();
             for (const g of Array.isArray(parsed?.goals) ? parsed.goals : []) {
               if (g && typeof g.id === "string" && typeof g.goal === "string" && g.goal.trim()) {
@@ -202,10 +195,10 @@ export async function POST(request: Request) {
             if (goalMap.size > 0) {
               sessions = sessions.map((s) => (goalMap.has(s.id) ? { ...s, goal: goalMap.get(s.id)! } : s));
               usedAi = true;
-              modelUsed = primaryModel;
+              modelUsed = ai.modelUsed;
             }
-          } else if (aiRes.status === 429 || aiRes.status === 503) {
-            warnings.push(`Gemini AI tạm bận (HTTP ${aiRes.status}), đã dùng lịch tối ưu nội bộ.`);
+          } else if (!ai.ok) {
+            warnings.push(ai.errorMessage ?? `Gemini AI tạm không khả dụng (HTTP ${ai.status}), đã dùng lịch tối ưu nội bộ.`);
           }
         } catch {
           warnings.push("Không kết nối được Gemini AI, đã dùng lịch tối ưu nội bộ.");

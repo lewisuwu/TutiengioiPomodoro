@@ -460,3 +460,75 @@ test("V1.1 Section 8.4: Multi-image ADD-ONLY import (A:6 -> B:+2/3old -> C:+1/di
   assert.equal(diffSem.addedCourses.length, 1);
   assert.equal(diffSem.nextCourses.length, 10);
 });
+
+test("P0 Hotfix: Centralized Gemini client normalizes models/ prefix, handles 404/429 without cascade, and bounds 503 retry", async () => {
+  const {
+    buildGeminiGenerateUrl,
+    callGeminiGenerateContent,
+    normalizeGeminiModelId,
+  } = await import("../src/lib/geminiClient");
+
+  // Prevent models/models/ 404
+  assert.equal(normalizeGeminiModelId("models/gemini-2.5-flash-lite"), "gemini-2.5-flash-lite");
+  assert.equal(normalizeGeminiModelId("  /models/gemini-2.5-flash  "), "gemini-2.5-flash");
+  assert.equal(
+    buildGeminiGenerateUrl("models/gemini-2.5-flash-lite"),
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"
+  );
+
+  const prevKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "test-placeholder-key";
+  try {
+    // 404 must NOT retry or cascade
+    let calls404 = 0;
+    const res404 = await callGeminiGenerateContent({
+      tier: "lite",
+      body: { contents: [] },
+      fetchImpl: (async () => {
+        calls404++;
+        return new Response("Not Found", { status: 404 });
+      }) as typeof fetch,
+    });
+    assert.equal(res404.ok, false);
+    assert.equal(res404.status, 404);
+    assert.equal(res404.errorCode, "NOT_FOUND");
+    assert.equal(calls404, 1);
+
+    // 429 must NOT retry
+    let calls429 = 0;
+    const res429 = await callGeminiGenerateContent({
+      tier: "lite",
+      body: { contents: [] },
+      fetchImpl: (async () => {
+        calls429++;
+        return new Response("Quota", { status: 429 });
+      }) as typeof fetch,
+    });
+    assert.equal(res429.ok, false);
+    assert.equal(res429.status, 429);
+    assert.equal(res429.errorCode, "QUOTA_EXCEEDED");
+    assert.equal(calls429, 1);
+
+    // 503 retries bounded (1 initial + 1 retry when maxRetries503=1) then succeeds
+    let calls503 = 0;
+    const res503 = await callGeminiGenerateContent({
+      tier: "lite",
+      body: { contents: [] },
+      maxRetries503: 1,
+      fetchImpl: (async () => {
+        calls503++;
+        if (calls503 === 1) return new Response("Busy", { status: 503 });
+        return new Response(
+          JSON.stringify({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }) as typeof fetch,
+    });
+    assert.equal(res503.ok, true);
+    assert.equal(res503.text, "ok");
+    assert.equal(calls503, 2);
+  } finally {
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
+});
