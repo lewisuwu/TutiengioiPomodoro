@@ -6,16 +6,18 @@ import type { UserProfile } from "@/lib/types";
 import {
   clampScore10,
   computeFullGpaReport,
-  DEFAULT_UIT_WEIGHTS,
   optimizeGpaTarget,
   round1,
   UIT_GRADE_TABLE,
+  UNCONFIGURED_UIT_WEIGHTS,
   type CourseComponentScores,
   type CourseComponentWeights,
   type CourseConfidence,
+  type GpaScopeType,
   type OptimizerCourseProposal,
   type UitCourseRecord,
   type UitGpaProfile,
+  type UitSpecialGrade,
 } from "@/lib/uitGpaEngine";
 import {
   DAY_LABELS,
@@ -60,7 +62,11 @@ interface AcademyHallProps {
 }
 
 const TARGET_PRESETS = [3.2, 3.5, 3.6, 3.8, 4.0];
-const UNCONFIGURED_WEIGHTS: CourseComponentWeights = { qt: 0, gk: 0, th: 0, da: 0, ck: 0 };
+const UNCONFIGURED_WEIGHTS: CourseComponentWeights = { ...UNCONFIGURED_UIT_WEIGHTS };
+
+function fmtGpa(v: number | null | undefined, digits = 2): string {
+  return v !== null && v !== undefined && Number.isFinite(v) ? v.toFixed(digits) : "—";
+}
 
 function makeId(prefix: string): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -95,7 +101,7 @@ export const AcademyHall = React.memo(function AcademyHall({
   const [courses, setCourses] = useState<UitCourseRecord[]>(initialProfile.courses ?? []);
   const [undoStack, setUndoStack] = useState<UitCourseRecord[][]>([]);
   const [targetGpa4, setTargetGpa4] = useState<number>(initialProfile.targetGpa4 ?? 3.6);
-  const [scope, setScope] = useState<"cumulative" | string>("cumulative");
+  const [scope, setScope] = useState<GpaScopeType>("dtbc");
   const [subTab, setSubTab] = useState<"grades" | "weights" | "optimizer" | "planner" | "advisor">("grades");
   const [gradeViewMode, setGradeViewMode] = useState<"excel" | "cards">("excel");
   const [expandedCourseId, setExpandedCourseId] = useState<string | null>(null);
@@ -169,16 +175,8 @@ export const AcademyHall = React.memo(function AcademyHall({
     [courses, targetGpa4, scope, examDaysByCourseKey]
   );
 
-  const semesterOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const c of courses) {
-      if (c.semester.trim()) set.add(c.semester.trim());
-    }
-    return Array.from(set);
-  }, [courses]);
-
   const visibleCourses = useMemo(() => {
-    if (scope === "cumulative") return courses;
+    if (scope === "cumulative" || scope === "dtbc" || scope === "dtbctl") return courses;
     return courses.filter((c) => (c.semester.trim() || "HK hiện tại") === scope);
   }, [courses, scope]);
 
@@ -440,6 +438,8 @@ export const AcademyHall = React.memo(function AcademyHall({
       const key = `${row.semester.trim()}::${normalizeCode(row.courseCode)}::${normalizeCode(row.classCode)}`;
       if (existingKeys.has(key)) continue;
       existingKeys.add(key);
+      const hasExplicitWeights =
+        row.weights && Object.values(row.weights).some((v) => typeof v === "number" && v > 0);
       added.push({
         id: makeId("imp"),
         semester: row.semester.trim() || "HK hiện tại",
@@ -450,10 +450,14 @@ export const AcademyHall = React.memo(function AcademyHall({
         status: row.status,
         locked: row.status === "official",
         excludedFromGpa: Boolean(row.excludedFromGpa),
-        weights: {
-          ...DEFAULT_UIT_WEIGHTS,
-          ...(row.weights ?? {}),
-        },
+        specialGrade: (row.specialGrade ?? null) as UitSpecialGrade | null,
+        weights: hasExplicitWeights
+          ? {
+              ...UNCONFIGURED_WEIGHTS,
+              ...row.weights,
+            }
+          : { ...UNCONFIGURED_WEIGHTS },
+        weightMeta: hasExplicitWeights ? { status: "manual" } : { status: "unconfigured" },
         scores: {
           qt: row.qt,
           gk: row.gk,
@@ -469,7 +473,7 @@ export const AcademyHall = React.memo(function AcademyHall({
     setCourses(next);
     persistProfile(next, targetGpa4);
     setImportPreview(null);
-    onNotify(`Đã nhập ${added.length} môn vào Thiên Đạo Học Phủ (chống trùng tự động).`);
+    onNotify(`Đã nhập ${added.length} môn vào Thiên Cơ Các (chống trùng tự động; không tự bịa tỷ trọng 20/20/20/40).`);
   }
 
   function handlePanelPaste(e: React.ClipboardEvent) {
@@ -490,13 +494,20 @@ export const AcademyHall = React.memo(function AcademyHall({
   }
 
   const activeScopeOfficial =
-    scope === "cumulative"
-      ? report.officialCumulative
-      : report.semesters.find((s) => s.semester === scope)?.official ?? report.officialCumulative;
+    scope === "dtbctl"
+      ? report.officialDtbctl
+      : scope === "dtbc" || scope === "cumulative"
+        ? report.officialDtbc
+        : report.semesters.find((s) => s.semester === scope)?.official ?? report.officialDtbc;
   const activeScopeProjected =
-    scope === "cumulative"
-      ? report.projectedCumulative
-      : report.semesters.find((s) => s.semester === scope)?.projected ?? report.projectedCumulative;
+    scope === "dtbctl"
+      ? report.projectedDtbctl
+      : scope === "dtbc" || scope === "cumulative"
+        ? report.projectedDtbc
+        : report.semesters.find((s) => s.semester === scope)?.projected ?? report.projectedDtbc;
+
+  const activeScopeLabel =
+    scope === "dtbctl" ? "ĐTBCTL" : scope === "dtbc" || scope === "cumulative" ? "ĐTBC" : `ĐTBHK (${scope})`;
 
   const todayDow = ((new Date().getDay() + 6) % 7) + 1;
   const todayStudySessions = useMemo(
@@ -519,7 +530,7 @@ export const AcademyHall = React.memo(function AcademyHall({
           <div>
             <h2 className="academy-title">Thiên Cơ Các — UIT GPA & AI Quân Sư</h2>
             <p className="academy-subtitle">
-              Quy chế UIT (790/QĐ-ĐHCNTT) · Tỷ trọng riêng từng môn · Tối ưu mục tiêu · Thời khóa biểu tự học & Cố vấn AI
+              Quy chế UIT (790/QĐ-ĐHCNTT & 1393/QĐ-ĐHCNTT) · Tách ĐTBHK / ĐTBC / ĐTBCTL · Tối ưu GPA thô · Thời khóa biểu & AI Quân Sư
             </p>
           </div>
         </div>
@@ -586,40 +597,41 @@ export const AcademyHall = React.memo(function AcademyHall({
       {/* Top KPI Summary Strip */}
       <div className="academy-kpi-grid">
         <div className="academy-kpi-card">
-          <span className="academy-kpi-label">GPA Chính Thức (Hệ 4)</span>
+          <span className="academy-kpi-label">{activeScopeLabel} Chính Thức (Hệ 4 mô phỏng)</span>
           <strong className="academy-kpi-val font-mono" id="kpi-official-gpa4">
-            {activeScopeOfficial.gpa4.toFixed(2)}
+            {fmtGpa(activeScopeOfficial.gpa4)}
           </strong>
           <span className="academy-kpi-meta">
-            Hệ 10: {activeScopeOfficial.gpa10.toFixed(2)} · {activeScopeOfficial.classification} ·{" "}
-            {activeScopeOfficial.creditsPassed}/{activeScopeOfficial.creditsAttempted} TC đạt
+            Hệ 10: {fmtGpa(activeScopeOfficial.gpa10)} · {activeScopeOfficial.classification} · Bao phủ:{" "}
+            {activeScopeOfficial.creditsAttempted}/{activeScopeOfficial.totalEligibleCreditsInScope} TC ({activeScopeOfficial.creditsPassed} TC đạt)
           </span>
         </div>
 
         <div className="academy-kpi-card is-accent">
-          <span className="academy-kpi-label">GPA Dự Kiến (Hệ 4)</span>
+          <span className="academy-kpi-label">{activeScopeLabel} Dự Kiến (Hệ 4 mô phỏng)</span>
           <strong className="academy-kpi-val font-mono" id="kpi-projected-gpa4">
-            {activeScopeProjected.gpa4.toFixed(2)}
+            {fmtGpa(activeScopeProjected.gpa4)}
           </strong>
           <span className="academy-kpi-meta">
-            Hệ 10: {activeScopeProjected.gpa10.toFixed(2)} · {activeScopeProjected.classification}
+            Hệ 10: {fmtGpa(activeScopeProjected.gpa10)} · Thô: {fmtGpa(activeScopeProjected.rawGpa4, 4)} · {activeScopeProjected.classification}
           </span>
         </div>
 
         <div className="academy-kpi-card">
           <span className="academy-kpi-label">Trần GPA Tối Đa</span>
           <strong className="academy-kpi-val font-mono" id="kpi-max-gpa4">
-            {optimizer.maxPossibleGpa4.toFixed(2)}
+            {fmtGpa(optimizer.maxPossibleGpa4)}
           </strong>
           <span className="academy-kpi-meta">
-            {optimizer.gapToTarget <= 0
+            Thô tối đa: {fmtGpa(optimizer.maxPossibleRawGpa4, 4)} ·{" "}
+            {optimizer.projectedRawGpa4 !== null && optimizer.projectedRawGpa4 >= targetGpa4 - 1e-9
               ? `Đạt mục tiêu ${targetGpa4.toFixed(2)}`
-              : `Còn cách mục tiêu +${optimizer.gapToTarget.toFixed(2)}`}
+              : `Còn cách mục tiêu +${Math.max(0, optimizer.gapToTarget).toFixed(2)}`}
           </span>
         </div>
 
         <div className={`academy-kpi-card ${optimizer.feasible ? "is-feasible" : "is-infeasible"}`}>
-          <span className="academy-kpi-label">Mục Tiêu GPA ({scope === "cumulative" ? "Tích lũy" : scope})</span>
+          <span className="academy-kpi-label">Mục Tiêu ({activeScopeLabel} · theo GPA thô)</span>
           <div className="academy-target-inline">
             <input
               type="number"
@@ -706,10 +718,12 @@ export const AcademyHall = React.memo(function AcademyHall({
             value={scope}
             onChange={(e) => setScope(e.target.value)}
           >
-            <option value="cumulative">Tích lũy toàn khóa (CGPA — giữ điểm cao nhất khi học lại/cải thiện)</option>
-            {semesterOptions.map((s) => (
-              <option key={s} value={s}>
-                Học kỳ: {s}
+            <option value="dtbc">ĐTBC — Điểm TB chung toàn khóa (gồm cả không đạt, lấy điểm cao nhất)</option>
+            <option value="dtbctl">ĐTBCTL — Điểm TB chung tích lũy (chỉ môn ĐẠT ≥ 5.0, dùng xét tốt nghiệp)</option>
+            {report.semesters.map((s) => (
+              <option key={s.semester} value={s.semester}>
+                ĐTBHK — {s.semester}
+                {s.mergedSummerSemesters.length > 0 ? ` (gộp ${s.mergedSummerSemesters.join(", ")})` : ""}
               </option>
             ))}
           </select>
@@ -738,7 +752,7 @@ export const AcademyHall = React.memo(function AcademyHall({
             ))}
           </div>
           <p className="academy-scale-note">
-            Quy chế UIT: Điểm học phần làm tròn 1 chữ số thập phân · Đạt ≥ 5.0 (C / 2.0) · Dưới 5.0 không đạt (không tính TC tích lũy) · GPA tính theo trọng số tín chỉ, không lấy hệ 10 × 0.4.
+            Quy chế UIT (790/QĐ-ĐHCNTT & 1393/QĐ-ĐHCNTT): Hệ 10 là thang chính; thành phần làm tròn 0.5, tổng kết 0.1 (mô phỏng decimal half-up), trung bình 0.01. Loại GDTC, GDQP-AN và I/M/BL khỏi mẫu số GPA. Học kỳ hè gộp vào kỳ trước. Đối chiếu DAA cho kết quả chính thức.
           </p>
         </div>
       )}
@@ -1490,12 +1504,17 @@ export const AcademyHall = React.memo(function AcademyHall({
                         </div>
                         <div className="academy-comp-footer">
                           <span>
-                            Tổng trọng số: <strong>{ev?.weightTotal ?? 100}%</strong> · Điểm tối đa còn đạt được:{" "}
-                            <strong>{ev?.maxReachable10.toFixed(1)}</strong> · Cuối kỳ tối thiểu để qua môn (≥5.0):{" "}
+                            Tổng trọng số: <strong>{ev?.weightTotal ?? 0}%</strong>
+                            {ev && !ev.hasValidWeights && ev.weightErrors.length > 0 ? ` (${ev.weightErrors[0]})` : ""} · Đóng góp đã biết K:{" "}
+                            <strong>{ev?.knownWeightedSum.toFixed(2) ?? "0.00"}</strong> · Khoảng khả thi:{" "}
+                            <strong>
+                              [{ev?.minReachable10.toFixed(1) ?? "0.0"} – {ev?.maxReachable10.toFixed(1) ?? "10.0"}]
+                            </strong>{" "}
+                            · CK tối thiểu qua môn (bước 0.5):{" "}
                             <strong>
                               {ev?.minFinalForPass !== null && ev?.minFinalForPass !== undefined
                                 ? ev.minFinalForPass.toFixed(1)
-                                : "Không thể / Không có CK"}
+                                : "Không thể / Chưa đủ trọng số"}
                             </strong>
                           </span>
                         </div>
@@ -1615,10 +1634,10 @@ export const AcademyHall = React.memo(function AcademyHall({
                       <p>{plan.subtitle}</p>
                     </div>
                     <div className="academy-plan-gpa font-mono">
-                      <strong>{plan.achievedGpa4.toFixed(2)}</strong>
+                      <strong>{fmtGpa(plan.achievedGpa4)}</strong>
                       <small>
-                        {plan.meetsTarget ? "Đạt mục tiêu" : "Tối đa khả thi"} · Dự phòng{" "}
-                        {plan.bufferToTarget >= 0 ? `+${plan.bufferToTarget.toFixed(2)}` : plan.bufferToTarget.toFixed(2)}
+                        Thô: {fmtGpa(plan.achievedRawGpa4, 4)} · {plan.meetsTarget ? "Đạt mục tiêu" : "Tối đa khả thi"} · Dự phòng{" "}
+                        {plan.bufferToTarget >= 0 ? `+${plan.bufferToTarget.toFixed(2)}` : plan.bufferToTarget.toFixed(2)} · {plan.creditsPassed} TC đạt
                       </small>
                     </div>
                   </div>
@@ -1641,14 +1660,17 @@ export const AcademyHall = React.memo(function AcademyHall({
                         <div className="academy-plan-subrow">
                           {p.hasValidWeights && p.missingComponents.length > 0 ? (
                             <span className="font-mono">
-                              Cần ở ô trống:{" "}
+                              {p.isMissingCombination ? "Tổ hợp bước 0.5 khả thi: " : "Cần ở ô trống (bước 0.5): "}
                               {p.missingComponents
-                                .map((m) => `${m.key.toUpperCase()} ≥ ${m.neededScore?.toFixed(1) ?? "—"}`)
+                                .map((m) => `${m.key.toUpperCase()} = ${m.neededScore !== null ? m.neededScore.toFixed(1) : "Bất khả thi"}`)
                                 .join(" · ")}
+                              {p.isMissingCombination && p.requiredMissingAvgRaw !== null
+                                ? ` (TB phần thiếu thô: ${p.requiredMissingAvgRaw.toFixed(2)})`
+                                : ""}
                             </span>
                           ) : !p.hasValidWeights ? (
                             <span className="academy-warn-txt">
-                              Thiếu trọng số chuẩn 100% — bổ sung trọng số để tính điểm thành phần
+                              Thiếu trọng số chuẩn 100% — chỉ mô phỏng điểm tổng kết, không bịa điểm CK
                             </span>
                           ) : (
                             <span className="font-mono">
@@ -1664,6 +1686,12 @@ export const AcademyHall = React.memo(function AcademyHall({
                       </div>
                     ))}
                   </div>
+
+                  {plan.assumptions.length > 0 && (
+                    <div className="academy-muted" style={{ fontSize: "0.75rem", marginBottom: "0.5rem" }}>
+                      Giả định: {plan.assumptions.join(" · ")}
+                    </div>
+                  )}
 
                   <button
                     type="button"

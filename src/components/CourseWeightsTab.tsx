@@ -283,7 +283,13 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
                 Mỗi môn UIT có tỷ trọng riêng. Tổng tỷ trọng các thành phần phải bằng <strong>100%</strong>.
               </p>
             </div>
-            <span className={`weights-sum-pill font-mono ${Math.abs(totalWeight - 100) <= 1 ? "is-ok" : "is-warn"}`}>
+            <span
+              className={`weights-sum-pill font-mono ${
+                Math.abs(totalWeight - 100) < 1e-6 && activeComponents.some((c) => c.isFinal && c.weight > 0)
+                  ? "is-ok"
+                  : "is-warn"
+              }`}
+            >
               Tổng: {totalWeight}%
             </span>
           </div>
@@ -484,11 +490,15 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
             ))}
           </div>
 
-          {Math.abs(totalWeight - 100) > 1 && (
+          {(Math.abs(totalWeight - 100) >= 1e-6 || !activeComponents.some((c) => c.isFinal && c.weight > 0)) && (
             <div className="smart-cal-banner is-warning">
               <div className="smart-banner-head">
                 <AlertTriangle size={14} />
-                <span>Tổng tỷ trọng hiện là {totalWeight}% (cần đúng 100% để tính điểm thành phần chính xác).</span>
+                <span>
+                  {Math.abs(totalWeight - 100) >= 1e-6
+                    ? `Tổng tỷ trọng hiện là ${totalWeight}% (bắt buộc đúng 100% để tính điểm thành phần chính xác).`
+                    : "Bắt buộc có ít nhất 1 thành phần Cuối kỳ (CK > 0%)."}
+                </span>
               </div>
             </div>
           )}
@@ -511,7 +521,7 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={Math.abs(totalWeight - 100) > 1}
+              disabled={Math.abs(totalWeight - 100) >= 1e-6 || !activeComponents.some((c) => c.isFinal && c.weight > 0)}
               onClick={() => {
                 saveComponents(selectedCourse, activeComponents, {
                   status: selectedCourse.weightMeta?.status === "grounded_verified" ? "grounded_verified" : "manual",

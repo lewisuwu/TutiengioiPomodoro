@@ -72,6 +72,10 @@ function daysBetweenIso(todayIso: string, targetIso: string): number {
   return Math.round((t2 - t1) / 86400000);
 }
 
+function fmtGpa(v: number | null | undefined): string {
+  return v !== null && v !== undefined && Number.isFinite(v) ? v.toFixed(2) : "—";
+}
+
 /**
  * Deterministic offline advisor response when Gemini API key is absent or returns 429/503,
  * ensuring the user ALWAYS receives mathematically verified UIT GPA guidance.
@@ -82,22 +86,23 @@ function buildDeterministicFallbackReply(params: {
   report: ReturnType<typeof computeFullGpaReport>;
   optimizer: ReturnType<typeof optimizeGpaTarget>;
   upcomingExams: Array<{ name: string; courseCode?: string; daysLeft: number; date: string }>;
-}): { reply: string; verifiedPlan?: { title: string; verifiedGpa4: number; verifiedGpa10: number; proposals: OptimizerCourseProposal[] } } {
+}): { reply: string; verifiedPlan?: { title: string; verifiedGpa4: number | null; verifiedGpa10: number | null; proposals: OptimizerCourseProposal[] } } {
   const { reason, targetGpa4, report, optimizer, upcomingExams } = params;
   const lines: string[] = [
     `> ⚠️ **Chế độ Quân Sư Nội Bộ (Deterministic)** — ${reason}`,
     "",
-    `### Tổng quan GPA theo Quy chế UIT`,
-    `- **GPA chính thức (hệ 4):** \`${report.officialCumulative.gpa4.toFixed(2)}\` (hệ 10: \`${report.officialCumulative.gpa10.toFixed(2)}\`, ${report.officialCumulative.creditsPassed}/${report.officialCumulative.creditsAttempted} TC đạt)`,
-    `- **GPA dự kiến (hệ 4):** \`${report.projectedCumulative.gpa4.toFixed(2)}\` (trần tối đa còn đạt được: \`${optimizer.maxPossibleGpa4.toFixed(2)}\`)`,
-    `- **Đánh giá mục tiêu ${targetGpa4.toFixed(2)}:** ${optimizer.reason}`,
+    `### Tổng quan GPA theo Quy chế UIT (790/QĐ-ĐHCNTT & 1393/QĐ-ĐHCNTT)`,
+    `- **ĐTBC chính thức (toàn khóa, gồm cả không đạt):** Hệ 4 \`${fmtGpa(report.officialDtbc.gpa4)}\` · Hệ 10 \`${fmtGpa(report.officialDtbc.gpa10)}\` (độ bao phủ: ${report.officialDtbc.creditsAttempted}/${report.officialDtbc.totalEligibleCreditsInScope} TC)`,
+    `- **ĐTBCTL chính thức (chỉ môn đạt ≥ 5.0):** Hệ 4 \`${fmtGpa(report.officialDtbctl.gpa4)}\` · Hệ 10 \`${fmtGpa(report.officialDtbctl.gpa10)}\` (${report.officialDtbctl.creditsPassed} TC đạt)`,
+    `- **ĐTBC dự kiến:** Hệ 4 \`${fmtGpa(report.projectedDtbc.gpa4)}\` (trần tối đa: \`${fmtGpa(optimizer.maxPossibleGpa4)}\`)`,
+    `- **Đánh giá mục tiêu ${targetGpa4.toFixed(2)} (theo GPA thô):** ${optimizer.reason}`,
   ];
 
   if (optimizer.nearThresholdCourses.length > 0) {
     lines.push("", "### Môn sát ngưỡng nâng bậc điểm chữ");
     for (const c of optimizer.nearThresholdCourses.slice(0, 4)) {
       lines.push(
-        `- **${c.courseCode} — ${c.name}** (${c.credits} TC): đang \`${c.currentScore10.toFixed(1)}\`, chỉ thiếu **+${c.delta10.toFixed(1)}** để lên **${c.nextLetter}** (\`${c.nextMin10.toFixed(1)}\`)${c.minFinalNeeded !== null ? ` · Cuối kỳ tối thiểu: \`${c.minFinalNeeded.toFixed(1)}\`` : ""}`
+        `- **${c.courseCode} — ${c.name}** (${c.credits} TC): đang \`${c.currentScore10.toFixed(1)}\`, chỉ thiếu **+${c.delta10.toFixed(1)}** để lên **${c.nextLetter}** (\`${c.nextMin10.toFixed(1)}\`)${c.minFinalNeeded !== null ? ` · Cuối kỳ tối thiểu (bước 0.5): \`${c.minFinalNeeded.toFixed(1)}\`` : ""}`
       );
     }
   }
@@ -144,8 +149,8 @@ function extractAndVerifyAiPlan(
   cleanedReply: string;
   verifiedPlan?: {
     title: string;
-    verifiedGpa4: number;
-    verifiedGpa10: number;
+    verifiedGpa4: number | null;
+    verifiedGpa10: number | null;
     proposals: OptimizerCourseProposal[];
     rejectedNotes: string[];
   };
@@ -374,16 +379,21 @@ export async function POST(request: Request) {
         sem: c.semester,
         code: c.courseCode,
         cls: c.classCode,
-        name: c.name,
+        name: stripPiiFromText(c.name),
         cr: c.credits,
         status: c.status,
         locked: c.locked,
         excl: c.excludedFromGpa ? true : undefined,
+        special: c.specialGrade ?? undefined,
         w: c.weights,
+        validW: ev?.hasValidWeights,
         sc: c.scores,
         score10: ev?.score10,
+        K: ev?.knownWeightedSum,
+        W: ev?.missingWeightRatio,
         pt4: ev?.point4,
         letter: ev?.letter,
+        min10: ev?.minReachable10,
         max10: ev?.maxReachable10,
         minCkPass: ev?.minFinalForPass,
       };
@@ -391,13 +401,26 @@ export async function POST(request: Request) {
 
     const academicContext = {
       todayVn,
-      regulation: "UIT (ĐHQG-HCM) 790/QĐ-ĐHCNTT: 9.0-10=4.0(A+), 8.0-8.9=3.5(A), 7.0-7.9=3.0(B+), 6.0-6.9=2.5(B), 5.0-5.9=2.0(C), 4.0-4.9=1.5(D+ fail), 3.0-3.9=1.0(D fail), <3.0=0.0(F fail). Pass>=5.0.",
+      regulation:
+        "UIT (ĐHQG-HCM) 790/QĐ-ĐHCNTT & 1393/QĐ-ĐHCNTT: 9.0-10=4.0(A+), 8.0-8.9=3.5(A), 7.0-7.9=3.0(B+), 6.0-6.9=2.5(B), 5.0-5.9=2.0(C), 4.0-4.9=1.5(D+ fail), 3.0-3.9=1.0(D fail), <3.0=0.0(F fail). Pass>=5.0. Loại GDTC/GDQP-AN/I/M/BL khỏi mẫu số GPA. Phân tách ĐTBHK, ĐTBC, ĐTBCTL.",
       scope,
       targetGpa4,
-      officialGpa4: report.officialCumulative.gpa4,
-      officialGpa10: report.officialCumulative.gpa10,
-      projectedGpa4: report.projectedCumulative.gpa4,
+      officialDtbc: {
+        gpa4: report.officialDtbc.gpa4,
+        rawGpa4: report.officialDtbc.rawGpa4,
+        gpa10: report.officialDtbc.gpa10,
+        coverage: `${report.officialDtbc.creditsAttempted}/${report.officialDtbc.totalEligibleCreditsInScope}`,
+      },
+      officialDtbctl: {
+        gpa4: report.officialDtbctl.gpa4,
+        rawGpa4: report.officialDtbctl.rawGpa4,
+        gpa10: report.officialDtbctl.gpa10,
+        creditsPassed: report.officialDtbctl.creditsPassed,
+      },
+      projectedDtbcGpa4: report.projectedDtbc.gpa4,
+      projectedDtbctlGpa4: report.projectedDtbctl.gpa4,
       maxPossibleGpa4: optimizer.maxPossibleGpa4,
+      maxPossibleRawGpa4: optimizer.maxPossibleRawGpa4,
       feasible: optimizer.feasible,
       optimizerSummary: optimizer.reason,
       highImpact: optimizer.highImpactCourses,
@@ -406,6 +429,7 @@ export async function POST(request: Request) {
         id: p.id,
         title: p.title,
         gpa4: p.achievedGpa4,
+        rawGpa4: p.achievedRawGpa4,
         meetsTarget: p.meetsTarget,
         proposals: p.proposals.map((x) => ({
           code: x.courseCode,

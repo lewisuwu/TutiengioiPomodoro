@@ -268,8 +268,13 @@ export function generateDeterministicStudyPlan(params: {
     }
   }
 
-  const candidateCourses = courses.filter((c) => !c.excludedFromGpa && (!c.locked || c.status !== "official"));
-  const fallbackCourses = candidateCourses.length > 0 ? candidateCourses : courses.filter((c) => !c.excludedFromGpa);
+  const candidateCourses = courses.filter(
+    (c) => !c.excludedFromGpa && !c.specialGrade && (!c.locked || c.status !== "official")
+  );
+  const fallbackCourses =
+    candidateCourses.length > 0
+      ? candidateCourses
+      : courses.filter((c) => !c.excludedFromGpa && !c.specialGrade);
 
   if (fallbackCourses.length === 0) {
     return {
@@ -278,21 +283,23 @@ export function generateDeterministicStudyPlan(params: {
     };
   }
 
-  // Score priority for each subject
+  // Score priority for each subject: target gap, credits, remaining weight ratio W, exam proximity, confidence, Pomodoro stats
   const ranked = fallbackCourses
     .map((c) => {
       const ev = evaluateCourse(c);
       const daysToExam =
         examByKey.get(normCode(c.classCode)) ?? examByKey.get(normCode(c.courseCode)) ?? null;
       const target10 = c.targetScore10 ?? c.manualFinal10 ?? 8.0;
-      const gap = Math.max(0, target10 - (ev.score10 ?? 5.5));
+      const currentRef = ev.score10 ?? ev.currentPace10 ?? 5.5;
+      const gap = Math.max(0, target10 - currentRef);
+      const remainingWeightBoost = ev.hasValidWeights ? ev.missingWeightRatio * 20 : 10;
       const confBoost = c.confidence === "low" ? 18 : c.confidence === "high" ? 0 : 8;
       const examBoost = daysToExam !== null ? Math.max(0, 40 - daysToExam * 1.5) : 5;
       const studiedMins = pomodoroMinutesBySubject[normCode(c.courseCode)] ?? 0;
       const studiedPenalty = Math.min(12, Math.floor(studiedMins / 60));
 
       const priorityScore = Math.round(
-        c.credits * 6 + gap * 10 + confBoost + examBoost - studiedPenalty
+        c.credits * 6 + gap * 10 + remainingWeightBoost + confBoost + examBoost - studiedPenalty
       );
 
       return {

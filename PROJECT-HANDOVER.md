@@ -1,31 +1,52 @@
-# PROJECT HANDOVER — THIÊN CƠ CÁC & TOKEN OPTIMIZATION
+# PROJECT HANDOVER — THIÊN CƠ CÁC (UIT GPA AUDIT & UPGRADE)
 
-- **Baseline commit**: `0db594e` (`https://github.com/lewisuwu/TutiengioiPomodoro`)
-- **Protected files verified untouched**: `prisma/schema.prisma`, `src/components/BreakthroughModal.tsx`
+- **Baseline commit**: `8d4162e` (`https://github.com/lewisuwu/TutiengioiPomodoro`)
+- **Đối chiếu chuẩn**: `UIT_GPA_CONTEXT.md` v1.0 (14/12/2026) — Quyết định `790/QĐ-ĐHCNTT` (28/09/2022) & `1393/QĐ-ĐHCNTT` (29/12/2023)
+- **Protected files verified untouched**: `prisma/schema.prisma`, `src/components/BreakthroughModal.tsx`, env/secrets, SQL/migrations
 
-## 1. Tính năng hiện tại & đã hoàn thành
-1. **Bảo toàn Học phủ cũ & Điều hướng mới "Thiên cơ"**:
-   - Giữ nguyên 100% **Học phủ cũ** trong `src/components/ExpandedVisuals.tsx` (panel 4: nhật khóa, mục tiêu ngày, thống kê ngày/tuần/tháng/năm, độ thuần thục, quản lý công pháp, xuất CSV).
-   - Bổ sung nút **Thiên cơ** ngay sau **Học phủ** và trước **Thiên âm** trên thanh Sơ Nhập Tiên Lộ (`Tiên đồ | Động phủ | Pháp bảo | Đồng hành | Học phủ | Thiên cơ | Thiên âm | Thiên kiếp | Ngắm cảnh`), mở module độc lập **Thiên Cơ Các — UIT GPA & AI Quân Sư** (không trùng lặp, không reset Pomodoro khi chuyển tab).
-2. **Thiên Cơ Các (5 tab)**:
-   - **Tab 1 — Bảng điểm & GPA**: Bảng Excel tương tác + Thẻ chi tiết, Smart GPA Import (Excel/CSV/PDF/Ảnh/Ctrl+V), đối chiếu & đồng bộ từ Thiên Đạo Học Lịch, quy chế UIT `790/QĐ-ĐHCNTT`.
-   - **Tab 2 — Tỷ trọng học phần (`CourseWeightsTab.tsx`, `/api/gpa/weights-lookup`)**: Không ép 20-20-20-40 mặc định; cho phép thêm/xóa/đổi tên thành phần đánh giá (tổng = 100%), xác nhận giữ nguyên cấu hình thủ công (`userConfirmed`), Quân Sư tra cứu UIT có Google Search Grounding (trả về nguồn/URL thật từ `groundingMetadata`, cache kết quả xác minh vào `verifiedWeightsCache`), và tải/Ctrl+V ảnh/PDF đề cương.
-   - **Tab 3 — Tối ưu GPA**: 3 phương án An toàn / Cân bằng / Bứt phá theo tỷ trọng riêng từng môn, điểm cần đạt từng ô trống, khoảng dự phòng, nút Quân Sư đề xuất (cache theo hash), Áp dụng & Hoàn tác (Undo).
-   - **Tab 4 — Thời khóa biểu (`StudyPlannerTab.tsx`, `/api/study-planner/generate`)**: 3 chế độ (Thư thái / Cân bằng / Tăng tốc), kiểm tra xung đột lịch học & giờ ngủ, xem Tuần (kéo thả) / Ngày, đồng bộ read-only mục tiêu ngày & tiến độ Pomodoro từ Học phủ cũ, nút Bắt đầu tu luyện.
-   - **Tab 5 — AI Quân Sư (`AiAdvisorChat.tsx`, `/api/ai-advisor/chat`)**: Đồng bộ bảng điểm, lịch thi, Study Planner, Pomodoro, lưu lịch sử trên Neon (`user.preferences.advisorChatHistory`), hỗ trợ áp dụng phương án điểm & lịch học, expose `usageMetadata` token counts, fallback deterministic khi thiếu key hoặc 429/503.
-3. **Skills & Token Optimization**:
-   - Đã cài workspace skills: `.agents/skills/gemini-api-dev`, `.agents/skills/neon`, `.agents/skills/neon-postgres`.
-   - Đã tạo custom skill: `.agents/skills/token-optimizer/SKILL.md`.
+## 1. Các hạng mục đã audit & nâng cấp
 
-## 2. File thay đổi / thêm mới
-- Sửa: `src/components/ExpandedVisuals.tsx`, `src/components/TuTienApp.tsx`, `src/components/AcademyHall.tsx`, `src/components/AiAdvisorChat.tsx`, `src/app/v16.css`, `src/lib/uitGpaEngine.ts`, `src/lib/realms.ts`, `src/app/api/gpa/import/route.ts`, `src/app/api/ai-advisor/chat/route.ts`.
-- Thêm mới: `src/components/CourseWeightsTab.tsx`, `src/components/StudyPlannerTab.tsx`, `src/lib/studyPlannerEngine.ts`, `src/app/api/gpa/weights-lookup/route.ts`, `src/app/api/study-planner/generate/route.ts`, `tests/academy.test.ts`, `.agents/skills/token-optimizer/SKILL.md`, `PROJECT-HANDOVER.md`.
+1. **UIT GPA Engine (`src/lib/uitGpaEngine.ts`)**:
+   - **Tách 3 phạm vi chính thức**: `ĐTBHK` (học kỳ hè tự động gộp vào kỳ chính trước đó), `ĐTBC` (toàn khóa, gồm cả môn không đạt, lấy điểm cao nhất theo mã học phần hoặc `equivalentCourseCode`), `ĐTBCTL` (chỉ học phần đạt ≥ 5.0, lấy điểm cao nhất). Loại bỏ nhãn `CGPA` mơ hồ.
+   - **Loại trừ mẫu số & mẫu số 0 trả `null`**: Loại GDTC, GDQP-AN và điểm đặc biệt `I` / `M` / `BL` khỏi mẫu số GPA. Khi mẫu số = 0, trả `null` (hiển thị `—`) thay vì `0.00`; bổ sung độ bao phủ tín chỉ (`creditsAttempted / totalEligibleCreditsInScope`).
+   - **Làm tròn & kiểm soát biên**: Từ chối giá trị ngoài `[0, 10]` (throw `RangeError`); mô phỏng decimal half-up cho tổng kết 0.1 (`8.55 → 8.6`, `A`) và thành phần bước `0.5`; không làm tròn lại điểm chính thức đã công bố (`manualFinal10`).
+   - **Phân biệt chặt `null` vs `0`**: Khi thiếu điểm thành phần và không có `manualFinal10`, tuyệt đối không chia cho tổng tỷ trọng đã có để gọi là tổng kết chính thức (`officialScore10 = null`). Trả rõ đóng góp đã biết `K`, tỷ trọng thiếu `W`, khoảng `[min, max]` và `currentPace10` tách riêng.
+   - **Kiểm tra trọng số nghiêm ngặt**: Bắt buộc không âm, tổng **đúng 100%** (không châm chước ±1%), `CK > 0%`, và `TH > 0%` khi `hasPracticeCredits = true`. Hỗ trợ điểm con (`subItems`) trong 4 nhóm chính thức (`QT`, `GK`, `TH`, `CK`).
 
-## 3. Kết quả kiểm thử
-- `npx tsc --noEmit`: **0 lỗi**.
-- `npm test`: **91/91 pass** (86 regression tests + 5 suites cho UIT GPA, custom weights, Optimizer & Study Planner).
-- `npm run build` (`validate:cursors` + `prisma generate` + `next build --webpack`): **pass** (exit 0).
+2. **DP Target Optimizer (`src/lib/uitGpaEngine.ts`)**:
+   - **Mặc định đạt theo GPA thô (`matchMode: "raw"`)**: Không dựa vào làm tròn hiển thị 2 chữ số để vượt ngưỡng mục tiêu (ví dụ: `3.65625` không được coi là đạt mục tiêu `3.66` ở chế độ mặc định).
+   - **Giải DP trên ngưỡng điểm chữ rời rạc** (`C / B / B+ / A / A+`) cho 3 phương án **An toàn / Cân bằng / Bứt phá**; cấm chiến thuật cố tình rớt môn; theo dõi riêng `creditsPassed`, `achievedRawGpa4`, `achievedGpa4`, khoảng dự phòng và danh sách giả định (`assumptions`).
+   - **Bộ giải ô thiếu bước 0.5 đã kiểm chứng**: 1 ô thiếu (CK) duyệt bước `0.5` từ `0.0..10.0` kiểm tra làm tròn cuối; nhiều ô thiếu xuất tổ hợp bước `0.5` khả thi đã kiểm chứng cùng trung bình có trọng số phần thiếu `(target - K) / W`. Thiếu trọng số 100%: chỉ mô phỏng điểm tổng kết, không bịa điểm CK.
 
-## 4. Blocker & Công việc tiếp theo
-- **DB Schema**: Không có blocker (lưu bền vững qua `User.preferences` trên Neon PostgreSQL).
-- **Live Gemini / Browser**: Môi trường VM không có `GEMINI_API_KEY` / `DATABASE_URL` production nên chưa test gọi Gemini Search Grounding live; khi deploy Vercel với biến môi trường hiện có, các API route sẽ tự kích hoạt.
+3. **Study Planner, AI Quân Sư, Import & UI**:
+   - `src/lib/studyPlannerEngine.ts`: Bổ sung hệ số tỷ trọng còn lại `W` (`missingWeightRatio`) vào độ ưu tiên xếp lịch tự học; loại trừ môn có điểm đặc biệt `I`/`M`/`BL`.
+   - `src/app/api/gpa/import/route.ts`: Giữ nguyên điểm đặc biệt `I`/`M`/`BL` khi import; loại bỏ việc gán mặc định tỷ trọng `20/20/20/40`.
+   - `src/app/api/gpa/weights-lookup/route.ts`: Khóa cache theo `courseCode::classCode::semester::program`; bắt buộc tổng đúng `100%` và có `CK > 0%`.
+   - `src/app/api/ai-advisor/chat/route.ts`: Xử lý an toàn GPA `null`, tách `ĐTBC` / `ĐTBCTL` trong context và fallback nội bộ, lọc PII trên tên môn.
+   - `src/components/AcademyHall.tsx`, `src/components/CourseWeightsTab.tsx`, `src/components/AiAdvisorChat.tsx`: Không gán mặc định `20/20/20/40` khi import; hiển thị `ĐTBHK`/`ĐTBC`/`ĐTBCTL`, độ bao phủ tín chỉ, `K`, khoảng `[min, max]`, GPA thô vs hiển thị, tổ hợp bước `0.5` và giả định.
+
+## 2. File thay đổi trong đợt này
+- `src/lib/uitGpaEngine.ts`
+- `src/lib/studyPlannerEngine.ts`
+- `src/components/AcademyHall.tsx`
+- `src/components/CourseWeightsTab.tsx`
+- `src/components/AiAdvisorChat.tsx`
+- `src/app/api/gpa/import/route.ts`
+- `src/app/api/gpa/weights-lookup/route.ts`
+- `src/app/api/ai-advisor/chat/route.ts`
+- `tests/academy.test.ts`
+- `PROJECT-HANDOVER.md`
+
+## 3. Kết quả kiểm thử thực tế
+- `npx prisma generate`: **Pass** (chỉ sinh Prisma Client cục bộ, không chạy SQL/migration).
+- `npx tsc --noEmit`: **Pass (0 lỗi)**.
+- `node --import tsx --test tests/academy.test.ts`: **8/8 pass** (đủ 7 QA Fixtures từ mục 6 `UIT_GPA_CONTEXT.md` + Study Planner).
+- `npx next build --webpack`: **Pass (exit 0, 18/18 trang tĩnh + toàn bộ API routes compile thành công)**.
+- **Browser test (`http://localhost:3000`)**: Trang tải HTTP `200`, hiển thị `AuthGate` đầy đủ, **0 lỗi React runtime / hydration / Next.js error overlay**. (`/api/auth/me` và `/api/sects` trả HTTP `500` do VM không có `DATABASE_URL` production — đúng kỳ vọng).
+
+## 4. Blocker & Lưu ý trung thực
+- **Pre-existing missing cursor assets trên repo GitHub HEAD `8d4162e`**: `tests/regression.test.ts` (và `npm run validate:cursors`) báo thiếu một số ảnh `public/cursors/*.png` (ví dụ `11-64-0.png`, `21-48-0.png`, `25-48-0.png`) vốn đã thiếu sẵn từ repo gốc khi clone — không liên quan và không bị chỉnh sửa trong đợt này.
+- **Neon DB & Gemini API live**: Môi trường VM không có `DATABASE_URL` và `GEMINI_API_KEY` nên **chưa test** ghi trực tiếp Neon PostgreSQL hay gọi Gemini live; schema Prisma hiện tại (`User.preferences` JSON) vẫn tương thích 100%, không cần migration.
+- **Gói xuất bản**:
+  - `Thien-Co-Cac-UIT-Audit-Upload-Only.zip` (chỉ chứa 10 file thay đổi).
+  - `Thien-Co-Cac-UIT-Audit-Full.zip` (toàn bộ mã nguồn dự án, loại trừ `node_modules/`, `.next/`, `.git/`).

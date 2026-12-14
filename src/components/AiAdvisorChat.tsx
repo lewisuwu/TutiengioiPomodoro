@@ -19,8 +19,8 @@ import {
 
 export interface VerifiedAiPlan {
   title: string;
-  verifiedGpa4: number;
-  verifiedGpa10: number;
+  verifiedGpa4: number | null;
+  verifiedGpa10: number | null;
   proposals: OptimizerCourseProposal[];
   rejectedNotes?: string[];
 }
@@ -488,8 +488,9 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
                   <div className="advisor-plan-head">
                     <strong>{msg.verifiedPlan.title}</strong>
                     <span className="font-mono advisor-plan-gpa">
-                      GPA xác minh: {msg.verifiedPlan.verifiedGpa4.toFixed(2)} / 4.0 (
-                      {msg.verifiedPlan.verifiedGpa10.toFixed(2)} / 10)
+                      GPA xác minh:{" "}
+                      {msg.verifiedPlan.verifiedGpa4 !== null ? msg.verifiedPlan.verifiedGpa4.toFixed(2) : "—"} / 4.0 (
+                      {msg.verifiedPlan.verifiedGpa10 !== null ? msg.verifiedPlan.verifiedGpa10.toFixed(2) : "—"} / 10)
                     </span>
                   </div>
                   <div className="advisor-plan-rows">

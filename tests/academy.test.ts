@@ -3,9 +3,14 @@ import test from "node:test";
 import {
   computeFullGpaReport,
   computeMissingComponentTargets,
+  computeRequiredFinalScore,
   convertUitScore10,
   DEFAULT_UIT_WEIGHTS,
+  evaluateCourse,
+  getEffectiveComponents,
   optimizeGpaTarget,
+  round1,
+  UNCONFIGURED_UIT_WEIGHTS,
   verifyAiProposedPlan,
   type UitCourseRecord,
 } from "../src/lib/uitGpaEngine";
@@ -31,60 +36,237 @@ function makeCourse(overrides: Partial<UitCourseRecord>): UitCourseRecord {
   };
 }
 
-test("UIT 790/QĐ-ĐHCNTT conversion & 1-decimal rounding", () => {
-  assert.equal(convertUitScore10(7.95).letter, "A");
-  assert.equal(convertUitScore10(7.95).point4, 3.5);
-  assert.equal(convertUitScore10(9.0).letter, "A+");
-  assert.equal(convertUitScore10(5.0).passed, true);
-  assert.equal(convertUitScore10(4.9).passed, false);
-  assert.equal(convertUitScore10(4.9).letter, "D+");
+test("QA Fixture 1: UIT 790/QĐ-ĐHCNTT mapping & strict [0, 10] rejection", () => {
+  const cases: Array<[number, number, string, boolean]> = [
+    [2.9, 0.0, "F", false],
+    [3.0, 1.0, "D", false],
+    [4.0, 1.5, "D+", false],
+    [4.9, 1.5, "D+", false],
+    [5.0, 2.0, "C", true],
+    [6.0, 2.5, "B", true],
+    [7.0, 3.0, "B+", true],
+    [7.95, 3.5, "A", true],
+    [8.0, 3.5, "A", true],
+    [8.9, 3.5, "A", true],
+    [9.0, 4.0, "A+", true],
+    [10.0, 4.0, "A+", true],
+  ];
+  for (const [s10, pt4, letter, passed] of cases) {
+    const res = convertUitScore10(s10);
+    assert.equal(res.point4, pt4, `score ${s10} -> point4`);
+    assert.equal(res.letter, letter, `score ${s10} -> letter`);
+    assert.equal(res.passed, passed, `score ${s10} -> passed`);
+  }
+
+  assert.throws(() => convertUitScore10(-0.1), RangeError);
+  assert.throws(() => convertUitScore10(10.1), RangeError);
+  assert.throws(() => convertUitScore10(Number.NaN), RangeError);
+  assert.throws(() => convertUitScore10(Number.POSITIVE_INFINITY), RangeError);
 });
 
-test("UIT credit-weighted GPA, conditional exclusion, and retake highest score", () => {
+test("QA Fixture 2: Partial scores (null vs 0), K=4, max=10, official=null, 0.5-step solver", () => {
+  const partialCourse = makeCourse({
+    id: "f2",
+    status: "official",
+    weights: { qt: 20, gk: 20, th: 20, da: 0, ck: 40 },
+    scores: { qt: 10, gk: 10, th: null, da: null, ck: null },
+  });
+  const ev = evaluateCourse(partialCourse);
+  assert.equal(ev.knownContribution, 4);
+  assert.equal(ev.missingWeightRatio, 0.6);
+  assert.equal(ev.minReachable10, 4.0);
+  assert.equal(ev.maxReachable10, 10.0);
+  assert.equal(ev.officialScore10, null);
+  assert.equal(ev.score10, null);
+
+  const solve = computeMissingComponentTargets(partialCourse, 9.0);
+  assert.equal(solve.hasValidWeights, true);
+  assert.equal(solve.feasible, true);
+  assert.equal(solve.isCombination, true);
+  assert.ok(Math.abs((solve.requiredMissingAvgRaw ?? 0) - 5 / 0.6) < 1e-9);
+  assert.equal(solve.missingComponents.length, 2);
+
+  // Verify 0.5-step combination satisfies round1(K + sum(s_i * w_i)) >= 9.0
+  let recomputed = ev.knownContribution;
+  for (const mc of solve.missingComponents) {
+    assert.ok(mc.neededScore !== null && mc.neededScore >= 0 && mc.neededScore <= 10);
+    assert.equal((mc.neededScore * 2) % 1, 0, "must be on 0.5 step");
+    recomputed += mc.neededScore * (mc.weightPct / 100);
+  }
+  assert.ok(round1(recomputed) >= 9.0, `recomputed ${recomputed} rounded ${round1(recomputed)} >= 9.0`);
+
+  // Strict 0 vs null: all 0s is a real score 0.0, NOT null
+  const zeroCourse = makeCourse({
+    id: "f2_zero",
+    status: "official",
+    weights: { qt: 20, gk: 20, th: 20, da: 0, ck: 40 },
+    scores: { qt: 0, gk: 0, th: 0, da: null, ck: 0 },
+  });
+  const evZero = evaluateCourse(zeroCourse);
+  assert.equal(evZero.officialScore10, 0);
+  assert.equal(evZero.letter, "F");
+  assert.equal(evZero.point4, 0);
+});
+
+test("QA Fixture 3: Decimal half-up simulation (8.55 -> 8.6, A) & no re-rounding official", () => {
+  const c = makeCourse({
+    id: "f3",
+    weights: { qt: 20, gk: 30, th: 0, da: 0, ck: 50 },
+    scores: { qt: 8, gk: 9, th: null, da: null, ck: 8.5 },
+  });
+  const ev = evaluateCourse(c);
+  assert.ok(Math.abs((ev.rawScore10 ?? 0) - 8.55) < 1e-9);
+  assert.equal(ev.score10, 8.6);
+  assert.equal(ev.letter, "A");
+  assert.equal(ev.point4, 3.5);
+});
+
+test("QA Fixture 4: ĐTBHK vs ĐTBCTL, GDTC/M/I/BL exclusion, and null on 0 denominator", () => {
   const courses: UitCourseRecord[] = [
-    makeCourse({ id: "1", courseCode: "IT001", credits: 4, status: "official", locked: true, manualFinal10: 5.5 }), // C (2.0)
-    makeCourse({ id: "2", courseCode: "IT001", credits: 4, status: "official", locked: true, manualFinal10: 8.5 }), // A (3.5) retake keeps highest
-    makeCourse({ id: "3", courseCode: "MA006", credits: 4, status: "official", locked: true, manualFinal10: 9.2 }), // A+ (4.0)
-    makeCourse({ id: "4", courseCode: "PE001", credits: 2, status: "official", locked: true, manualFinal10: 5.0, excludedFromGpa: true }),
+    makeCourse({ id: "c1", semester: "HK1 2025-2026", courseCode: "IT001", credits: 3, status: "official", locked: true, manualFinal10: 9.0 }),
+    makeCourse({ id: "c2", semester: "HK1 2025-2026", courseCode: "MA006", credits: 2, status: "official", locked: true, manualFinal10: 4.0 }),
+    makeCourse({ id: "c3", semester: "HK1 2025-2026", courseCode: "PE001", credits: 2, status: "official", locked: true, manualFinal10: 8.0, excludedFromGpa: true }),
+    makeCourse({ id: "c4", semester: "HK1 2025-2026", courseCode: "EN001", credits: 4, status: "official", locked: true, specialGrade: "M" }),
+    makeCourse({ id: "c5", semester: "HK1 2025-2026", courseCode: "IT003", credits: 4, status: "official", locked: true, specialGrade: "I" }),
+    makeCourse({ id: "c6", semester: "HK1 2025-2026", courseCode: "IT004", credits: 3, status: "official", locked: true, specialGrade: "BL" }),
+  ];
+
+  const report = computeFullGpaReport(courses);
+  // ĐTBHK: (9*3 + 4*2)/5 = 35/5 = 7.00; scale 4: (4.0*3 + 1.5*2)/5 = 15/5 = 3.00
+  assert.equal(report.semesters[0].official.gpa10, 7.0);
+  assert.equal(report.semesters[0].official.gpa4, 3.0);
+  assert.equal(report.semesters[0].official.creditsAttempted, 5);
+  assert.equal(report.semesters[0].official.excludedCredits, 13);
+
+  // ĐTBCTL (only passed): only IT001 (3 TC, 9.0 -> 4.0)
+  assert.equal(report.officialDtbctl.gpa4, 4.0);
+  assert.equal(report.officialDtbctl.gpa10, 9.0);
+  assert.equal(report.officialDtbctl.creditsAttempted, 3);
+  assert.equal(report.officialDtbctl.creditsPassed, 3);
+
+  // Zero denominator returns null
+  const emptyReport = computeFullGpaReport([
+    makeCourse({ id: "e1", courseCode: "PE001", credits: 2, excludedFromGpa: true, status: "official", manualFinal10: 7.0 }),
+  ]);
+  assert.equal(emptyReport.officialDtbc.gpa4, null);
+  assert.equal(emptyReport.officialDtbc.gpa10, null);
+  assert.equal(emptyReport.officialDtbctl.gpa4, null);
+});
+
+test("QA Fixture 5: Retake (HK1=4, HK2=8) keeps per-semester ĐTBHK & highest for ĐTBC/ĐTBCTL", () => {
+  const courses: UitCourseRecord[] = [
+    makeCourse({ id: "r1", semester: "HK1 2025-2026", courseCode: "IT002", credits: 3, status: "official", locked: true, manualFinal10: 4.0 }),
+    makeCourse({ id: "r2", semester: "HK2 2025-2026", courseCode: "IT002", credits: 3, status: "official", locked: true, manualFinal10: 8.0, isRetake: true }),
   ];
   const report = computeFullGpaReport(courses);
-  // Cumulative: (3.5*4 + 4.0*4) / 8 = 3.75 (PE001 excluded, IT001 5.5 deduplicated)
-  assert.equal(report.officialCumulative.gpa4, 3.75);
-  assert.equal(report.officialCumulative.creditsAttempted, 8);
-  assert.equal(report.officialCumulative.excludedCredits, 2);
+  const hk1 = report.semesters.find((s) => s.semester === "HK1 2025-2026");
+  const hk2 = report.semesters.find((s) => s.semester === "HK2 2025-2026");
+  assert.equal(hk1?.official.gpa4, 1.5);
+  assert.equal(hk2?.official.gpa4, 3.5);
+  assert.equal(report.officialDtbc.gpa4, 3.5);
+  assert.equal(report.officialDtbc.creditsAttempted, 3);
+  assert.equal(report.officialDtbctl.gpa4, 3.5);
+  assert.equal(report.officialDtbctl.creditsAttempted, 3);
 });
 
-test("Target Optimizer respects locked courses, detects infeasibility, and computes missing components", () => {
-  const courses: UitCourseRecord[] = [
-    makeCourse({ id: "1", courseCode: "IT001", credits: 4, status: "official", locked: true, manualFinal10: 6.5 }), // B (2.5)
-    makeCourse({
-      id: "2",
-      courseCode: "IT002",
-      credits: 4,
-      status: "projected",
-      locked: false,
-      scores: { qt: 8.0, gk: 7.5, th: 8.0, da: null, ck: null },
-    }),
+test("QA Fixture 6: 6 sample courses (16 TC), raw vs display GPA, and raw-threshold DP optimizer", () => {
+  const baseCourses: UitCourseRecord[] = [
+    makeCourse({ id: "s1", courseCode: "IT001", name: "NMLT", credits: 4, manualFinal10: 9 }),
+    makeCourse({ id: "s2", courseCode: "SS006", name: "Tư tưởng HCM", credits: 2, manualFinal10: 8 }),
+    makeCourse({ id: "s3", courseCode: "SS007", name: "Pháp luật", credits: 2, manualFinal10: 8 }),
+    makeCourse({ id: "s4", courseCode: "MA006", name: "Giải tích", credits: 4, manualFinal10: 8 }),
+    makeCourse({ id: "s5", courseCode: "CS005", name: "Giới thiệu KHMT", credits: 1, manualFinal10: 9 }),
+    makeCourse({ id: "s6", courseCode: "MA003", name: "Đại số", credits: 3, manualFinal10: 8 }),
   ];
-  const feasibleRes = optimizeGpaTarget({ courses, targetGpa4: 2.95, scope: "cumulative" });
-  assert.equal(feasibleRes.feasible, true);
-  assert.equal(feasibleRes.plans.length, 3);
-  assert.ok(feasibleRes.plans[1].proposals[0].missingComponents.length > 0);
 
-  const impossibleRes = optimizeGpaTarget({ courses, targetGpa4: 3.9, scope: "cumulative" });
-  assert.equal(impossibleRes.feasible, false);
-  assert.ok(impossibleRes.maxPossibleGpa4 < 3.9);
+  const r0 = computeFullGpaReport(baseCourses);
+  assert.equal(r0.projectedDtbc.creditsAttempted, 16);
+  assert.ok(Math.abs((r0.projectedDtbc.rawGpa4 ?? 0) - 3.65625) < 1e-9);
+  assert.equal(r0.projectedDtbc.gpa4, 3.66);
+  assert.equal(r0.projectedDtbc.gpa10, 8.31);
 
-  // Missing weights detection
-  const noWeightsCourse = makeCourse({
-    id: "3",
-    weights: { qt: 0, gk: 0, th: 0, da: 0, ck: 0 },
+  // Raise HCM (2) + Đại số (3) to 9 -> 3.8125
+  const r1 = computeFullGpaReport(
+    baseCourses.map((c) => (c.id === "s2" || c.id === "s6" ? { ...c, manualFinal10: 9 } : c))
+  );
+  assert.ok(Math.abs((r1.projectedDtbc.rawGpa4 ?? 0) - 3.8125) < 1e-9);
+
+  // Also raise Pháp luật (2) to 9 -> 3.875
+  const r2 = computeFullGpaReport(
+    baseCourses.map((c) => (c.id === "s2" || c.id === "s6" || c.id === "s3" ? { ...c, manualFinal10: 9 } : c))
+  );
+  assert.ok(Math.abs((r2.projectedDtbc.rawGpa4 ?? 0) - 3.875) < 1e-9);
+
+  // All 9 -> 4.0
+  const r3 = computeFullGpaReport(baseCourses.map((c) => ({ ...c, manualFinal10: 9 })));
+  assert.equal(r3.projectedDtbc.rawGpa4, 4.0);
+
+  // DP Optimizer default raw-GPA mode: target 3.66 must produce rawGpa4 >= 3.66 (not rely on 3.65625 rounding)
+  const opt = optimizeGpaTarget({ courses: baseCourses, targetGpa4: 3.66, scope: "dtbc" });
+  assert.equal(opt.feasible, true);
+  assert.equal(opt.matchMode, "raw");
+  const safePlan = opt.plans.find((p) => p.id === "safe")!;
+  assert.equal(safePlan.meetsTarget, true);
+  assert.ok((safePlan.achievedRawGpa4 ?? 0) >= 3.66 - 1e-9);
+});
+
+test("QA Fixture 7: Weight validation, summer semester merge, locked courses, and AI verifier", () => {
+  // Weights != 100% or CK=0 or missing TH when hasPracticeCredits
+  const badSum = makeCourse({ id: "w1", weights: { qt: 20, gk: 20, th: 20, da: 0, ck: 35 } });
+  assert.equal(getEffectiveComponents(badSum).hasValidWeights, false);
+
+  const noCk = makeCourse({ id: "w2", weights: { qt: 50, gk: 50, th: 0, da: 0, ck: 0 } });
+  assert.equal(getEffectiveComponents(noCk).hasValidWeights, false);
+
+  const missingTh = makeCourse({
+    id: "w3",
+    hasPracticeCredits: true,
+    weights: { qt: 20, gk: 30, th: 0, da: 0, ck: 50 },
   });
-  assert.equal(computeMissingComponentTargets(noWeightsCourse, 8.0).hasValidWeights, false);
+  assert.equal(getEffectiveComponents(missingTh).hasValidWeights, false);
 
-  // AI plan verifier rejects locked course & clamps > 10
+  const unconfigured = makeCourse({ id: "w4", weights: { ...UNCONFIGURED_UIT_WEIGHTS } });
+  assert.equal(computeMissingComponentTargets(unconfigured, 8.0).hasValidWeights, false);
+
+  // Custom weights (10% QT + 30% DA + 60% CK) -> single missing CK solved on 0.5 step
+  const customCourse = makeCourse({
+    id: "u2",
+    courseCode: "SE104",
+    weights: { ...UNCONFIGURED_UIT_WEIGHTS },
+    customComponents: [
+      { id: "c_qt", name: "Quá trình", weight: 10, score: 9.0, isFinal: false },
+      { id: "c_da", name: "Đồ án nhóm", weight: 30, score: 8.0, isFinal: false },
+      { id: "c_ck", name: "Thi cuối kỳ", weight: 60, score: null, isFinal: true },
+    ],
+  });
+  const missingCustom = computeMissingComponentTargets(customCourse, 8.0);
+  assert.equal(missingCustom.hasValidWeights, true);
+  assert.equal(missingCustom.missingComponents.length, 1);
+  // K = 3.3, CK=7.5 -> 3.3+4.5=7.8; CK=8.0 -> 3.3+4.8=8.1 >= 8.0 -> 0.5 step requires 8.0!
+  assert.equal(missingCustom.missingComponents[0].neededScore, 8.0);
+  assert.equal(computeRequiredFinalScore(customCourse, 8.0).required, 8.0);
+
+  // Summer semester merges into previous main semester for ĐTBHK
+  const summerReport = computeFullGpaReport([
+    makeCourse({ id: "m1", semester: "HK2 2025-2026", courseCode: "IT001", credits: 4, status: "official", manualFinal10: 8.0 }),
+    makeCourse({ id: "m2", semester: "HK Hè 2025-2026", courseCode: "IT002", credits: 4, status: "official", manualFinal10: 9.0 }),
+  ]);
+  assert.equal(summerReport.semesters.length, 1);
+  assert.equal(summerReport.semesters[0].semester, "HK2 2025-2026");
+  assert.deepEqual(summerReport.semesters[0].mergedSummerSemesters, ["HK Hè 2025-2026"]);
+  assert.equal(summerReport.semesters[0].official.gpa4, 3.75);
+
+  // Impossible target & AI verifier rejects locked courses & out-of-range
+  const lockedSet: UitCourseRecord[] = [
+    makeCourse({ id: "l1", courseCode: "IT001", credits: 4, status: "official", locked: true, manualFinal10: 6.5 }),
+    makeCourse({ id: "l2", courseCode: "IT002", credits: 4, status: "projected", locked: false, scores: { qt: 8.0, gk: 7.5, th: 8.0, da: null, ck: null } }),
+  ];
+  const impossible = optimizeGpaTarget({ courses: lockedSet, targetGpa4: 3.9, scope: "dtbc" });
+  assert.equal(impossible.feasible, false);
+  assert.ok((impossible.maxPossibleGpa4 ?? 0) < 3.9);
+
   const verified = verifyAiProposedPlan({
-    courses,
+    courses: lockedSet,
     proposed: [
       { courseCode: "IT001", targetScore10: 10 },
       { courseCode: "IT002", targetScore10: 12.5 },
@@ -92,7 +274,7 @@ test("Target Optimizer respects locked courses, detects infeasibility, and compu
   });
   assert.equal(verified.validProposals.length, 1);
   assert.ok(verified.validProposals[0].targetScore10 <= 10);
-  assert.ok(verified.rejectedNotes.length >= 1);
+  assert.ok(verified.rejectedNotes.length >= 2);
 });
 
 test("Study Planner avoids official classes, sleep hours, and respects freeHoursPerDay", () => {
@@ -147,35 +329,4 @@ test("Study Planner avoids official classes, sleep hours, and respects freeHours
     freeHoursPerDay: 3,
   });
   assert.equal(val.valid, true);
-});
-
-test("Custom per-course UIT weights and unconfigured weights (no forced 20-20-20-40)", () => {
-  // Unconfigured course (all weights 0) must NOT pretend to have valid weights
-  const unconfigured = makeCourse({
-    id: "u1",
-    courseCode: "SE104",
-    weights: { qt: 0, gk: 0, th: 0, da: 0, ck: 0 },
-    scores: { qt: 8, gk: null, th: null, da: null, ck: null },
-  });
-  const missingUnconf = computeMissingComponentTargets(unconfigured, 8.0);
-  assert.equal(missingUnconf.hasValidWeights, false);
-  assert.equal(missingUnconf.missingComponents.length, 0);
-
-  // Custom evaluation components (e.g., 10% QT + 30% Đồ án + 60% Cuối kỳ)
-  const customCourse = makeCourse({
-    id: "u2",
-    courseCode: "SE104",
-    weights: { qt: 0, gk: 0, th: 0, da: 0, ck: 0 },
-    customComponents: [
-      { id: "c_qt", name: "Quá trình", weight: 10, score: 9.0, isFinal: false },
-      { id: "c_da", name: "Đồ án nhóm", weight: 30, score: 8.0, isFinal: false },
-      { id: "c_ck", name: "Thi cuối kỳ", weight: 60, score: null, isFinal: true },
-    ],
-  });
-  const missingCustom = computeMissingComponentTargets(customCourse, 8.0);
-  assert.equal(missingCustom.hasValidWeights, true);
-  assert.equal(missingCustom.missingComponents.length, 1);
-  assert.equal(missingCustom.missingComponents[0].key, "c_ck");
-  // Known = 0.1*9 + 0.3*8 = 3.3. Need >= 7.951 -> (7.951 - 3.3)/0.6 = 7.75 -> ceil 1-dec = 7.8
-  assert.equal(missingCustom.missingComponents[0].neededScore, 7.8);
 });

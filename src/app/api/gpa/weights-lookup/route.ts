@@ -201,6 +201,7 @@ export async function POST(request: Request) {
     };
 
     const courseCode = stripPiiFromText(String(body.courseCode ?? "")).trim().toUpperCase().slice(0, 24);
+    const classCode = stripPiiFromText(String(body.classCode ?? "")).trim().toUpperCase().slice(0, 40);
     const courseName = stripPiiFromText(String(body.courseName ?? "")).trim().slice(0, 120);
     const semester = stripPiiFromText(String(body.semester ?? "")).trim().slice(0, 40);
     const program = stripPiiFromText(String(body.program ?? "")).trim().slice(0, 60);
@@ -208,8 +209,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Cần mã môn hoặc tên môn để tra cứu tỷ trọng UIT." }, { status: 400 });
     }
 
-    // 1. Reuse verified cached lookup per user to save API quota
-    const cacheKey = `${courseCode}::${program || "UIT"}`;
+    // 1. Reuse verified cached lookup per user matching courseCode/classCode/semester/program
+    const cacheKey = `${courseCode}::${classCode || "*"}::${semester || "*"}::${program || "UIT"}`;
     const cached = !body.forceRefresh ? prefs.verifiedWeightsCache?.[cacheKey] : undefined;
     if (cached && cached.components.length > 0) {
       return NextResponse.json({
@@ -328,7 +329,8 @@ export async function POST(request: Request) {
     const firstWeb = chunks.find((c) => c.web?.uri)?.web;
     const components = sanitizeComponents(parsed.components);
     const total = components.reduce((s, c) => s + c.weight, 0);
-    const found = Boolean(parsed.found) && components.length > 0 && Math.abs(total - 100) <= 1;
+    const hasFinal = components.some((c) => c.isFinal && c.weight > 0);
+    const found = Boolean(parsed.found) && components.length > 0 && Math.abs(total - 100) < 1e-6 && hasFinal;
 
     // Cache grounded verified results for reuse
     if (found && firstWeb?.uri) {

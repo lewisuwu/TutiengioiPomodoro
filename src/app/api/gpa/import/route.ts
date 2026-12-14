@@ -19,7 +19,7 @@ import {
   stripPiiFromText,
   type ParsedSheet,
 } from "@/lib/smartCalendarParser";
-import { clampScore10, DEFAULT_UIT_WEIGHTS, round1 } from "@/lib/uitGpaEngine";
+import { clampScore10, round1, type CourseComponentWeights, type UitSpecialGrade } from "@/lib/uitGpaEngine";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -37,7 +37,8 @@ export interface TranscriptImportRow {
   ck: number | null;
   total10: number | null;
   letterGrade?: string;
-  weights?: Partial<typeof DEFAULT_UIT_WEIGHTS>;
+  specialGrade?: UitSpecialGrade | null;
+  weights?: Partial<CourseComponentWeights>;
   status: "official" | "projected" | "pending";
   excludedFromGpa?: boolean;
   matchedCalendar?: boolean;
@@ -78,10 +79,17 @@ function checkRateLimit(
   };
 }
 
+function parseSpecialGrade(raw: unknown): UitSpecialGrade | null {
+  if (raw === null || raw === undefined) return null;
+  const s = String(raw).trim().toUpperCase();
+  if (s === "I" || s === "M" || s === "BL") return s;
+  return null;
+}
+
 function parseScoreNum(raw: unknown): number | null {
   if (raw === null || raw === undefined) return null;
   const s = String(raw).trim().replace(",", ".");
-  if (!s || s === "-" || s === "—" || s === "M" || s === "I") return null;
+  if (!s || s === "-" || s === "—" || s === "M" || s === "I" || s === "BL") return null;
   const n = Number(s);
   if (!Number.isFinite(n) || n < 0 || n > 10) return null;
   return round1(clampScore10(n));
@@ -110,10 +118,10 @@ function extractTranscriptFromSheets(sheets: ParsedSheet[]): TranscriptImportRow
   for (const sheet of sheets) {
     let headerIdx = -1;
     const map: Record<string, number> = {};
-    const headerWeights: Partial<typeof DEFAULT_UIT_WEIGHTS> = {};
+    const headerWeights: Partial<CourseComponentWeights> = {};
     for (let r = 0; r < Math.min(sheet.rows.length, 20); r++) {
       const m: Record<string, number> = {};
-      const hw: Partial<typeof DEFAULT_UIT_WEIGHTS> = {};
+      const hw: Partial<CourseComponentWeights> = {};
       sheet.rows[r].forEach((cell, idx) => {
         const f = foldVi(cell);
         if (!f) return;
@@ -182,12 +190,16 @@ function extractTranscriptFromSheets(sheets: ParsedSheet[]): TranscriptImportRow
       const ck = map.ck !== undefined ? parseScoreNum(row[map.ck]) : null;
       const total10 = map.total !== undefined ? parseScoreNum(row[map.total]) : null;
       const letterGrade = map.letter !== undefined ? (row[map.letter] ?? "").trim().toUpperCase().slice(0, 4) || undefined : undefined;
+      const specialGrade =
+        parseSpecialGrade(map.total !== undefined ? row[map.total] : null) ??
+        parseSpecialGrade(letterGrade) ??
+        parseSpecialGrade(map.ck !== undefined ? row[map.ck] : null);
 
       const key = `${semester}::${courseCode || name}::${classCode}`;
       if (seen.has(key)) continue;
       seen.add(key);
 
-      const hasFinal = total10 !== null || ck !== null;
+      const hasFinal = total10 !== null || ck !== null || specialGrade !== null;
       rowsOut.push({
         semester,
         courseCode: courseCode || name.slice(0, 16).toUpperCase().replace(/\s+/g, ""),
@@ -201,6 +213,7 @@ function extractTranscriptFromSheets(sheets: ParsedSheet[]): TranscriptImportRow
         ck,
         total10,
         letterGrade,
+        specialGrade,
         weights: Object.keys(headerWeights).length > 0 ? headerWeights : undefined,
         status: hasFinal ? "official" : qt !== null || gk !== null || th !== null || da !== null ? "projected" : "pending",
         excludedFromGpa: isConditionalSubject(courseCode, name),
@@ -321,7 +334,6 @@ export async function POST(request: Request) {
             status: "preview",
             courses: extracted,
             usedAi: false,
-            defaultWeights: DEFAULT_UIT_WEIGHTS,
           });
         }
       } catch {
@@ -459,10 +471,10 @@ export async function POST(request: Request) {
           ? o.letterGrade.trim().toUpperCase().slice(0, 4)
           : undefined;
 
-      let weights: Partial<typeof DEFAULT_UIT_WEIGHTS> | undefined;
+      let weights: Partial<CourseComponentWeights> | undefined;
       if (o.weights && typeof o.weights === "object") {
         const wObj = o.weights as Record<string, unknown>;
-        const wParsed: Partial<typeof DEFAULT_UIT_WEIGHTS> = {};
+        const wParsed: Partial<CourseComponentWeights> = {};
         for (const k of ["qt", "gk", "th", "da", "ck"] as const) {
           const n = Number(wObj[k]);
           if (Number.isFinite(n) && n >= 0 && n <= 100) wParsed[k] = n;
@@ -470,7 +482,8 @@ export async function POST(request: Request) {
         if (Object.keys(wParsed).length > 0) weights = wParsed;
       }
 
-      const hasFinal = total10 !== null || ck !== null;
+      const specialGrade = parseSpecialGrade(letterGrade) ?? parseSpecialGrade(o.total10);
+      const hasFinal = total10 !== null || ck !== null || specialGrade !== null;
 
       rawOut.push({
         semester:
@@ -488,6 +501,7 @@ export async function POST(request: Request) {
         ck,
         total10,
         letterGrade,
+        specialGrade,
         weights,
         status: hasFinal ? "official" : qt !== null || gk !== null || th !== null || da !== null ? "projected" : "pending",
         excludedFromGpa: isConditionalSubject(code, name),
@@ -501,7 +515,6 @@ export async function POST(request: Request) {
       courses: out,
       usedAi: true,
       modelUsed,
-      defaultWeights: DEFAULT_UIT_WEIGHTS,
     });
   } catch (err) {
     console.error("POST /api/gpa/import error:", err);
