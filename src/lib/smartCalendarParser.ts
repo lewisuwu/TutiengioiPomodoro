@@ -513,10 +513,11 @@ function readZipEntries(buf: Buffer): Map<string, Buffer> {
     if (method === 0) {
       content = Buffer.from(compressed);
     } else if (method === 8) {
-      content = inflateRawSync(compressed);
+      content = inflateRawSync(compressed, { maxOutputLength: Math.max(1, uncompSize) });
     } else {
       continue;
     }
+    if (content.length !== uncompSize) throw new Error("Sai kích thước dữ liệu XLSX.");
     entries.set(name.replace(/^\/+/, ""), content);
   }
 

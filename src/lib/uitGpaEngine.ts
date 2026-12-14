@@ -1,10 +1,8 @@
 /**
  * UIT (ĐHQG-HCM) Deterministic GPA Engine & DP Target Optimizer
  *
- * Aligned with UIT_GPA_CONTEXT.md (v1.0):
- * - [S1] Quyết định 790/QĐ-ĐHCNTT (28/09/2022), Điều 14, 20–25
- * - [S2] Quyết định 1393/QĐ-ĐHCNTT (29/12/2023), sửa khoản 1 Điều 23 (học phần công nhận nhận M)
- * - [S3] UIT OEP FAQ (Sổ tay sinh viên 2026)
+ * Simulation under Decision 790. See ACADEMIC_EVIDENCE_MATRIX.md for cohort
+ * applicability and transition rules. The four-point scale is a reference.
  *
  * Key guarantees:
  * - Scale 10 is primary; component rounding step 0.5, course total rounding 0.1 (decimal half-up
@@ -136,6 +134,7 @@ export interface WeightSourceMeta {
 }
 
 export interface UitCourseRecord {
+  importSource?: string;
   id: string;
   semester: string; // e.g., "HK1 2025-2026"
   isSummer?: boolean; // Summer semester (merges into previous semester for ĐTBHK)
@@ -152,6 +151,12 @@ export interface UitCourseRecord {
   locked: boolean; // Locked courses cannot be modified by Target Optimizer or AI Apply
   excludedFromGpa?: boolean; // GDTC, GDQP-AN, chứng chỉ
   specialGrade?: UitSpecialGrade | null; // I (hoãn thi), M (miễn/công nhận), BL (bảo lưu)
+  courseExempt?: boolean;
+  examExempt?: boolean;
+  recognizedCredits?: number;
+  recognitionConfirmed?: boolean;
+  recognitionEvidence?: string;
+  recognitionDate?: string;
   isRetake?: boolean;
   isImprovement?: boolean;
   minPassScore10?: number; // Verified course-specific pass threshold (default 5.0)
@@ -168,6 +173,9 @@ export interface UitCourseRecord {
 }
 
 export interface UitGpaProfile {
+  scope?: GpaScopeType;
+  gradeViewMode?: "excel" | "cards";
+  revision?: string;
   targetGpa4: number; // e.g., 3.6
   activeSemester: string;
   courses: UitCourseRecord[];
@@ -306,6 +314,7 @@ export interface OptimizerCourseProposal {
 }
 
 export interface OptimizerPlan {
+  duplicateOf?: "safe" | "balanced" | "breakthrough";
   id: "safe" | "balanced" | "breakthrough";
   title: string;
   subtitle: string;
@@ -330,7 +339,9 @@ export interface TargetOptimizerResult {
   projectedRawGpa4: number | null;
   maxPossibleGpa4: number | null;
   maxPossibleRawGpa4: number | null;
-  gapToTarget: number;
+  gapToTarget: number | null;
+  feasibility: "FEASIBLE" | "INFEASIBLE" | "INSUFFICIENT_DATA";
+  theoretical: boolean;
   feasible: boolean;
   reason: string;
   highImpactCourses: Array<{
@@ -434,18 +445,14 @@ function inferPreviousMainSemester(summerLabel: string, knownMainSemesters: stri
   // Try matching same academic year's HK2 (e.g., "HK Hè 2025-2026" -> "HK2 2025-2026")
   const yearMatch = summerLabel.match(/(\d{4}\s*[-–]\s*\d{4})/);
   if (yearMatch) {
-    const yearToken = yearMatch[1].replace(/\s+/g, "");
+    const yearToken = yearMatch[1].replace(/\s+/g, "").replace("–", "-");
     const hk2Match = knownMainSemesters.find((s) => {
-      const norm = s.replace(/\s+/g, "").toLowerCase();
+      const norm = s.replace(/\s+/g, "").replace("–", "-").toLowerCase();
       return norm.includes(yearToken) && /(hk2|hocky2|ky2)/.test(norm.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
     });
     if (hk2Match) return hk2Match;
-    const anySameYear = knownMainSemesters.filter((s) => s.replace(/\s+/g, "").includes(yearToken));
-    if (anySameYear.length > 0) return anySameYear[anySameYear.length - 1];
   }
-  if (knownMainSemesters.length > 0) {
-    return knownMainSemesters[knownMainSemesters.length - 1];
-  }
+  // Unknown year or missing HK2: never guess from the order in which rows arrived.
   return summerLabel;
 }
 
@@ -455,13 +462,14 @@ function inferPreviousMainSemester(summerLabel: string, knownMainSemesters: stri
 
 function aggregateSubItems(comp: EvaluationComponentItem): number | null {
   if (!Array.isArray(comp.subItems) || comp.subItems.length === 0) {
-    return comp.score !== null && Number.isFinite(comp.score) ? clampScore10(comp.score) : null;
+    return comp.score !== null && Number.isFinite(comp.score) ? roundHalfStep(comp.score) : null;
   }
   // Sub-items must have a confirmed rule and all scores present
   if (comp.subItems.some((s) => s.score === null || !Number.isFinite(s.score))) {
     return null;
   }
-  const rule = comp.subAggregationRule ?? "average";
+  if (!comp.subRuleConfirmed || !comp.subAggregationRule) return null;
+  const rule = comp.subAggregationRule;
   if (rule === "weighted") {
     const totalW = comp.subItems.reduce((acc, s) => acc + Math.max(0, Number(s.weight) || 0), 0);
     if (totalW <= 0) return null;
@@ -488,12 +496,23 @@ export function getEffectiveComponents(course: UitCourseRecord): {
   weightErrors: string[];
 } {
   const weightErrors: string[] = [];
+  const invalidScore = (v: unknown) => v != null && (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 10);
+  if (Object.values(course.scores).some(invalidScore) || invalidScore(course.manualFinal10))
+    weightErrors.push("Điểm không hợp lệ, hãy kiểm tra lại thang 0–10.");
 
   if (Array.isArray(course.customComponents) && course.customComponents.length > 0) {
     let hasNegative = false;
     let totalWeight = 0;
     const items = course.customComponents.map((c) => {
-      const rawW = Number(c.weight);
+      if (invalidScore(c.score) || c.subItems?.some(item => invalidScore(item.score))) {
+        weightErrors.push("Điểm thành phần ngoài thang 0–10.");
+      }
+      if (c.subItems?.length && (!c.subRuleConfirmed || !c.subAggregationRule ||
+        (c.subAggregationRule === "weighted" && (c.subItems.some(sub => typeof sub.weight !== "number" || !Number.isFinite(sub.weight) || sub.weight < 0)
+          || !c.subItems.some(sub => (sub.weight ?? 0) > 0))))) {
+        weightErrors.push("Chưa xác nhận cách tổng hợp hoặc tỷ trọng điểm con.");
+      }
+      const rawW = c.weight;
       if (!Number.isFinite(rawW) || rawW < 0) hasNegative = true;
       const w = Number.isFinite(rawW) && rawW > 0 ? rawW : 0;
       totalWeight += w;
@@ -544,7 +563,7 @@ export function getEffectiveComponents(course: UitCourseRecord): {
     Number(course.weights.da),
     Number(course.weights.ck),
   ];
-  if (rawWeights.some((w) => !Number.isFinite(w) || w < 0)) {
+  if (Object.values(course.weights).some(w => typeof w !== "number") || rawWeights.some((w) => !Number.isFinite(w) || w < 0)) {
     weightErrors.push("Trọng số không được âm.");
   }
 
@@ -582,7 +601,7 @@ export function getEffectiveComponents(course: UitCourseRecord): {
       group: r.group,
       weightPct: r.w,
       ratio: r.w / 100,
-      val: r.val !== null && Number.isFinite(r.val) ? clampScore10(r.val) : null,
+      val: r.val !== null && Number.isFinite(r.val) ? roundHalfStep(r.val) : null,
       isFinal: r.isFinal,
       isPractice: r.isPractice,
     })),
@@ -600,8 +619,7 @@ export function getEffectiveComponents(course: UitCourseRecord): {
  * Compute required Cuối kỳ score on 0.5 step (0.0, 0.5, ..., 10.0) to achieve
  * `round1(total) >= targetTotal10`.
  * - If only CK is missing: sweeps 0.0..10.0 by 0.5 and verifies final rounding directly.
- * - If other non-final components are also missing: assumes they equal targetTotal10
- *   (use `computeMissingComponentTargets` for exact multi-cell combinations).
+ * - Multiple missing components: use the same verified combination shown in the plan.
  */
 export function computeRequiredFinalScore(
   course: UitCourseRecord,
@@ -611,30 +629,12 @@ export function computeRequiredFinalScore(
   if (!hasValidWeights) {
     return { required: null, feasible: true };
   }
-  const finalRatio = items.filter((p) => p.isFinal && p.weightPct > 0).reduce((s, p) => s + p.ratio, 0);
-  if (finalRatio <= 1e-9) {
-    return { required: null, feasible: false };
-  }
-
-  let knownNonFinalSum = 0;
-  let missingNonFinalWeight = 0;
-  for (const p of items) {
-    if (p.isFinal || p.ratio <= 0) continue;
-    if (p.val !== null && Number.isFinite(p.val)) {
-      knownNonFinalSum += clampScore10(p.val) * p.ratio;
-    } else {
-      missingNonFinalWeight += p.ratio;
-    }
-  }
-
-  const baseSum = knownNonFinalSum + missingNonFinalWeight * clampScore10(targetTotal10);
-  for (let half = 0; half <= 20; half++) {
-    const candidateCk = half * 0.5;
-    if (round1(baseSum + candidateCk * finalRatio) >= targetTotal10 - 1e-9) {
-      return { required: candidateCk, feasible: true };
-    }
-  }
-  return { required: null, feasible: false };
+  const solution = computeMissingComponentTargets(course, targetTotal10);
+  const missingFinals = items.filter(p => p.isFinal && p.weightPct > 0 && p.val === null);
+  const required = missingFinals.length === 1
+    ? solution.missingComponents.find(m => m.key === missingFinals[0].id)?.neededScore ?? null
+    : null;
+  return { required, feasible: solution.feasible };
 }
 
 /**
@@ -838,7 +838,7 @@ export function evaluateCourse(course: UitCourseRecord): EvaluatedCourse {
       letter: null,
       specialGrade,
       label: specialLabels[specialGrade],
-      passed: specialGrade === "M" || specialGrade === "BL" ? true : null,
+      passed: null,
       weightTotal: totalWeight,
       hasValidWeights,
       weightErrors,
@@ -860,7 +860,7 @@ export function evaluateCourse(course: UitCourseRecord): EvaluatedCourse {
   let rawScore10: number | null = null;
   let officialScore10: number | null = null;
 
-  if (course.manualFinal10 !== null && course.manualFinal10 !== undefined && Number.isFinite(course.manualFinal10)) {
+  if (course.manualFinal10 != null && Number.isFinite(course.manualFinal10) && course.manualFinal10 >= 0 && course.manualFinal10 <= 10) {
     const valid = clampScore10(course.manualFinal10);
     rawScore10 = valid;
     // Never re-round an already published official score
@@ -881,10 +881,6 @@ export function evaluateCourse(course: UitCourseRecord): EvaluatedCourse {
   if ((course.locked || course.status === "official") && score10 !== null) {
     minReachableRaw10 = score10;
     maxReachableRaw10 = score10;
-  } else if (course.manualFinal10 !== null && course.manualFinal10 !== undefined && Number.isFinite(course.manualFinal10)) {
-    // Unlocked course with direct manual projection can still be simulated anywhere in [0, 10]
-    minReachableRaw10 = 0;
-    maxReachableRaw10 = 10.0;
   } else if (hasValidWeights) {
     minReachableRaw10 = clampScore10(knownContribution);
     maxReachableRaw10 = clampScore10(knownContribution + 10 * missingWeightRatio);
@@ -901,7 +897,7 @@ export function evaluateCourse(course: UitCourseRecord): EvaluatedCourse {
       ? convertUitScore10(score10, { skipRounding: course.status === "official" && course.manualFinal10 != null })
       : null;
 
-  const passThreshold = course.minPassScore10 ?? 5.0;
+  const passThreshold = Math.max(5, course.minPassScore10 ?? 5);
   const passed = tier ? score10! >= passThreshold - 1e-9 && tier.passed : null;
 
   const passCalc = computeRequiredFinalScore(course, passThreshold);
@@ -954,15 +950,116 @@ export function evaluateCourse(course: UitCourseRecord): EvaluatedCourse {
  * BUCKET SUMMARY & FULL REPORT (ĐTBHK, ĐTBC, ĐTBCTL)
  * ============================================================================ */
 
-function isExcludedFromGpa(course: UitCourseRecord): boolean {
-  return Boolean(course.excludedFromGpa || course.specialGrade);
+export function isPhysicalOrDefense(course: Pick<UitCourseRecord,"courseCode"|"name">): boolean {
+  const name = course.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return /^(PE|ME)\d+$/.test(normalizeCourseCodeKey(course.courseCode))
+    || /^(giao duc (the chat|quoc phong)|gdtc|gdqp)\b/.test(name.trim());
 }
 
-function getDeduplicationKey(course: UitCourseRecord): string {
+function isExcludedFromGpa(course: UitCourseRecord): boolean {
+  return Boolean(course.excludedFromGpa || course.courseExempt || course.specialGrade || isPhysicalOrDefense(course));
+}
+
+function requirementCode(course: UitCourseRecord): string {
   if (course.equivalentCourseCode && course.equivalentCourseCode.trim()) {
     return normalizeCourseCodeKey(course.equivalentCourseCode);
   }
   return normalizeCourseCodeKey(course.courseCode);
+}
+
+// Distinct simultaneous sections remain separate pending explicit equivalence.
+// A change of section across terms alone does not create another requirement.
+function identityFor(courses: UitCourseRecord[]) {
+  const sections = new Map<string, Set<string>>();
+  const termKey = (c: UitCourseRecord) => JSON.stringify([normalizeCourseCodeKey(c.courseCode), c.semester.trim()]);
+  for (const c of courses) {
+    if (!c.classCode || c.equivalentCourseCode || c.isRetake || c.isImprovement) continue;
+    const key = termKey(c);
+    const codes = sections.get(key) ?? new Set<string>();
+    codes.add(normalizeCourseCodeKey(c.classCode));
+    sections.set(key, codes);
+  }
+  return (c: UitCourseRecord) => {
+    const base = requirementCode(c) || c.id;
+    const codes = sections.get(termKey(c));
+    const section = normalizeCourseCodeKey(c.classCode ?? "");
+    if (codes && codes.size > 1 && codes.has(section) && !c.equivalentCourseCode) {
+      // Link later attempts to the base section only.
+      if (section !== [...codes].sort()[0]) return JSON.stringify([base, section]);
+    }
+    return base;
+  };
+}
+
+export function coursesInScope(courses: UitCourseRecord[], scope: GpaScopeType) {
+  if (["dtbc", "dtbctl", "cumulative"].includes(scope)) return courses;
+  const terms = [...new Set(courses.filter(c => !c.isSummer && !isSummerSemesterLabel(c.semester))
+    .map(c => c.semester.trim() || "HK hiện tại"))];
+  return courses.filter(c => {
+    const term = c.semester.trim() || "HK hiện tại";
+    if (c.isSummer || isSummerSemesterLabel(term)) {
+      return (c.mergedIntoSemester?.trim() || inferPreviousMainSemester(term, terms)) === scope;
+    }
+    return term === scope;
+  });
+}
+
+export function computeCreditDashboard(
+  courses: UitCourseRecord[], scope: GpaScopeType = "dtbc",
+  targets: Record<string, number> = {}
+) {
+  const scoped = coursesInScope(courses, scope);
+  const evaluated = scoped.map(evaluateCourse);
+  const summary = computeBucketSummary(evaluated, {
+    officialOnly: true, deduplicateByCourseCode: ["dtbc", "dtbctl", "cumulative"].includes(scope),
+    passedOnly: scope === "dtbctl"
+  });
+  const getKey = identityFor(scoped);
+  const groups = new Map<string, EvaluatedCourse[]>();
+  const result = { listed: 0, registered: 0, passed: 0, recognized: 0, accumulated: 0,
+    predicted: 0, inProgress: 0, failed: 0, exempt: 0,
+    eligible: summary.totalEligibleCreditsInScope, graded: summary.creditsAttempted };
+  for (const e of evaluated) {
+    const key = getKey(e.course);
+    const group = groups.get(key) ?? [];
+    group.push(e);
+    groups.set(key, group);
+  }
+  for (const group of groups.values()) {
+    let passed = 0, recognized = 0, predicted = 0, pending = 0, failed = 0, exempt = 0;
+    for (const e of group) {
+      const c = e.course;
+      const cr = Number.isFinite(c.credits) ? Math.max(0, c.credits) : 0;
+      result.listed += cr;
+      const amount = c.recognizedCredits;
+      if (c.recognitionConfirmed === true && typeof c.recognitionEvidence === "string" && c.recognitionEvidence.trim() && typeof amount === "number" && amount > 0 && amount <= cr) {
+        recognized = Math.max(recognized, amount);
+      }
+      if (c.courseExempt || c.specialGrade === "M" || c.specialGrade === "BL") {
+        exempt = Math.max(exempt, cr);
+        continue;
+      }
+      result.registered += cr;
+      if (c.status === "official" && e.passed !== null) {
+        if (e.passed) passed = Math.max(passed, cr);
+        else failed = Math.max(failed, cr);
+      } else {
+        pending = Math.max(pending, cr);
+        const score = c.locked ? e.score10 : (targets[c.id] ?? c.targetScore10 ?? e.score10);
+        if (!c.specialGrade && score !== null && score >= Math.max(5, c.minPassScore10 ?? 5) && score <= e.maxReachable10)
+          predicted = Math.max(predicted, cr);
+      }
+    }
+    const earned = Math.max(passed, recognized);
+    result.passed += passed;
+    result.recognized += recognized;
+    result.accumulated += earned;
+    result.predicted += Math.max(earned, predicted);
+    result.inProgress += Math.max(0, pending - earned);
+    result.failed += Math.max(0, failed - earned);
+    result.exempt += exempt;
+  }
+  return result;
 }
 
 /**
@@ -976,6 +1073,7 @@ export function computeBucketSummary(
   evaluated: EvaluatedCourse[],
   opts: { officialOnly: boolean; deduplicateByCourseCode: boolean; passedOnly?: boolean }
 ): GpaBucketSummary {
+  const getDeduplicationKey = identityFor(evaluated.map(e => e.course));
   let excludedCredits = 0;
   const nonExcludedAll: EvaluatedCourse[] = [];
 
@@ -1097,14 +1195,14 @@ export function computeFullGpaReport(courses: UitCourseRecord[]): FullGpaReport 
   // Compute max possible ĐTBC GPA4 assuming every unlocked eligible course hits maxReachable10
   const maxSimCourses: EvaluatedCourse[] = evaluated.map((ev) => {
     if (isExcludedFromGpa(ev.course)) return ev;
-    if (ev.course.locked || ev.course.status === "official") return ev;
+    if (ev.course.locked || (ev.course.status === "official" && ev.score10 !== null)) return ev;
     const maxTier = convertUitScore10(ev.maxReachable10);
     return {
       ...ev,
       score10: ev.maxReachable10,
       point4: maxTier.point4,
       letter: maxTier.letter,
-      passed: maxTier.passed,
+      passed: maxTier.passed && ev.maxReachable10 >= (ev.course.minPassScore10 ?? 5),
     };
   });
   const maxSummary = computeBucketSummary(maxSimCourses, {
@@ -1244,7 +1342,7 @@ function buildCourseProposal(
 /**
  * Exact DP solver over discrete UIT passing tiers for editable courses.
  * State: totalWeightedPoint4x2 (sum of point4 * 2 * credits across editable courses).
- * Since point4 * 2 ∈ {4, 5, 6, 7, 8}, the DP state space is O(N * 8 * totalCredits) — runs in < 1ms.
+ * At most 8 * totalCredits + 1 weighted states per layer for integer credits.
  */
 function solveTierAssignmentDP(params: {
   id: "safe" | "balanced" | "breakthrough";
@@ -1252,6 +1350,7 @@ function solveTierAssignmentDP(params: {
   fixedWeightedPoint4x2: number;
   totalCredits: number;
   effectiveGoal4: number;
+  examDaysByCourseKey?: Record<string, number>;
   matchMode: TargetMatchMode;
 }): Map<string, number> {
   const { id, editableCourses, fixedWeightedPoint4x2, totalCredits, effectiveGoal4, matchMode } = params;
@@ -1260,11 +1359,11 @@ function solveTierAssignmentDP(params: {
 
   // Determine allowed tier indices per course (always >= passing threshold, <= maxReachable10)
   const optionsPerCourse: number[][] = editableCourses.map((ev) => {
-    const passMin = ev.course.minPassScore10 ?? 5.0;
+    const passMin = Math.max(5, ev.course.minPassScore10 ?? 5);
     const allowed: number[] = [];
     for (let i = 0; i < PASSING_TIERS_ASC.length; i++) {
       const t = PASSING_TIERS_ASC[i];
-      if (t.min10 >= passMin - 1e-9 && t.min10 <= ev.maxReachable10 + 1e-9) {
+      if (t.max10 >= passMin && t.min10 <= ev.maxReachable10) {
         // Also ensure minReachable10 doesn't force a higher tier already
         if (ev.minReachable10 <= t.max10 + 1e-9) {
           allowed.push(i);
@@ -1286,9 +1385,12 @@ function solveTierAssignmentDP(params: {
   const tierCost = (ev: EvaluatedCourse, idx: number): number => {
     const tier = PASSING_TIERS_ASC[idx];
     const ref10 = ev.score10 ?? ev.currentPace10 ?? 6.5;
-    const dist = Math.max(0, tier.min10 - ref10);
+    const days = params.examDaysByCourseKey?.[normalizeCourseCodeKey(ev.course.classCode ?? "")]
+      ?? params.examDaysByCourseKey?.[normalizeCourseCodeKey(ev.course.courseCode)];
+    const timePressure = days != null && days >= 0 && days < 7 ? 1 + (7 - days) / 14 : 1;
+    const dist = Math.max(0, attainableTierScore(ev, tier) - ref10) * timePressure;
     const confFactor = ev.course.confidence === "low" ? 1.45 : ev.course.confidence === "high" ? 0.75 : 1.0;
-    const cr = Math.max(1, ev.course.credits);
+    const cr = ev.course.credits;
 
     if (id === "safe") {
       // Minimize total upward effort & avoid high spikes (especially on low-confidence courses)
@@ -1310,7 +1412,7 @@ function solveTierAssignmentDP(params: {
 
   for (let cIdx = 0; cIdx < editableCourses.length; cIdx++) {
     const ev = editableCourses[cIdx];
-    const cr = Math.max(1, Number(ev.course.credits) || 1);
+    const cr = ev.course.credits;
     const nextDp = new Map<number, { cost: number; choices: number[] }>();
 
     for (const [sumSoFar, state] of dp.entries()) {
@@ -1331,9 +1433,9 @@ function solveTierAssignmentDP(params: {
     if (totalCredits <= 0) return false;
     const raw = totalW4x2 / (2 * totalCredits);
     if (matchMode === "display") {
-      return round2(raw) >= effectiveGoal4 - 1e-9;
+      return round2(raw) >= effectiveGoal4;
     }
-    return raw >= effectiveGoal4 - 1e-9;
+    return raw >= effectiveGoal4;
   };
 
   // Pick minimum-cost state that meets goal; if infeasible, pick highest achievable sumW4x2 (min cost on tie)
@@ -1365,6 +1467,11 @@ function solveTierAssignmentDP(params: {
   return result;
 }
 
+function attainableTierScore(ev: EvaluatedCourse, tier: UitGradeTier) {
+  const pass = Math.ceil((ev.course.minPassScore10 ?? 5) * 10) / 10;
+  return round1(Math.min(ev.maxReachable10, Math.max(tier.min10, ev.minReachable10, pass)));
+}
+
 function buildStrategyPlan(params: {
   id: "safe" | "balanced" | "breakthrough";
   title: string;
@@ -1394,6 +1501,7 @@ function buildStrategyPlan(params: {
     id === "breakthrough" ? Math.min(4.0, round2(targetGpa4 + 0.15)) : targetGpa4;
 
   // Compute fixed contribution (locked/official eligible courses not overridden by editableCourses)
+  const getDeduplicationKey = identityFor(allScopeCourses.map(e => e.course));
   const editableIds = new Set(editableCourses.map((e) => e.course.id));
   const editableKeys = new Set(editableCourses.map((e) => getDeduplicationKey(e.course)).filter(Boolean));
 
@@ -1416,8 +1524,8 @@ function buildStrategyPlan(params: {
   });
 
   const fixedWeightedPoint4x2 =
-    fixedSummary.rawGpa4 !== null ? Math.round(fixedSummary.rawGpa4 * 2 * fixedSummary.creditsAttempted) : 0;
-  const editableCredits = editableCourses.reduce((s, e) => s + Math.max(1, Number(e.course.credits) || 1), 0);
+    fixedSummary.rawGpa4 !== null ? fixedSummary.rawGpa4 * 2 * fixedSummary.creditsAttempted : 0;
+  const editableCredits = editableCourses.reduce((s, e) => s + e.course.credits, 0);
   const totalCredits = fixedSummary.creditsAttempted + editableCredits;
 
   const tierIndexById = solveTierAssignmentDP({
@@ -1426,6 +1534,7 @@ function buildStrategyPlan(params: {
     fixedWeightedPoint4x2,
     totalCredits,
     effectiveGoal4,
+    examDaysByCourseKey,
     matchMode,
   });
 
@@ -1434,7 +1543,7 @@ function buildStrategyPlan(params: {
     const idx = tierIndexById.get(ev.course.id);
     if (idx === undefined) return ev;
     const tier = PASSING_TIERS_ASC[idx];
-    const chosen10 = round1(Math.min(ev.maxReachable10, Math.max(tier.min10, ev.minReachable10)));
+    const chosen10 = attainableTierScore(ev, tier);
     const finalTier = convertUitScore10(chosen10);
     return {
       ...ev,
@@ -1454,7 +1563,7 @@ function buildStrategyPlan(params: {
   const proposals: OptimizerCourseProposal[] = editableCourses.map((ev) => {
     const idx = tierIndexById.get(ev.course.id) ?? 0;
     const tier = PASSING_TIERS_ASC[idx];
-    const targetScore10 = round1(Math.min(10, Math.min(ev.maxReachable10, Math.max(tier.min10, ev.minReachable10))));
+    const targetScore10 = attainableTierScore(ev, tier);
     const daysLeft =
       examDaysByCourseKey?.[normalizeCourseCodeKey(ev.course.classCode ?? "")] ??
       examDaysByCourseKey?.[normalizeCourseCodeKey(ev.course.courseCode)];
@@ -1466,8 +1575,8 @@ function buildStrategyPlan(params: {
   const meetsTarget =
     achievedRaw4 !== null &&
     (matchMode === "display"
-      ? (achieved4 ?? 0) >= targetGpa4 - 1e-9
-      : achievedRaw4 >= targetGpa4 - 1e-9);
+      ? (achieved4 ?? 0) >= targetGpa4
+      : achievedRaw4 >= targetGpa4);
 
   const assumptions: string[] = [
     `Kiểm tra đạt mục tiêu theo ${matchMode === "raw" ? "GPA thô chưa làm tròn" : "GPA hiển thị 2 chữ số"}.`,
@@ -1504,30 +1613,16 @@ export function optimizeGpaTarget(params: {
 }): TargetOptimizerResult {
   const scope = params.scope ?? "dtbc";
   const matchMode: TargetMatchMode = params.matchMode ?? "raw";
-  const targetGpa4 = Math.max(0, Math.min(4.0, params.targetGpa4));
+  if (!Number.isFinite(params.targetGpa4) || params.targetGpa4 < 0 || params.targetGpa4 > 4)
+    throw new RangeError("Mục tiêu GPA phải thuộc khoảng 0–4.");
+  const targetGpa4 = params.targetGpa4;
   const isCumulative = scope === "cumulative" || scope === "dtbc" || scope === "dtbctl";
   const passedOnly = scope === "dtbctl";
   const deduplicate = isCumulative;
 
   // Build semester-merged scope list if targeting a specific ĐTBHK
-  const scopedCourses = isCumulative
-    ? params.courses
-    : (() => {
-        const mainSems: string[] = [];
-        for (const c of params.courses) {
-          const s = c.semester.trim() || "HK hiện tại";
-          if (!c.isSummer && !isSummerSemesterLabel(s) && !mainSems.includes(s)) mainSems.push(s);
-        }
-        return params.courses.filter((c) => {
-          const rawSem = c.semester.trim() || "HK hiện tại";
-          const isSummer = Boolean(c.isSummer) || isSummerSemesterLabel(rawSem);
-          const effSem = isSummer
-            ? c.mergedIntoSemester?.trim() || inferPreviousMainSemester(rawSem, mainSems)
-            : rawSem;
-          return effSem === scope || rawSem === scope;
-        });
-      })();
-
+  const scopedCourses = coursesInScope(params.courses, scope);
+  const getDeduplicationKey = identityFor(scopedCourses);
   const evaluated = scopedCourses.map(evaluateCourse);
   const officialSummary = computeBucketSummary(evaluated, {
     officialOnly: true,
@@ -1542,7 +1637,7 @@ export function optimizeGpaTarget(params: {
 
   // Deduplicate editable courses by courseCode when cumulative (pick the unlocked attempt)
   const rawEditable = evaluated.filter(
-    (ev) => !isExcludedFromGpa(ev.course) && !ev.course.locked && ev.course.status !== "official"
+    (ev) => ev.course.credits > 0 && !isExcludedFromGpa(ev.course) && !ev.course.locked && !(ev.course.status === "official" && ev.score10 !== null)
   );
   const editable = deduplicate
     ? Array.from(
@@ -1559,9 +1654,9 @@ export function optimizeGpaTarget(params: {
 
   // Max possible GPA4 respecting locked courses & known components
   const maxSim: EvaluatedCourse[] = evaluated.map((ev) => {
-    if (isExcludedFromGpa(ev.course) || ev.course.locked || ev.course.status === "official") return ev;
+    if (isExcludedFromGpa(ev.course) || ev.course.locked || (ev.course.status === "official" && ev.score10 !== null)) return ev;
     const t = convertUitScore10(ev.maxReachable10);
-    return { ...ev, score10: ev.maxReachable10, point4: t.point4, letter: t.letter, passed: t.passed };
+    return { ...ev, score10: ev.maxReachable10, point4: t.point4, letter: t.letter, passed: t.passed && ev.maxReachable10 >= (ev.course.minPassScore10 ?? 5) };
   });
   const maxSummary = computeBucketSummary(maxSim, {
     officialOnly: false,
@@ -1569,21 +1664,25 @@ export function optimizeGpaTarget(params: {
     passedOnly,
   });
 
-  const totalCredits = Math.max(1, maxSummary.creditsAttempted);
-  const currentProjRaw = projectedSummary.rawGpa4 ?? 0;
-  const gapToTarget = round2(targetGpa4 - currentProjRaw);
+  const totalCredits = maxSummary.creditsAttempted;
+  const currentProjRaw = projectedSummary.rawGpa4;
+  const lockedUnknown = evaluated.some(e => !isExcludedFromGpa(e.course) && e.course.credits > 0 && e.course.locked && e.score10 === null);
+  const gapToTarget = currentProjRaw === null ? null : targetGpa4 - currentProjRaw;
+  const theoretical = editable.some(e => !e.hasValidWeights);
+  const cannotPass = editable.some(e => e.maxReachable10 < Math.max(5, e.course.minPassScore10 ?? 5));
 
-  const feasible =
+  const feasible = !lockedUnknown && !cannotPass &&
     maxSummary.creditsAttempted > 0 &&
     maxSummary.rawGpa4 !== null &&
     (matchMode === "display"
-      ? (maxSummary.gpa4 ?? 0) >= targetGpa4 - 1e-9
-      : maxSummary.rawGpa4 >= targetGpa4 - 1e-9);
+      ? (maxSummary.gpa4 ?? 0) >= targetGpa4
+      : maxSummary.rawGpa4 >= targetGpa4);
 
   // High-impact courses (sorted by potential GPA gain)
   const highImpactCourses = editable
+    .filter(ev => ev.point4 !== null && totalCredits > 0)
     .map((ev) => {
-      const cur4 = ev.point4 ?? 0;
+      const cur4 = ev.point4!;
       const max4 = convertUitScore10(ev.maxReachable10).point4;
       const gain = round2(((max4 - cur4) * ev.course.credits) / totalCredits);
       return {
@@ -1618,7 +1717,7 @@ export function optimizeGpaTarget(params: {
     .slice(0, 6);
 
   const plans: OptimizerPlan[] =
-    editable.length > 0
+    editable.length > 0 && !cannotPass && !lockedUnknown
       ? [
           buildStrategyPlan({
             id: "safe",
@@ -1659,8 +1758,18 @@ export function optimizeGpaTarget(params: {
         ]
       : [];
 
+  const seen = new Map<string, OptimizerPlan["id"]>();
+  for (const plan of plans) {
+    const key = JSON.stringify(plan.proposals.map(p => [p.courseId, p.targetScore10]));
+    if (seen.has(key)) plan.duplicateOf = seen.get(key);
+    else seen.set(key, plan.id);
+  }
   let reason: string;
-  if (maxSummary.creditsAttempted === 0) {
+  if (lockedUnknown) {
+    reason = "Môn đang khóa chưa có điểm tổng kết. Chưa đủ dữ liệu để xác định trần GPA.";
+  } else if (cannotPass) {
+    reason = "Có học phần không thể đạt ngưỡng qua môn dù đạt tối đa các điểm còn thiếu.";
+  } else if (maxSummary.creditsAttempted === 0) {
     reason = "Chưa có môn học tính GPA nào đủ dữ liệu trong phạm vi đã chọn.";
   } else if (editable.length === 0) {
     const curDisplay = projectedSummary.gpa4 !== null ? projectedSummary.gpa4.toFixed(2) : "—";
@@ -1671,7 +1780,7 @@ export function optimizeGpaTarget(params: {
     const projDisplay = projectedSummary.gpa4 !== null ? projectedSummary.gpa4.toFixed(2) : "—";
     const maxDisplay = maxSummary.gpa4 !== null ? maxSummary.gpa4.toFixed(2) : "—";
     reason =
-      projectedSummary.rawGpa4 !== null && projectedSummary.rawGpa4 >= targetGpa4 - 1e-9
+      projectedSummary.rawGpa4 !== null && projectedSummary.rawGpa4 >= targetGpa4
         ? `Mục tiêu ${targetGpa4.toFixed(2)} đang ĐẠT theo GPA thô hiện tại (${projectedSummary.rawGpa4.toFixed(4)} → hiển thị ${projDisplay} / trần ${maxDisplay}).`
         : `Mục tiêu ${targetGpa4.toFixed(2)} KHẢ THI (trần tối đa đạt được: ${maxDisplay}, GPA thô tối đa: ${(maxSummary.rawGpa4 ?? 0).toFixed(4)}).`;
   } else {
@@ -1687,11 +1796,13 @@ export function optimizeGpaTarget(params: {
     currentOfficialGpa4: officialSummary.gpa4,
     projectedGpa4: projectedSummary.gpa4,
     projectedRawGpa4: projectedSummary.rawGpa4,
-    maxPossibleGpa4: maxSummary.gpa4,
-    maxPossibleRawGpa4: maxSummary.rawGpa4,
+    maxPossibleGpa4: lockedUnknown ? null : maxSummary.gpa4,
+    maxPossibleRawGpa4: lockedUnknown ? null : maxSummary.rawGpa4,
     gapToTarget,
+    theoretical,
+    feasibility: lockedUnknown || (!cannotPass && maxSummary.rawGpa4 === null) ? "INSUFFICIENT_DATA" : feasible ? "FEASIBLE" : "INFEASIBLE",
     feasible,
-    reason,
+    reason: (theoretical ? "Mô phỏng trần lý thuyết khi thiếu tỷ trọng. " : "") + reason,
     highImpactCourses,
     nearThresholdCourses,
     plans,
@@ -1725,37 +1836,49 @@ export function verifyAiProposedPlan(params: {
 
   for (const item of params.proposed) {
     const codeKey = normalizeCourseCodeKey(item.courseCode);
-    if (!codeKey || !Number.isFinite(item.targetScore10)) continue;
+    if (!codeKey || !Number.isFinite(item.targetScore10)) {
+      rejectedNotes.push("Thiếu mã môn hoặc điểm không hợp lệ.");
+      continue;
+    }
 
-    const candidates = params.courses.filter(
+    const candidates = coursesInScope(params.courses, scope).filter(
       (c) =>
-        normalizeCourseCodeKey(c.courseCode) === codeKey &&
-        (isCumulative || (c.semester.trim() || "HK hiện tại") === scope)
+        normalizeCourseCodeKey(c.courseCode) === codeKey
     );
     const target = candidates.find((c) => !c.locked && c.status !== "official") ?? candidates[0];
     if (!target) {
       rejectedNotes.push(`Bỏ qua ${item.courseCode}: không có trong bảng điểm của bạn.`);
       continue;
     }
-    if (target.locked || target.status === "official") {
+    if (candidates.length !== 1 || overrideById.has(target.id) || isExcludedFromGpa(target)) {
+      rejectedNotes.push(`Bỏ qua ${target.courseCode}: trùng, chưa rõ lớp hoặc không tính GPA.`);
+      continue;
+    }
+    if (target.locked || (target.status === "official" && evaluateCourse(target).score10 !== null)) {
       rejectedNotes.push(`Giữ nguyên ${target.courseCode}: môn đã khóa / có điểm chính thức.`);
       continue;
     }
     if (item.targetScore10 > 10 || item.targetScore10 < 0) {
-      rejectedNotes.push(`Đã chuẩn hóa ${target.courseCode}: điểm ngoài [0, 10] bị từ chối/chặn ngưỡng.`);
+      rejectedNotes.push(`Bỏ qua ${target.courseCode}: điểm ngoài [0, 10].`);
+      continue;
     }
 
     const ev = evaluateCourse(target);
-    const clamped10 = round1(Math.min(10, Math.min(ev.maxReachable10, clampScore10(item.targetScore10))));
+    const clamped10 = round1(item.targetScore10);
+    if (clamped10 < ev.minReachable10 || clamped10 > ev.maxReachable10) {
+      rejectedNotes.push(`Bỏ qua ${target.courseCode}: điểm không phù hợp các thành phần đã biết.`);
+      continue;
+    }
+    if (clamped10 < Math.max(5, target.minPassScore10 ?? 5)) {
+      rejectedNotes.push(`Bỏ qua ${target.courseCode}: dưới ngưỡng qua môn.`);
+      continue;
+    }
 
     overrideById.set(target.id, clamped10);
     validProposals.push(buildCourseProposal(ev, clamped10));
   }
 
-  const scoped = isCumulative
-    ? params.courses
-    : params.courses.filter((c) => (c.semester.trim() || "HK hiện tại") === scope);
-
+  const scoped = coursesInScope(params.courses, scope);
   const simulated: EvaluatedCourse[] = scoped.map((c) => {
     const ov = overrideById.get(c.id);
     if (ov === undefined) return evaluateCourse(c);
@@ -1781,7 +1904,10 @@ export function verifyAiProposedPlan(params: {
  * V1.1 ADD-ONLY MULTI-IMAGE / BATCH IMPORT CLASSIFICATION & IDEMPOTENT MERGE
  * ============================================================================ */
 
-export interface ImportCandidateRow {
+export type ImportRecognition = Pick<UitCourseRecord, "courseExempt" | "examExempt" | "recognizedCredits" |
+  "recognitionEvidence" | "recognitionConfirmed" | "recognitionDate" | "note">;
+
+export interface ImportCandidateRow extends ImportRecognition {
   semester: string;
   courseCode: string;
   classCode?: string;
@@ -1826,9 +1952,9 @@ export interface AddOnlyClassificationResult {
  * like `"1/2026-2027"`, `"HK1/2026-2027"`, `"Học kỳ 1 2026-2027"`, `"HK hiện tại"`
  * do NOT create duplicate course rows.
  */
-export function normalizeSemesterLabel(raw?: string, defaultSemester: string = "HK1 2026-2027"): string {
+export function normalizeSemesterLabel(raw?: string, defaultSemester: string = ""): string {
   const trimmed = (raw ?? "").trim();
-  const fallback = (defaultSemester ?? "").trim() || "HK1 2026-2027";
+  const fallback = defaultSemester.trim() ? normalizeSemesterLabel(defaultSemester, "") : "";
   if (!trimmed) return fallback;
 
   const folded = trimmed
@@ -2039,15 +2165,13 @@ export interface SafeMergeClassificationResult {
 }
 
 function sanitizeScoreVal(v: number | null | undefined): number | null {
-  if (v === null || v === undefined || !Number.isFinite(Number(v))) return null;
-  const n = Number(v);
-  if (n < 0 || n > 10) return null;
-  return Math.round(n * 100) / 100;
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 10 ? v : null;
 }
 
 function getExistingScoreField(c: UitCourseRecord, field: ScoreFieldKey): number | null {
   if (field === "total10") return sanitizeScoreVal(c.manualFinal10);
-  return sanitizeScoreVal(c.scores?.[field]);
+  const custom = c.customComponents?.find(component => component.id.toLowerCase() === field);
+  return sanitizeScoreVal(custom?.score ?? c.scores?.[field]);
 }
 
 function getIncomingScoreField(r: ImportCandidateRow, field: ScoreFieldKey): number | null {
@@ -2066,7 +2190,7 @@ function getIncomingScoreField(r: ImportCandidateRow, field: ScoreFieldKey): num
 export function classifySafeMergeImportBatch(
   existingCourses: UitCourseRecord[],
   incomingRows: ImportCandidateRow[],
-  defaultSemester: string = "HK1 2026-2027"
+  defaultSemester: string = ""
 ): SafeMergeClassificationResult {
   const items: SafeMergeClassifiedRow[] = [];
   const acceptedNew: ImportCandidateRow[] = [];
@@ -2075,21 +2199,54 @@ export function classifySafeMergeImportBatch(
   for (const row of incomingRows) {
     const codeKey = normalizeCourseCodeKey(row.courseCode);
     const normalizedSemester = normalizeSemesterLabel(row.semester, defaultSemester);
-    if (!codeKey || !normalizedSemester) {
-      items.push({
-        row,
-        normalizedSemester,
-        action: "needs_review",
-        fillableFields: [],
-        conflicts: [],
-        reason: "Thiếu mã môn học hoặc học kỳ — cần xác nhận thủ công.",
-      });
+    const review = (reason: string) => items.push({
+      row, normalizedSemester, action: "needs_review", fillableFields: [], conflicts: [], reason,
+    });
+    if (!/^[A-Z0-9][A-Z0-9_.-]{0,31}$/.test(codeKey) ||
+        (row.classCode && !/^[A-Z0-9][A-Z0-9_.-]{0,47}$/.test(normalizeCourseCodeKey(row.classCode)))) {
+      review("Kiểm tra mã môn và mã lớp.");
       continue;
     }
-
-    const existingMatch = existingCourses.find((ex) =>
-      matchesCourseIdentity(ex, row, defaultSemester).matched
-    );
+    if (!normalizedSemester || !row.semester.trim()) {
+      review("Nhập rõ học kỳ và năm học hoặc xác nhận hồ sơ trước khi dùng HK hiện tại.");
+      continue;
+    }
+    if (scoreFields.some(f => row[f] != null && sanitizeScoreVal(row[f]) === null)) {
+      review("Điểm phải là số từ 0 đến 10.");
+      continue;
+    }
+    const matches = existingCourses.filter(ex => matchesCourseIdentity(ex, row, defaultSemester).matched);
+    const existingMatch = matches[0];
+    if (matches.length > 1 || (existingMatch && Boolean(existingMatch.classCode) !== Boolean(row.classCode))) {
+      review("Có nhiều lớp phù hợp hoặc thiếu mã lớp ở một bên. Đối chiếu mã lớp trước khi hợp nhất.");
+      continue;
+    }
+    const credits = row.credits === -1 && existingMatch ? existingMatch.credits : row.credits;
+    if (!Number.isInteger(credits) || credits < 0 || credits > 12 || (existingMatch && credits !== existingMatch.credits)) {
+      review(existingMatch ? `Kiểm tra số TC khác hồ sơ (${existingMatch.credits} TC).` : "Nhập số tín chỉ từ 0 đến 12.");
+      continue;
+    }
+    if (row.recognizedCredits != null && (!Number.isFinite(row.recognizedCredits) ||
+        row.recognizedCredits < 0 || row.recognizedCredits > credits)) {
+      review("Kiểm tra số tín chỉ công nhận.");
+      continue;
+    }
+    const previous = acceptedNew.find(prev => matchesCourseIdentity(prev, row, defaultSemester).matched);
+    if (previous) {
+      if (scoreFields.some(f => previous[f] !== row[f]) || previous.credits !== row.credits ||
+          previous.specialGrade !== row.specialGrade || previous.status !== row.status ||
+          previous.excludedFromGpa !== row.excludedFromGpa || previous.classCode !== row.classCode ||
+          JSON.stringify(previous.weights) !== JSON.stringify(row.weights) ||
+          JSON.stringify({ ...previous, sourceImage: undefined, semester: normalizedSemester }) !==
+          JSON.stringify({ ...row, sourceImage: undefined, semester: normalizedSemester })) {
+        review("Trùng trong đợt nhập nhưng dữ liệu khác nhau. Đối chiếu, sửa hoặc bỏ một dòng trước khi lưu.");
+      } else {
+        items.push({ row, normalizedSemester, action: "batch_duplicate_skip", fillableFields: [],
+          conflicts: [], reason: "Lặp lại trong đợt nhập, chỉ xử lý một lần." });
+      }
+      continue;
+    }
+    acceptedNew.push(row);
 
     if (existingMatch) {
       if (existingMatch.locked) {
@@ -2105,6 +2262,21 @@ export function classifySafeMergeImportBatch(
         continue;
       }
 
+      if (existingMatch.customComponents?.some(component => {
+        const id = component.id.toLowerCase();
+        if (id !== "qt" && id !== "gk" && id !== "th" && id !== "da" && id !== "ck") return false;
+        if (row[id] == null) return false;
+        return component.subItems?.length || (component.score != null && existingMatch.scores[id] != null &&
+          component.score !== existingMatch.scores[id]);
+      })) {
+        review("Kiểm tra điểm con hoặc điểm thành phần khác nhau trên hồ sơ trước khi nhập.");
+        continue;
+      }
+      if (existingMatch.status === "official" && row.status !== "official" &&
+          scoreFields.some(f => row[f] != null && row[f] !== getExistingScoreField(existingMatch, f))) {
+        review("Không trộn điểm dự kiến vào môn chính thức. Chỉ chọn Chính thức khi có chứng cứ.");
+        continue;
+      }
       const fillableFields: ScoreFieldKey[] = [];
       const conflicts: ScoreConflictDetail[] = [];
 
@@ -2153,22 +2325,6 @@ export function classifySafeMergeImportBatch(
       continue;
     }
 
-    const batchDup = acceptedNew.find((prev) =>
-      matchesCourseIdentity(prev, row, defaultSemester).matched
-    );
-    if (batchDup) {
-      items.push({
-        row,
-        normalizedSemester,
-        action: "batch_duplicate_skip",
-        fillableFields: [],
-        conflicts: [],
-        reason: `Trùng trong cùng đợt import (${batchDup.courseCode}).`,
-      });
-      continue;
-    }
-
-    acceptedNew.push(row);
     const presentScores = scoreFields.filter((f) => getIncomingScoreField(row, f) !== null);
     items.push({
       row,
@@ -2215,7 +2371,7 @@ export function applySafeMergeImport(params: {
   updatedCourseIds: string[];
   classification: SafeMergeClassificationResult;
 } {
-  const defaultSemester = params.defaultSemester ?? "HK1 2026-2027";
+  const defaultSemester = params.defaultSemester ?? "";
   const overwriteSet = params.overwriteConflictIds ?? new Set<string>();
   const classification = classifySafeMergeImportBatch(
     params.existingCourses,
@@ -2238,15 +2394,18 @@ export function applySafeMergeImport(params: {
 
       const allowOverwrite = overwriteSet.has(existing.id);
       const nextScores = { ...existing.scores };
+      const nextCustom = existing.customComponents?.map(component => ({ ...component }));
       let nextManualFinal10 = existing.manualFinal10 ?? null;
       let changed = false;
 
       for (const f of ["qt", "gk", "th", "da", "ck"] as const) {
         const incomingVal = getIncomingScoreField(item.row, f);
         if (incomingVal === null) continue;
-        const oldVal = sanitizeScoreVal(nextScores[f]);
+        const oldVal = getExistingScoreField(existing, f);
         if (oldVal === null || (allowOverwrite && Math.abs(oldVal - incomingVal) > 1e-6)) {
           nextScores[f] = incomingVal;
+          const component = nextCustom?.find(c => c.id.toLowerCase() === f);
+          if (component) component.score = incomingVal;
           changed = true;
         }
       }
@@ -2268,10 +2427,15 @@ export function applySafeMergeImport(params: {
           ...existing,
           semester: normalizeSemesterLabel(existing.semester, defaultSemester),
           scores: nextScores,
+          customComponents: nextCustom,
+          importSource: item.row.sourceImage?.slice(0, 60) ?? existing.importSource,
           manualFinal10: nextManualFinal10,
           status:
             existing.status === "pending" && hasAnyScore
-              ? "projected"
+              ? item.row.status === "official" && !Object.values(existing.scores).some(v => v != null)
+                && existing.manualFinal10 == null && !existing.customComponents?.some(c => c.score != null)
+                ? "official"
+                : "projected"
               : existing.status,
         });
         updatedCourseIds.push(existing.id);
@@ -2308,7 +2472,7 @@ export function applySafeMergeImport(params: {
       courseCode: normalizeCourseCodeKey(row.courseCode),
       classCode: row.classCode?.trim().toUpperCase() || undefined,
       name: row.name.trim().slice(0, 120) || `Học phần ${normalizeCourseCodeKey(row.courseCode)}`,
-      credits: Math.max(1, Math.min(12, Math.round(Number(row.credits) || 3))),
+      credits: row.credits,
       assessmentType: row.assessmentType ?? "unknown",
       assessmentDeadline: row.assessmentDeadline,
       status: resolvedStatus,
@@ -2318,7 +2482,15 @@ export function applySafeMergeImport(params: {
       weights: { ...UNCONFIGURED_UIT_WEIGHTS },
       weightMeta: { status: "unconfigured" },
       scores,
-      manualFinal10: specialGrade === "M" || specialGrade === "BL" ? null : manualFinal10,
+      manualFinal10,
+      note: row.note,
+      importSource: row.sourceImage?.slice(0, 60),
+      examExempt: row.examExempt,
+      courseExempt: row.courseExempt,
+      recognizedCredits: row.recognizedCredits,
+      recognitionConfirmed: row.recognitionConfirmed,
+      recognitionEvidence: row.recognitionEvidence,
+      recognitionDate: row.recognitionDate,
       confidence: "medium",
     };
   });
@@ -2343,6 +2515,7 @@ export interface DuplicateCourseGroup {
   normalizedSemester: string;
   courses: UitCourseRecord[];
   mergedPreview: UitCourseRecord;
+  conflicts: string[];
 }
 
 /**
@@ -2352,7 +2525,7 @@ export interface DuplicateCourseGroup {
  */
 export function findDuplicateCourseGroups(
   courses: UitCourseRecord[],
-  defaultSemester: string = "HK1 2026-2027"
+  defaultSemester: string = ""
 ): DuplicateCourseGroup[] {
   const buckets = new Map<string, UitCourseRecord[]>();
   for (const c of courses) {
@@ -2377,9 +2550,30 @@ export function findDuplicateCourseGroups(
     let mergedWeights = { ...primary.weights };
     let mergedWeightMeta = primary.weightMeta;
 
+    const conflicts = new Set<string>();
+    if (!normalizedSemester || !primary.classCode || !primary.courseCode) conflicts.add("Thiếu học kỳ, mã môn hoặc mã lớp");
+    if (list.some(c => c.locked)) conflicts.add("Có bản ghi đã khóa");
+    if (list.some(c => c.status === "official") && list.some(c => c.status !== "official")) conflicts.add("Khác trạng thái chính thức");
+    const meta = (course: UitCourseRecord) => {
+      const copy: Partial<UitCourseRecord> = { ...course };
+      for (const key of ["id", "semester", "status", "scores", "manualFinal10", "weights", "weightMeta"] as const) delete copy[key];
+      return JSON.stringify(Object.entries(copy).filter(([,value]) => value != null).sort(([a],[b]) => a.localeCompare(b)));
+    };
     for (const dup of list.slice(1)) {
+      if (meta(primary) !== meta(dup) || JSON.stringify(primary.customComponents) !== JSON.stringify(dup.customComponents))
+        conflicts.add("Khác thông tin môn, ghi chú hoặc miễn/công nhận");
+      if (dup.status === "projected" && primary.status !== "projected" && primary.status !== "pending")
+        conflicts.add("Khác loại điểm");
+      if (mergedManualFinal10 != null && dup.manualFinal10 != null && mergedManualFinal10 !== dup.manualFinal10)
+        conflicts.add("Khác điểm tổng kết");
+      if (Object.values(mergedWeights).some(Boolean) && Object.values(dup.weights).some(Boolean) &&
+          (JSON.stringify(mergedWeights) !== JSON.stringify(dup.weights) ||
+           JSON.stringify(mergedWeightMeta) !== JSON.stringify(dup.weightMeta))) conflicts.add("Khác tỷ trọng hoặc nguồn");
+
       for (const f of ["qt", "gk", "th", "da", "ck"] as const) {
-        if (mergedScores[f] === null && dup.scores[f] !== null) {
+        if (mergedScores[f] != null && dup.scores[f] != null && mergedScores[f] !== dup.scores[f])
+          conflicts.add(`Khác điểm ${f.toUpperCase()}`);
+        if (mergedScores[f] == null && dup.scores[f] != null) {
           mergedScores[f] = dup.scores[f];
         }
       }
@@ -2390,7 +2584,7 @@ export function findDuplicateCourseGroups(
       if (dup.excludedFromGpa) mergedExcluded = true;
       const primaryW = mergedWeights.qt + mergedWeights.gk + mergedWeights.th + mergedWeights.da + mergedWeights.ck;
       const dupW = dup.weights.qt + dup.weights.gk + dup.weights.th + dup.weights.da + dup.weights.ck;
-      if (primaryW !== 100 && dupW === 100) {
+      if (primaryW === 0 && dupW > 0) {
         mergedWeights = { ...dup.weights };
         mergedWeightMeta = dup.weightMeta;
       }
@@ -2402,8 +2596,10 @@ export function findDuplicateCourseGroups(
       classCode: primary.classCode,
       normalizedSemester,
       courses: list,
+      conflicts: [...conflicts],
       mergedPreview: {
         ...primary,
+        status: primary.status === "pending" && list.some(c => c.status === "projected") ? "projected" : primary.status,
         semester: normalizedSemester,
         scores: mergedScores,
         manualFinal10: mergedManualFinal10,
@@ -2423,7 +2619,7 @@ export function findDuplicateCourseGroups(
  */
 export function mergeDuplicateCourseGroups(
   courses: UitCourseRecord[],
-  defaultSemester: string = "HK1 2026-2027"
+  defaultSemester: string = ""
 ): { nextCourses: UitCourseRecord[]; removedCount: number } {
   const groups = findDuplicateCourseGroups(courses, defaultSemester);
   if (groups.length === 0) return { nextCourses: courses, removedCount: 0 };
@@ -2432,6 +2628,7 @@ export function mergeDuplicateCourseGroups(
   const replaceById = new Map<string, UitCourseRecord>();
 
   for (const g of groups) {
+    if (g.conflicts.length > 0) continue;
     replaceById.set(g.courses[0].id, g.mergedPreview);
     for (const dup of g.courses.slice(1)) {
       dropIds.add(dup.id);

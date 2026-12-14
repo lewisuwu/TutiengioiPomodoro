@@ -120,6 +120,7 @@ function makeK2026Courses(): UitCourseRecord[] {
       status: "official",
       locked: true,
       specialGrade: "M",
+      recognitionEvidence: "fixture", recognitionConfirmed: true, recognizedCredits: 4,
       excludedFromGpa: true,
       weights: { ...UNCONFIGURED_UIT_WEIGHTS },
       scores: { qt: null, gk: null, th: null, da: null, ck: null },
@@ -171,7 +172,7 @@ test("1-4 & 21. Runtime Context Injection: mandatory systemInstruction, rules ve
   // Check 1 & 2: Exact mandatory system instruction + Academic Rules Version
   assert.ok(runtime.systemInstruction.includes(MANDATORY_GEMINI_SYSTEM_INSTRUCTION));
   assert.equal(runtime.academicRulesVersion, ACADEMIC_RULES_VERSION);
-  assert.equal(runtime.snapshot.academicRulesVersion, "UIT-2026.1");
+  assert.equal(runtime.snapshot.academicRulesVersion, "UIT-2026.2");
 
   const layered = buildLayeredGeminiRequest({
     coreInstructions: runtime.systemInstruction,
@@ -198,7 +199,7 @@ test("1-4 & 21. Runtime Context Injection: mandatory systemInstruction, rules ve
     }
     return new Response(
       JSON.stringify({
-        candidates: [{ content: { parts: [{ text: "Phân tích theo quy chế UIT-2026.1." }] }, finishReason: "STOP" }],
+        candidates: [{ content: { parts: [{ text: "Phân tích theo quy chế UIT-2026.2." }] }, finishReason: "STOP" }],
       }),
       { status: 200, headers: { "content-type": "application/json" } }
     );
@@ -221,7 +222,7 @@ test("1-4 & 21. Runtime Context Injection: mandatory systemInstruction, rules ve
     assert.equal(capturedPayloads[0].systemText, capturedPayloads[1].systemText);
     assert.equal(capturedPayloads[1].systemText, capturedPayloads[2].systemText);
     assert.ok(capturedPayloads[0].systemText.includes(MANDATORY_GEMINI_SYSTEM_INSTRUCTION));
-    assert.ok(capturedPayloads[0].systemText.includes("UIT-2026.1"));
+    assert.ok(capturedPayloads[0].systemText.includes("UIT-2026.2"));
 
     // Shared conversation state preserves conversationId, requestId, academicRulesVersion across switches
     const initState = createInitialConversationState("conv_uit_2026", "2026-12-14T00:00:00Z", runtime.academicRulesVersion);
@@ -234,7 +235,7 @@ test("1-4 & 21. Runtime Context Injection: mandatory systemInstruction, rules ve
       academicRulesVersion: runtime.academicRulesVersion,
     });
     assert.equal(nextState.conversationId, "conv_uit_2026");
-    assert.equal(nextState.academicRulesVersion, "UIT-2026.1");
+    assert.equal(nextState.academicRulesVersion, "UIT-2026.2");
   } finally {
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = prevKey;
@@ -257,9 +258,12 @@ test("5-16. Course classification, weight rules, N/A vs unknown, null vs 0, IELT
   assert.equal(qtComp?.applicability, "unknown");
   assert.equal(qtComp?.weight, null);
 
-  // Check 7 & 11: Pure theory course (SS003, MA003) marks TH as not_applicable (N/A)
+  // Check 7 & 11: Only a confirmed assessment structure determines N/A
   const thComp = ss003Cls.assessmentComponents.find((c) => c.key === "th");
-  assert.equal(thComp?.applicability, "not_applicable");
+  assert.equal(thComp?.applicability, "unknown");
+  assert.equal(classifyUitCourse(courses[4]).assessmentComponents.find(c => c.key === "th")?.applicability, "not_applicable");
+  assert.equal(classifyUitCourse({...courses[4], weightMeta:{status:"manual"}}).weightVerificationStatus, "PENDING_VERIFICATION");
+  assert.equal(classifyUitCourse({...courses[4], weightMeta:{status:"user_confirmed"}}).weightVerificationStatus, "USER_CONFIRMED");
 
   // Check 8 & 16: IT001 classified with practice credits, preserves 2 separate LT/TH rows linked by group
   const it001LtCls = classifyUitCourse(courses[1], profile);
@@ -281,7 +285,10 @@ test("5-16. Course classification, weight rules, N/A vs unknown, null vs 0, IELT
 
   // Check 10: CS005 non-centralized exam NEVER means exempt
   const cs005Cls = classifyUitCourse(courses[0], profile);
-  assert.equal(cs005Cls.examType, "non_centralized_exam");
+  assert.equal(cs005Cls.examType, "unknown");
+  const explicit = classifyUitCourse({...courses[0], assessmentType: "non_centralized_exam"});
+  assert.equal(explicit.examType, "non_centralized_exam");
+  assert.equal(explicit.excludedFromGpaByRule, false);
   assert.equal(cs005Cls.noCentralizedExamDoesNotMeanExempt, true);
   assert.equal(cs005Cls.excludedFromGpaByRule, false);
 
@@ -376,7 +383,7 @@ test("17-20, 22-25. Cohort scoping (K2026 vs K2024), conflict Pending Review, un
     nowIso: "2026-12-14T10:00:00.000Z",
   });
   assert.equal(unreachableRes.unreachableUrls.length, 1);
-  assert.equal(unreachableRes.nextState.activeVersion, "UIT-2026.1");
+  assert.equal(unreachableRes.nextState.activeVersion, "UIT-2026.2");
 
   // Fresh cache skips check (0 network/AI calls)
   const freshCheck = await runRegulationSyncCheck({
@@ -433,7 +440,7 @@ test("26-27. All models exhausted still allows local GPA calculation; Free-only 
   assert.ok(minimalRules.length < 5);
 
   const summary = buildKnowledgeStatusSummary({ profile, courses });
-  assert.equal(summary.rulesVersion, "UIT-2026.1");
+  assert.equal(summary.rulesVersion, "UIT-2026.2");
   assert.equal(summary.verifiedCourseWeightsCount, 2); // IT001 LT + MA003
   assert.equal(summary.unverifiedCourseWeightsCount, 5);
 });
@@ -447,8 +454,8 @@ test("P0 Regression: 9-course 27 TC fixture (IEL04+IEL05=12 TC exempt, 15 TC GPA
     { id: "n5", semester: "HK1 2026-2027", courseCode: "SS006", name: "Pháp luật đại cương", credits: 2, status: "pending", locked: false, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
     { id: "n6", semester: "HK1 2026-2027", courseCode: "MA003", name: "Đại số tuyến tính", credits: 3, status: "pending", locked: false, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
     { id: "n7", semester: "HK1 2026-2027", courseCode: "MA006", name: "Giải tích", credits: 3, status: "pending", locked: false, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
-    { id: "n8", semester: "HK1 2026-2027", courseCode: "IEL04", name: "IELTS 4", credits: 6, status: "pending", locked: false, specialGrade: "M", excludedFromGpa: true, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
-    { id: "n9", semester: "HK1 2026-2027", courseCode: "IEL05", name: "IELTS 5", credits: 6, status: "pending", locked: false, specialGrade: "M", excludedFromGpa: true, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
+    { id: "n8", semester: "HK1 2026-2027", courseCode: "IEL04", name: "IELTS 4", credits: 6, status: "pending", locked: false, specialGrade: "M", recognitionEvidence: "fixture", recognitionConfirmed: true, recognizedCredits: 6, excludedFromGpa: true, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
+    { id: "n9", semester: "HK1 2026-2027", courseCode: "IEL05", name: "IELTS 5", credits: 6, status: "pending", locked: false, specialGrade: "M", recognitionEvidence: "fixture", recognitionConfirmed: true, recognizedCredits: 6, excludedFromGpa: true, weights: { ...UNCONFIGURED_UIT_WEIGHTS }, scores: { qt: null, gk: null, th: null, da: null, ck: null } },
   ];
 
   const strategy = buildMultiCourseStrategyReport({
@@ -471,3 +478,17 @@ test("P0 Regression: 9-course 27 TC fixture (IEL04+IEL05=12 TC exempt, 15 TC GPA
   assert.equal(nonExItems.length, 7);
 });
 
+
+test("UIT evidence scope, transitions and source restrictions", () => {
+  const profile = createDefaultStudentAcademicProfile();
+  const records = resolveApplicableRegulations(profile);
+  assert.equal(records.find(r => r.ruleId === "UIT-REG-513-2026")?.verificationStatus, "VERIFIED");
+  assert.ok(records.some(r => r.documentNumber === "56/2026/TT-BGDĐT"));
+  assert.ok(records.filter(r => r.verificationStatus === "VERIFIED").every(r => isOfficialUitUrl(r.sourceUrl)));
+  assert.ok(!resolveApplicableRegulations({...profile, major:"Kỹ thuật phần mềm"}).some(r => r.scope === "curriculum"));
+  assert.equal(getForeignLanguageRegulationForCohort(2021), undefined);
+  assert.equal(getForeignLanguageRegulationForCohort(2026, []), undefined);
+  for (const url of ["https://fake.uit.edu.vn/", "http://daa.uit.edu.vn/", "https://u@daa.uit.edu.vn/", "https://daa.uit.edu.vn:8000/"]) {
+    assert.equal(isOfficialUitUrl(url), false);
+  }
+});

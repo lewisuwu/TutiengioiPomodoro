@@ -1,3 +1,4 @@
+import { revisionOf, validProfile } from "@/lib/gpaPersistence";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { recordUserJoinedOnce } from "@/lib/joinDedup";
@@ -18,6 +19,10 @@ export async function GET(request: Request) {
       return NextResponse.json({ user: null }, { headers });
     }
 
+    const persisted = JSON.parse(user.preferences);
+    if (!persisted || typeof persisted !== "object" || Array.isArray(persisted)) {
+      return NextResponse.json({error:"Cần phục hồi thiết lập."}, {status:409, headers});
+    }
     const isBoot = new URL(request.url).searchParams.get("boot") === "1";
 
     const logReturnIfBoot = async () => {
@@ -52,7 +57,46 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
     }
 
-    const body = await request.json();
+    const raw = await request.text();
+    if (raw.length > 2_000_000) return NextResponse.json({error: "Dữ liệu quá lớn."}, {status: 413});
+    const body = JSON.parse(raw);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({error: "Yêu cầu không hợp lệ."}, {status: 400});
+    }
+    if (body.expectedAccount !== undefined && body.expectedAccount !== user.id) {
+      return NextResponse.json({error: "Tài khoản đã thay đổi."}, {status:403});
+    }
+    const stored = JSON.parse(user.preferences);
+    if (!stored || typeof stored !== "object" || Array.isArray(stored)) {
+      return NextResponse.json({error: "Cần phục hồi thiết lập."}, {status: 409});
+    }
+    if (body.preferences && Object.hasOwn(body.preferences, "gpaProfile")) {
+      const profile = body.preferences.gpaProfile;
+      if (body.expectedAccount !== user.id) {
+        return NextResponse.json({error: "Tài khoản đã thay đổi. Hãy đăng nhập lại."}, {status: 403});
+      }
+      if (!validProfile(profile) || !profile.revision || typeof profile.revision !== "string" ||
+          !/^[a-f0-9-]{36}$/i.test(profile.revision) || typeof profile.updatedAt !== "string" ||
+          !Number.isFinite(Date.parse(profile.updatedAt))) {
+        return NextResponse.json({error: "Bảng điểm hoặc mã phiên bản không hợp lệ."}, {status: 422});
+      }
+      let snapshot = user.preferences;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const prefs = JSON.parse(snapshot);
+        const current = revisionOf(prefs.gpaProfile);
+        if (profile.revision === current && JSON.stringify(profile) === JSON.stringify(prefs.gpaProfile)) {
+          return NextResponse.json({ok: true, revision: current});
+        }
+        if (profile.revision === current || body.baseRevision !== current) break;
+        const result = await prisma.user.updateMany({
+          where: { id: user.id, preferences: snapshot },
+          data: { preferences: JSON.stringify({...prefs, gpaProfile: profile}) },
+        });
+        if (result.count === 1) return NextResponse.json({ok: true, revision: profile.revision});
+        snapshot = (await prisma.user.findUniqueOrThrow({where: {id:user.id}, select:{preferences:true}})).preferences;
+      }
+      return NextResponse.json({error: "Xung đột phiên bản. Bảng điểm trên máy chủ đã thay đổi."}, {status:409});
+    }
     const currentPrefs = parsePreferences(user.preferences);
     const nextPrefs = body.preferences
       ? { ...currentPrefs, ...body.preferences,
@@ -78,7 +122,7 @@ export async function PATCH(request: Request) {
         : user.nascentForm;
 
     const updated = await prisma.user.update({
-      where: { id: user.id },
+      where: { id: user.id, preferences: user.preferences },
       data: {
         daoHieu,
         spiritRoot,
@@ -96,7 +140,10 @@ export async function PATCH(request: Request) {
       nascentForm: updated.nascentForm,
     });
   } catch (err) {
-    console.error("PATCH /api/auth/me error:", err);
+    if (err instanceof SyntaxError) return NextResponse.json({error: "JSON không hợp lệ."}, {status:400});
+    if (err && typeof err === "object" && "code" in err && err.code === "P2025") {
+      return NextResponse.json({error: "Thiết lập vừa thay đổi. Vui lòng thử lại."}, {status:409});
+    }
     return NextResponse.json(
       { error: "Không thể cập nhật thiết lập." },
       { status: 500 }

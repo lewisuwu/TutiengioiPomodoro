@@ -84,6 +84,8 @@ export const OFFICIAL_UIT_SOURCES: readonly OfficialUitPortalSource[] = [
 
 export const OFFICIAL_UIT_HOSTNAMES: readonly string[] = [
   "portal.uit.edu.vn",
+  "thuvien.uit.edu.vn",
+  "datafiles.chinhphu.vn",
   "daa.uit.edu.vn",
   "student.uit.edu.vn",
   "lib.uit.edu.vn",
@@ -102,7 +104,7 @@ export interface VerifiedRegulationRecord {
   documentNumber: string;
   issuer: string;
   issuedDate: string; // YYYY-MM-DD
-  effectiveDate: string; // YYYY-MM-DD
+  effectiveDate: string; // Date, effective term or explicit unknown
   expiryDate: string | null;
   degreeLevel: "dai_hoc" | "sau_dai_hoc";
   scope: RegulationScope;
@@ -126,35 +128,56 @@ export interface VerifiedRegulationRecord {
   tags: string[];
 }
 
-export const KNOWLEDGE_DATA_VERSION = "UIT-2026.1";
-export const INITIAL_VERIFIED_CHECK_DATE = "2026-12-14";
+export const KNOWLEDGE_DATA_VERSION = "UIT-2026.2";
+export const INITIAL_VERIFIED_CHECK_DATE = "2026-12-15";
 
 /**
- * Verified regulation registry checked against official UIT domains on 2026-12-14.
+ * Verified regulation registry checked against official UIT domains on 2026-12-15.
  * Documents whose full text could not be accessed publicly are explicitly marked
  * PENDING_VERIFICATION / UNAVAILABLE with null sourceUrl (zero fabricated citations).
  */
 export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
+  {
+    ruleId: "MOET-56-2026",
+    name: "Quy chế đào tạo trình độ đại học — điều khoản chuyển tiếp",
+    documentNumber: "56/2026/TT-BGDĐT",
+    issuer: "Bộ GDĐT",
+    issuedDate: "2026-07-07",
+    effectiveDate: "2026-07-07",
+    expiryDate: null,
+    degreeLevel: "dai_hoc",
+    scope: "gpa_and_grading",
+    admissionCohorts: { minCohort: 2026, maxCohort: null, label: "Khóa 2026 trở đi, xét chuyển tiếp" },
+    programs: [],
+    relevantArticles: ["Điều 2 thông tư", "Điều 12–13, 27 khoản 1, 2, 4 của quy chế"],
+    sourceUrl: "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/7/56-bgddt.signed.pdf",
+    documentPage: "https://vanban.chinhphu.vn/?classid=1&docid=219044&orggroupid=4&pageid=27160",
+    lastCheckedAt: INITIAL_VERIFIED_CHECK_DATE,
+    dataVersion: KNOWLEDGE_DATA_VERSION,
+    verificationStatus: "VERIFIED",
+    supersedes: ["08/2021/TT-BGDĐT", "28/2023/TT-BGDĐT"],
+    summary: "K2026 phải xét ngày thông báo tuyển sinh và quy chế nội bộ trong giai đoạn chuyển tiếp. Không tự thay cách làm tròn, trọng số hoặc quy đổi điểm theo quy định chung.",
+    tags: ["chuyen_tiep", "k2026"],
+  },
   {
     ruleId: "UIT-REG-790-2022",
     name: "Quy chế đào tạo theo học chế tín chỉ cho hệ đại học chính quy",
     documentNumber: "790/QĐ-ĐHCNTT",
     issuer: "Hiệu trưởng Trường Đại học Công nghệ Thông tin, ĐHQG-HCM",
     issuedDate: "2022-09-28",
-    effectiveDate: "2022-09-28",
+    effectiveDate: "HK1 2022–2023",
     expiryDate: null,
     degreeLevel: "dai_hoc",
     scope: "gpa_and_grading",
     admissionCohorts: { minCohort: 2022, maxCohort: null, label: "Đại học chính quy (từ 2022 trở đi)" },
     programs: [],
-    relevantArticles: ["Điều 7–13", "Điều 14", "Điều 20", "Điều 21", "Điều 22", "Điều 23", "Điều 24", "Điều 25"],
+    relevantArticles: ["Điều 3, 14, 20–26, 33–34", "Chương 6"],
     sourceUrl: "https://daa.uit.edu.vn/sites/daa/files/202309/790-qd-dhcntt_28-9-22_quy_che_dao_tao.pdf",
     documentPage: "https://oep.uit.edu.vn/vi/quy-che-dao-tao-theo-hoc-che-tin-chi",
     lastCheckedAt: INITIAL_VERIFIED_CHECK_DATE,
     dataVersion: KNOWLEDGE_DATA_VERSION,
     verificationStatus: "VERIFIED",
-    summary:
-      "Quy chế cốt lõi hệ ĐHCQ: thang điểm 10 là gốc, quy đổi thang 4 và điểm chữ (A+..F), đạt ≥ 5.0 (trừ quy định riêng), tách ĐTBHK (kỳ hè gộp kỳ chính trước), ĐTBC (toàn khóa lấy điểm cao nhất), ĐTBCTL (chỉ môn đạt); loại GDTC, GDQP-AN và điểm đặc biệt I/M/BL khỏi mẫu số GPA.",
+    summary: "QĐ 790 dùng thang 10, quy đổi chữ/hệ 4 để tham khảo. Đạt từ 5. ĐTBHK gồm môn trượt, gộp hè vào kỳ trước. ĐTBC lấy lần cao nhất, ĐTBCTL chỉ môn đạt. Loại GDTC, GDQP-AN, I/M/BL. K2026 cần kiểm tra điều khoản chuyển tiếp TT 56, chỉ mô phỏng khi chưa rõ.",
     tags: ["gpa", "thang_diem", "lam_tron", "dtbhk", "dtbc", "dtbctl", "hoc_lai", "cai_thien", "tot_nghiep"],
   },
   {
@@ -169,16 +192,15 @@ export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
     scope: "gpa_and_grading",
     admissionCohorts: { minCohort: 2022, maxCohort: null, label: "Đại học chính quy (cập nhật 790/QĐ-ĐHCNTT)" },
     programs: [],
-    relevantArticles: ["Điều 1 (cập nhật Điều 23 QĐ 790/QĐ-ĐHCNTT)"],
+    relevantArticles: ["Điều 1 khoản 1–4, Điều 2 (tr. 1–2)"],
     sourceUrl:
       "https://daa.uit.edu.vn/sites/daa/files/202401/1393-qd-dhcntt_29-12-2023_cap_nhat_quy_che_dao_tao_theo_hoc_che_tin_chi_cho_he_dai_hoc_chinh_quy.pdf",
     documentPage: "https://oep.uit.edu.vn/vi/quy-che-dao-tao-theo-hoc-che-tin-chi",
     lastCheckedAt: INITIAL_VERIFIED_CHECK_DATE,
     dataVersion: KNOWLEDGE_DATA_VERSION,
     verificationStatus: "VERIFIED",
-    supersedes: ["Một phần Điều 23 của 790/QĐ-ĐHCNTT"],
-    summary:
-      "Cập nhật QĐ 790/QĐ-ĐHCNTT: làm rõ học phần được công nhận/miễn nhận điểm M (không tính vào mẫu số GPA, tính vào tín chỉ tích lũy khi đủ điều kiện xác nhận).",
+    supersedes: ["Một phần Điều 4, 12, 14, 23 của 790/QĐ-ĐHCNTT"],
+    summary: "Sửa học phí hè, mở lớp, đăng ký hè và công nhận học phần từ cơ sở khác. Học phần được công nhận theo Điều 23 khoản 1 nhận M.",
     tags: ["gpa", "mien_hoc_phan", "diem_m", "cong_nhan_tin_chi"],
   },
   {
@@ -193,7 +215,7 @@ export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
     scope: "umbrella_vnu",
     admissionCohorts: { minCohort: 2022, maxCohort: null, label: "Khung chung ĐHQG-HCM trình độ đại học" },
     programs: [],
-    relevantArticles: ["Quy định chung trình độ đại học", "Điều 22"],
+    relevantArticles: ["Điều 1–2 của quyết định, tr. 1"],
     sourceUrl: "https://student.uit.edu.vn/sites/daa/files/202310/1342-qd-dhqg_30-9-2022_quy_che_dao_tao.pdf",
     documentPage: "https://daa.uit.edu.vn/",
     lastCheckedAt: INITIAL_VERIFIED_CHECK_DATE,
@@ -215,15 +237,13 @@ export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
     scope: "credit_recognition",
     admissionCohorts: { minCohort: 2022, maxCohort: null, label: "Đại học chính quy (áp dụng từ 27/03/2025)" },
     programs: [],
-    relevantArticles: ["Quy trình công nhận tín chỉ", "Cách ghi thông tin khi công nhận tín chỉ"],
-    sourceUrl:
-      "https://daa.uit.edu.vn/sites/daa/files/202503/412-qd-dhcntt_27-03-2025_quy_trinh_cong_nhan_tin_chi_trong_dao_tao_dai_hoc.pdf",
+    relevantArticles: ["Điều 3 khoản 2–5, Điều 4, PDF tr. 4"],
+    sourceUrl: "https://portal.uit.edu.vn/media/ums.portal.document.file/83/file_id?unique=cb6d37881fc1",
     documentPage: "https://daa.uit.edu.vn/",
     lastCheckedAt: INITIAL_VERIFIED_CHECK_DATE,
     dataVersion: KNOWLEDGE_DATA_VERSION,
     verificationStatus: "VERIFIED",
-    summary:
-      "Quy định quy trình xét và cách ghi thông tin khi công nhận tín chỉ trong đào tạo đại học tại UIT. Chỉ cộng vào tín chỉ tích lũy khi có xác nhận công nhận hợp lệ.",
+    summary: "Đề nghị công nhận cần kết quả từ C hoặc 5/10, trong 5 năm và xét duyệt. Khi được công nhận, ghi M kèm tín chỉ tương ứng trong chương trình UIT ở kỳ công nhận. Xem thêm QĐ 513.",
     tags: ["cong_nhan_tin_chi", "tin_chi_tich_luy", "mien_hoc_phan"],
   },
   {
@@ -236,18 +256,17 @@ export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
     expiryDate: null,
     degreeLevel: "dai_hoc",
     scope: "credit_recognition",
-    admissionCohorts: { minCohort: 2022, maxCohort: null, label: "Cần xác minh phạm vi từ văn bản gốc" },
+    admissionCohorts: { minCohort: null, maxCohort: null, label: "Theo phạm vi quy trình công nhận tín chỉ UIT từ 08/05/2026" },
     programs: [],
-    relevantArticles: ["Chưa truy cập được toàn văn công khai — cần đối chiếu trên portal.uit.edu.vn"],
-    sourceUrl: null,
+    relevantArticles: ["Điều 1 khoản 1–2, Điều 2, tr. 1–2"],
+    sourceUrl: "https://portal.uit.edu.vn/media/ums.portal.document.file/84/file_id?unique=470571c6a6a4",
     documentPage: "https://portal.uit.edu.vn/van-ban-bieu-mau?issuer=cap_truong",
     lastCheckedAt: INITIAL_VERIFIED_CHECK_DATE,
     dataVersion: KNOWLEDGE_DATA_VERSION,
-    verificationStatus: "PENDING_VERIFICATION",
-    supersedes: ["Sửa đổi, bổ sung một phần 412/QĐ-ĐHCNTT (cần đối chiếu toàn văn)"],
-    summary:
-      "Văn bản sửa đổi, bổ sung quy định công nhận tín chỉ ngày 08/05/2026. Chưa truy cập được file PDF công khai ngoài portal nội bộ nên giữ trạng thái PENDING_VERIFICATION và không tự suy diễn điều khoản chi tiết.",
-    tags: ["cong_nhan_tin_chi", "pending_verification"],
+    verificationStatus: "VERIFIED",
+    supersedes: ["Khoản 3 Điều 1 và khoản 1 Điều 3 của quy định kèm QĐ 412"],
+    summary: "Đối sánh trình độ, chuẩn đầu ra, nội dung và thời lượng. Học trên nền tảng trực tuyến chỉ xét cho nhóm tự chọn tự do khi đủ điều kiện, tối đa 3 TC. Không tự động cấp tín chỉ.",
+    tags: ["cong_nhan_tin_chi", "hoc_truc_tuyen"],
   },
   {
     ruleId: "UIT-REG-1451-2025",
@@ -255,21 +274,19 @@ export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
     documentNumber: "1451/QĐ-ĐHCNTT",
     issuer: "Hiệu trưởng Trường Đại học Công nghệ Thông tin, ĐHQG-HCM",
     issuedDate: "2025-11-26",
-    effectiveDate: "2025-11-26",
+    effectiveDate: "HK2 2025–2026",
     expiryDate: null,
     degreeLevel: "dai_hoc",
     scope: "advanced_program",
-    admissionCohorts: { minCohort: 2023, maxCohort: null, label: "Bắt buộc áp dụng từ khóa 2023 (CTTT)" },
+    admissionCohorts: { minCohort: null, maxCohort: null, label: "CTTT từ HK2 2025–2026" },
     programs: ["chuong_trinh_tien_tien"],
-    relevantArticles: ["Quy định tổ chức đào tạo CTTT"],
+    relevantArticles: ["Điều 2 của quyết định, Chương 4, PDF tr. 1, 13"],
     sourceUrl: "https://portal.uit.edu.vn/media/ums.portal.document.file/67/file_id?unique=a033f691cb74",
     documentPage: "https://oep.uit.edu.vn/vi/quy-dinh-ve-dao-tao-chuong-trinh-tien-tien",
     lastCheckedAt: INITIAL_VERIFIED_CHECK_DATE,
     dataVersion: KNOWLEDGE_DATA_VERSION,
     verificationStatus: "VERIFIED",
-    supersedes: ["434/QĐ-ĐHCNTT (07/07/2021) đối với khóa từ 2023"],
-    summary:
-      "Quy định đào tạo Chương trình Tiên tiến (CTTT) tại UIT, bắt buộc áp dụng từ khóa 2023. Không áp dụng cho Chương trình Chuẩn nếu người dùng không thuộc CTTT.",
+    summary: "Chỉ xét khi đã xác nhận chương trình Tiên tiến. Hiệu lực từ HK2 2025–2026.",
     tags: ["cttt", "chuong_trinh_tien_tien"],
   },
   {
@@ -278,7 +295,7 @@ export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
     documentNumber: "1032/QĐ-ĐHCNTT",
     issuer: "Hiệu trưởng Trường Đại học Công nghệ Thông tin, ĐHQG-HCM",
     issuedDate: "2025-09-03",
-    effectiveDate: "2026-09-01",
+    effectiveDate: "Chưa xác minh",
     expiryDate: null,
     degreeLevel: "dai_hoc",
     scope: "honors_program",
@@ -289,10 +306,9 @@ export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
     documentPage: "https://oep.uit.edu.vn/vi/category/qui-dinh",
     lastCheckedAt: INITIAL_VERIFIED_CHECK_DATE,
     dataVersion: KNOWLEDGE_DATA_VERSION,
-    verificationStatus: "VERIFIED",
+    verificationStatus: "PENDING_VERIFICATION",
     supersedes: ["131/QĐ-ĐHCNTT (08/03/2022)"],
-    summary:
-      "Quy định đào tạo Chương trình Tài năng (CTTN), áp dụng cho toàn bộ sinh viên CTTN từ HK1 năm học 2026-2027. SV CTTN bắt buộc làm Khóa luận tốt nghiệp và các môn tự chọn đặc thù (CS530, CS519 với ngành KHMT).",
+    summary: "Chưa đối chiếu toàn văn và phạm vi. Không dùng để tính điểm.",
     tags: ["cttn", "chuong_trinh_tai_nang"],
   },
   {
@@ -313,9 +329,7 @@ export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
     lastCheckedAt: INITIAL_VERIFIED_CHECK_DATE,
     dataVersion: KNOWLEDGE_DATA_VERSION,
     verificationStatus: "VERIFIED",
-    supersedes: ["828/QĐ-ĐHCNTT đối với khóa tuyển sinh từ 2026"],
-    summary:
-      "Quy định đào tạo ngoại ngữ mới nhất bắt buộc cho SV ĐHCQ từ khóa 2026 (CTC, CTA, CTTN, CTTT, VB2, LT). Quy định xếp lớp đầu khóa, xét miễn các môn tiếng Anh (IEL/PET/ENG theo Điều 7) và tiếng Nhật (Điều 8), cách tính điểm miễn M và tín chỉ tích lũy (Điều 10), chuẩn quá trình (Điều 11) và chuẩn đầu ra (chứng chỉ còn hạn 2 năm).",
+    summary: "Từ khóa 2026, khi UIT duyệt miễn ngoại ngữ, ghi M ở kỳ kế tiếp trong lộ trình, cộng tín chỉ tích lũy, loại khỏi trung bình. Xét chứng chỉ tiếng Anh trong hai học kỳ chính đầu, thời hạn hai năm tính từ ngày thi đến ngày đăng ký xét miễn. Không suy ra miễn từ mã môn.",
     tags: ["ngoai_ngu", "ielts", "iel04", "iel05", "mien_hoc_phan", "chuan_dau_ra", "k2026"],
   },
   {
@@ -335,10 +349,8 @@ export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
     documentPage: "https://oep.uit.edu.vn/vi/quy-dinh-ve-dao-tao-ngoai-ngu-va-huong-dan-thuc-hien",
     lastCheckedAt: INITIAL_VERIFIED_CHECK_DATE,
     dataVersion: KNOWLEDGE_DATA_VERSION,
-    verificationStatus: "SUPERSEDED",
-    supersededBy: ["956/QĐ-ĐHCNTT (từ khóa 2026)"],
-    summary:
-      "Áp dụng cho khóa 2022–2025 (cùng QĐ 364/QĐ-ĐHCNTT ngày 22/04/2024 về VSTEP và QĐ 560/QĐ-ĐHCNTT ngày 05/06/2024). Đã được thay thế bởi 956/QĐ-ĐHCNTT đối với khóa tuyển sinh từ 2026.",
+    verificationStatus: "PENDING_VERIFICATION",
+    summary: "Nguồn lịch sử cho khóa trước 2026. Đã xem quyết định, cần đối chiếu bản sửa đổi theo khóa trước khi áp dụng.",
     tags: ["ngoai_ngu", "k2022", "k2025", "legacy"],
   },
   {
@@ -347,7 +359,7 @@ export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
     documentNumber: "1038/QĐ-ĐHCNTT",
     issuer: "Hiệu trưởng Trường Đại học Công nghệ Thông tin, ĐHQG-HCM",
     issuedDate: "2026-08-27",
-    effectiveDate: "2026-08-27",
+    effectiveDate: "Chưa xác minh",
     expiryDate: null,
     degreeLevel: "dai_hoc",
     scope: "english_taught_program",
@@ -358,9 +370,8 @@ export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
     documentPage: "https://oep.uit.edu.vn/vi/category/qui-dinh",
     lastCheckedAt: INITIAL_VERIFIED_CHECK_DATE,
     dataVersion: KNOWLEDGE_DATA_VERSION,
-    verificationStatus: "VERIFIED",
-    summary:
-      "Thống nhất tổ chức, quản lý và triển khai các chương trình dạy và học bằng tiếng Anh trình độ đại học tại UIT từ năm 2026.",
+    verificationStatus: "PENDING_VERIFICATION",
+    summary: "Chưa đối chiếu toàn văn và phạm vi. Không dùng để tính điểm.",
     tags: ["cta", "chuong_trinh_tieng_anh", "k2026"],
   },
   {
@@ -368,13 +379,13 @@ export const VERIFIED_UIT_REGULATIONS: readonly VerifiedRegulationRecord[] = [
     name: "Chương trình đào tạo Cử nhân ngành Khoa học Máy tính (Khóa 21 - 2026)",
     documentNumber: "CTĐT-KHMT-K21-2026",
     issuer: "Trường Đại học Công nghệ Thông tin, ĐHQG-HCM",
-    issuedDate: "2026-08-01",
-    effectiveDate: "2026-09-01",
+    issuedDate: "Chưa công bố trên trang đã đọc",
+    effectiveDate: "Khóa 21 (2026)",
     expiryDate: null,
     degreeLevel: "dai_hoc",
     scope: "curriculum",
     admissionCohorts: { minCohort: 2026, maxCohort: 2026, label: "Khóa 21 — Tuyển sinh 2026" },
-    programs: ["chuong_trinh_chuan", "chuong_trinh_tai_nang", "chuong_trinh_tieng_anh"],
+    programs: ["chuong_trinh_chuan", "chuong_trinh_tai_nang"],
     relevantArticles: ["Mục 1.4 (126 tín chỉ, 3.5 năm / 7 HK chính)", "Mục 1.5 (Phân biệt Chính quy vs CTTN)"],
     sourceUrl: "https://portal.uit.edu.vn/chuong-trinh-dao-tao/cu-nhan-nganh-khoa-hoc-may-tinh-khoa-21-2026",
     documentPage: "https://portal.uit.edu.vn/chuong-trinh-dao-tao?hedt=CQ&khoa=2026",
@@ -414,11 +425,11 @@ export function isOfficialUitUrl(url: string | null | undefined): boolean {
   if (!url || typeof url !== "string") return false;
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    if (parsed.protocol !== "https:" || parsed.port || parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase();
     // Explicitly reject forum posts & postgraduate domain for undergraduate rules
     if (host === "forum.uit.edu.vn" || host === "sdh.uit.edu.vn") return false;
-    return OFFICIAL_UIT_HOSTNAMES.some((h) => host === h || host.endsWith(`.${h}`));
+    return OFFICIAL_UIT_HOSTNAMES.includes(host);
   } catch {
     return false;
   }

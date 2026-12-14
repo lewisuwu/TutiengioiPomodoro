@@ -21,7 +21,7 @@
  */
 
 import type { CourseAssessmentType, UitCourseRecord, WeightSourceMeta } from "../uitGpaEngine";
-import type { VerificationStatus } from "./source-registry";
+import { isOfficialUitUrl, type VerificationStatus } from "./source-registry";
 import type { StudentAcademicProfile } from "./academic-rules";
 
 export type CourseAcademicCategory =
@@ -124,181 +124,38 @@ interface KnownUitCourseCatalogEntry {
   defaultExamType: CourseAssessmentType;
   excludedFromGpaByRule: boolean;
   exemptionRuleNote?: string;
-  /** Explicit non-applicable components verified from curriculum structure (e.g. pure theory courses have no TH). */
-  notApplicableKeys: Array<"qt" | "gk" | "th" | "da" | "ck">;
-  sourceUrl: string | null;
+  sourceUrl: string;
   sourceTitle: string;
   notes: string[];
 }
 
-/**
- * Verified UIT course metadata from official DAA / Portal / OEP curriculum pages.
- * IMPORTANT: Component weights are intentionally NOT hardcoded here when official per-class
- * HK1 2026-2027 syllabi have not been directly retrieved — they stay `unknown` (`null`)
- * with `PENDING_VERIFICATION` until retrieved from official syllabus or confirmed by the user.
- */
+// The catalog describes categories, not the assessment scheme of a class.
+function entry(code: string, canonicalName: string, academicCategory: CourseAcademicCategory): KnownUitCourseCatalogEntry {
+  const language = academicCategory === "ngoai_ngu";
+  return {
+    code, canonicalName, academicCategory,
+    teachingStructure: "unknown",
+    hasPracticeCredits: null,
+    defaultExamType: "unknown",
+    excludedFromGpaByRule: false,
+    exemptionRuleNote: language ? "Chỉ ghi nhận miễn ngoại ngữ khi có xác nhận từ UIT." : undefined,
+    sourceUrl: language
+      ? "https://daa.uit.edu.vn/sites/daa/files/202608/956-qd-dhcntt_10-8-2026_quy_che_dao_tao_ngoai_ngu_tu_khoa_2026_0.pdf"
+      : "https://thuvien.uit.edu.vn/page/dcmh-nganh-khoa-hoc-may-tinh-cqui",
+    sourceTitle: language ? "QĐ 956, lộ trình ngoại ngữ từ khóa 2026" : "Thư viện UIT · Danh mục KHMT chính quy",
+    notes: ["Nhóm môn tham khảo. Tính bắt buộc và hình thức đánh giá cần đối chiếu chương trình và đề cương lớp."],
+  };
+}
+
 export const VERIFIED_UIT_COURSE_CATALOG: Record<string, KnownUitCourseCatalogEntry> = {
-  CS005: {
-    code: "CS005",
-    canonicalName: "Giới thiệu ngành Khoa học Máy tính",
-    credits: 1,
-    theoryCredits: 1,
-    practiceCredits: 0,
-    academicCategory: "dai_cuong",
-    isMandatory: true,
-    teachingStructure: "ly_thuyet",
-    hasPracticeCredits: false,
-    defaultExamType: "non_centralized_exam",
-    excludedFromGpaByRule: false,
-    notApplicableKeys: ["th"],
-    sourceUrl: "https://portal.uit.edu.vn/chuong-trinh-dao-tao/cu-nhan-nganh-khoa-hoc-may-tinh-khoa-21-2026",
-    sourceTitle: "CTĐT Cử nhân ngành Khoa học Máy tính (Khóa 21 - 2026)",
-    notes: [
-      "Môn Giới thiệu ngành (1 TC, không có tín chỉ thực hành).",
-      "Thường không có lịch thi tập trung; điều này KHÔNG có nghĩa được miễn thi hay không có điểm cuối kỳ — kiểm tra đề cương/thông báo giảng viên (báo cáo/đồ án/tiểu luận).",
-      "Tỷ trọng thành phần chưa được trích xuất từ đề cương lớp cụ thể HK1 2026-2027 (chưa xác minh).",
-    ],
-  },
-  IT001: {
-    code: "IT001",
-    canonicalName: "Nhập môn lập trình",
-    credits: 4,
-    theoryCredits: 3,
-    practiceCredits: 1,
-    academicCategory: "co_so_nganh",
-    isMandatory: true,
-    teachingStructure: "ly_thuyet_thuc_hanh",
-    hasPracticeCredits: true,
-    defaultExamType: "centralized_exam",
-    excludedFromGpaByRule: false,
-    notApplicableKeys: [],
-    sourceUrl: "https://oep.uit.edu.vn/vi/ke-hoach-giang-day-cu-nhan-tai-nang-khoa-hoc-may-tinh",
-    sourceTitle: "CTĐT UIT — IT001 Nhập môn lập trình (4 TC = 3 LT + 1 TH)",
-    notes: [
-      "Học phần 4 TC gồm 3 TC Lý thuyết + 1 TC Thực hành; theo QĐ 790/QĐ-ĐHCNTT môn có tín chỉ thực hành phải có thành phần điểm TH.",
-      "Hai dòng lớp LT và TH trên thời khóa biểu/giao diện được giữ nguyên (KHÔNG gộp/xóa), nhưng thuộc cùng một học phần IT001 khi tổng hợp kết quả chính thức.",
-      "Tỷ trọng chi tiết (QT/GK/TH/CK) cần xác minh theo đề cương lớp HK1 2026-2027.",
-    ],
-  },
-  SS003: {
-    code: "SS003",
-    canonicalName: "Tư tưởng Hồ Chí Minh",
-    credits: 2,
-    theoryCredits: 2,
-    practiceCredits: 0,
-    academicCategory: "dai_cuong",
-    isMandatory: true,
-    teachingStructure: "ly_thuyet",
-    hasPracticeCredits: false,
-    defaultExamType: "centralized_exam",
-    excludedFromGpaByRule: false,
-    notApplicableKeys: ["th", "da"],
-    sourceUrl: "https://daa.uit.edu.vn/content/cu-nhan-nganh-khoa-hoc-may-tinh-ap-dung-tu-khoa-19-2024",
-    sourceTitle: "CTĐT ngành KHMT UIT — Khối kiến thức Đại cương (LLCT)",
-    notes: [
-      "Môn lý thuyết thuần (2 TC, 0 TC thực hành) -> Thực hành (TH) và Đồ án (ĐA) không áp dụng (N/A).",
-      "Tỷ trọng chi tiết cần xác minh theo đề cương HK1 2026-2027.",
-    ],
-  },
-  SS006: {
-    code: "SS006",
-    canonicalName: "Pháp luật đại cương",
-    credits: 2,
-    theoryCredits: 2,
-    practiceCredits: 0,
-    academicCategory: "dai_cuong",
-    isMandatory: true,
-    teachingStructure: "ly_thuyet",
-    hasPracticeCredits: false,
-    defaultExamType: "centralized_exam",
-    excludedFromGpaByRule: false,
-    notApplicableKeys: ["th", "da"],
-    sourceUrl: "https://daa.uit.edu.vn/content/cu-nhan-nganh-khoa-hoc-may-tinh-ap-dung-tu-khoa-19-2024",
-    sourceTitle: "CTĐT ngành KHMT UIT — Khối kiến thức Đại cương",
-    notes: [
-      "Môn lý thuyết thuần (2 TC, 0 TC thực hành) -> TH và ĐA không áp dụng (N/A).",
-      "Tỷ trọng chi tiết cần xác minh theo đề cương HK1 2026-2027.",
-    ],
-  },
-  MA003: {
-    code: "MA003",
-    canonicalName: "Đại số tuyến tính",
-    credits: 3,
-    theoryCredits: 3,
-    practiceCredits: 0,
-    academicCategory: "dai_cuong",
-    isMandatory: true,
-    teachingStructure: "ly_thuyet",
-    hasPracticeCredits: false,
-    defaultExamType: "centralized_exam",
-    excludedFromGpaByRule: false,
-    notApplicableKeys: ["th", "da"],
-    sourceUrl: "https://daa.uit.edu.vn/content/cu-nhan-nganh-khoa-hoc-may-tinh-ap-dung-tu-khoa-19-2024",
-    sourceTitle: "CTĐT ngành KHMT UIT — Khối Toán – Tin học – KHTN",
-    notes: [
-      "Môn Toán đại cương (3 TC lý thuyết, 0 TC thực hành) -> TH và ĐA không áp dụng (N/A).",
-      "Tỷ trọng chi tiết cần xác minh theo đề cương HK1 2026-2027.",
-    ],
-  },
-  MA006: {
-    code: "MA006",
-    canonicalName: "Giải tích",
-    credits: 4,
-    theoryCredits: 4,
-    practiceCredits: 0,
-    academicCategory: "dai_cuong",
-    isMandatory: true,
-    teachingStructure: "ly_thuyet",
-    hasPracticeCredits: false,
-    defaultExamType: "centralized_exam",
-    excludedFromGpaByRule: false,
-    notApplicableKeys: ["th", "da"],
-    sourceUrl: "https://daa.uit.edu.vn/content/cu-nhan-nganh-khoa-hoc-may-tinh-ap-dung-tu-khoa-19-2024",
-    sourceTitle: "CTĐT ngành KHMT UIT — Khối Toán – Tin học – KHTN",
-    notes: [
-      "Môn Toán đại cương (4 TC lý thuyết, 0 TC thực hành) -> TH và ĐA không áp dụng (N/A).",
-      "Tỷ trọng chi tiết cần xác minh theo đề cương HK1 2026-2027.",
-    ],
-  },
-  IEL04: {
-    code: "IEL04",
-    canonicalName: "IELTS 4",
-    academicCategory: "ngoai_ngu",
-    isMandatory: true,
-    teachingStructure: "ly_thuyet",
-    hasPracticeCredits: false,
-    defaultExamType: "unknown",
-    excludedFromGpaByRule: false,
-    exemptionRuleNote:
-      "Áp dụng QĐ 956/QĐ-ĐHCNTT (10/08/2026) từ khóa 2026: KHÔNG tự động miễn chỉ vì tên IELTS. Chỉ nhận điểm M (miễn, không tính GPA, không gán 10/A+, tính tín chỉ tích lũy theo Điều 10) khi sinh viên nộp chứng chỉ/văn bằng hợp lệ và được UIT xác nhận.",
-    notApplicableKeys: ["th", "da"],
-    sourceUrl: "https://daa.uit.edu.vn/sites/daa/files/202608/956-qd-dhcntt_10-8-2026_quy_che_dao_tao_ngoai_ngu_tu_khoa_2026_0.pdf",
-    sourceTitle: "QĐ 956/QĐ-ĐHCNTT (10/08/2026) — Quy định đào tạo ngoại ngữ từ khóa 2026",
-    notes: [
-      "Học phần ngoại ngữ lộ trình IELTS tại UIT (ghi nhận lớp thực tế trên portal.uit.edu.vn, vd. IEL04.R11.CTTT).",
-      "KHÔNG tự động miễn và KHÔNG tự suy luận chương trình đào tạo của sinh viên chỉ từ mã môn/hậu tố lớp.",
-      "Nếu chưa được xác nhận miễn (M), tính điểm và tỷ trọng theo đề cương chính thức của Trung tâm Ngoại ngữ / OEP.",
-    ],
-  },
-  IEL05: {
-    code: "IEL05",
-    canonicalName: "IELTS 5",
-    academicCategory: "ngoai_ngu",
-    isMandatory: true,
-    teachingStructure: "ly_thuyet",
-    hasPracticeCredits: false,
-    defaultExamType: "unknown",
-    excludedFromGpaByRule: false,
-    exemptionRuleNote:
-      "Áp dụng QĐ 956/QĐ-ĐHCNTT (10/08/2026) từ khóa 2026: KHÔNG tự động miễn chỉ vì tên IELTS. Chỉ nhận điểm M khi có chứng chỉ/văn bằng hợp lệ được UIT xác nhận (không gán 10/A+, không đưa vào mẫu số GPA).",
-    notApplicableKeys: ["th", "da"],
-    sourceUrl: "https://daa.uit.edu.vn/sites/daa/files/202608/956-qd-dhcntt_10-8-2026_quy_che_dao_tao_ngoai_ngu_tu_khoa_2026_0.pdf",
-    sourceTitle: "QĐ 956/QĐ-ĐHCNTT (10/08/2026) — Quy định đào tạo ngoại ngữ từ khóa 2026",
-    notes: [
-      "Học phần ngoại ngữ lộ trình IELTS tại UIT.",
-      "KHÔNG tự động miễn chỉ vì tên IELTS; cần xác minh trạng thái miễn thực tế từ cổng đào tạo UIT.",
-    ],
-  },
+  CS005: entry("CS005", "Giới thiệu ngành Khoa học Máy tính", "co_so_nganh"),
+  IT001: entry("IT001", "Nhập môn lập trình", "dai_cuong"),
+  SS003: entry("SS003", "Tư tưởng Hồ Chí Minh", "dai_cuong"),
+  SS006: entry("SS006", "Pháp luật đại cương", "dai_cuong"),
+  MA003: entry("MA003", "Đại số tuyến tính", "dai_cuong"),
+  MA006: entry("MA006", "Giải tích", "dai_cuong"),
+  IEL04: entry("IEL04", "IELTS 4", "ngoai_ngu"),
+  IEL05: entry("IEL05", "IELTS 5", "ngoai_ngu"),
 };
 
 function normalizeCourseCode(raw: string): string {
@@ -336,11 +193,12 @@ export function classifyUitCourse(
     | "customComponents"
     | "weightMeta"
   >,
-  _profile?: StudentAcademicProfile
+  profile?: StudentAcademicProfile
 ): CourseClassificationResult {
   const normalizedCode = normalizeCourseCode(course.courseCode);
   const foldedName = foldVietnamese(course.name);
-  const catalog = VERIFIED_UIT_COURSE_CATALOG[normalizedCode];
+  const catalog = profile && profile.admissionCohort < 2026 && /^IEL/.test(normalizedCode)
+    ? undefined : VERIFIED_UIT_COURSE_CATALOG[normalizedCode];
 
   // 1. Academic Category
   let academicCategory: CourseAcademicCategory = catalog?.academicCategory ?? "khac";
@@ -375,29 +233,12 @@ export function classifyUitCourse(
 
   // 2. Teaching Structure (strict: NEVER infer TH just because name says "lập trình", NEVER infer ĐA just because chuyên ngành)
   let teachingStructure: CourseTeachingStructure = catalog?.teachingStructure ?? "unknown";
-  let hasPracticeCredits: boolean | null =
-    catalog !== undefined
-      ? catalog.hasPracticeCredits
-      : course.hasPracticeCredits !== undefined
-        ? Boolean(course.hasPracticeCredits)
-        : null;
-
-  if (!catalog) {
-    if (academicCategory === "khoa_luan") {
-      teachingStructure = "thesis";
-    } else if (academicCategory === "thuc_tap") {
-      teachingStructure = "internship";
-    } else if (academicCategory === "do_an") {
-      teachingStructure = "project_based";
-    } else if (course.hasPracticeCredits === true) {
-      teachingStructure = "ly_thuyet_thuc_hanh";
-    } else if (course.hasPracticeCredits === false) {
-      teachingStructure = "ly_thuyet";
-    } else if (/^(MA|SS)\d+/.test(normalizedCode)) {
-      teachingStructure = "ly_thuyet";
-      hasPracticeCredits = false;
-    }
-  }
+  const hasPracticeCredits = course.hasPracticeCredits ?? null;
+  if (academicCategory === "khoa_luan") teachingStructure = "thesis";
+  else if (academicCategory === "thuc_tap") teachingStructure = "internship";
+  else if (academicCategory === "do_an") teachingStructure = "project_based";
+  else if (hasPracticeCredits === true) teachingStructure = "ly_thuyet_thuc_hanh";
+  else if (hasPracticeCredits === false) teachingStructure = "ly_thuyet";
 
   // Detect IT001 / paired LT-TH class code rows without merging them
   const isPracticeSubClass = Boolean(course.classCode && /\.\d+$/.test(course.classCode.trim()));
@@ -407,35 +248,23 @@ export function classifyUitCourse(
       : undefined;
 
   // 3. Assessment Structure (distinguish applicable vs not_applicable vs unknown)
-  const hasConfirmedWeights =
-    course.weightMeta?.userConfirmed === true ||
-    course.weightMeta?.status === "user_confirmed" ||
-    course.weightMeta?.status === "grounded_verified" ||
-    course.weightMeta?.status === "manual";
-
-  const weightSum =
-    (course.weights?.qt ?? 0) +
-    (course.weights?.gk ?? 0) +
-    (course.weights?.th ?? 0) +
-    (course.weights?.da ?? 0) +
-    (course.weights?.ck ?? 0);
-
-  const hasValidConfiguredWeights =
-    (course.customComponents && course.customComponents.length > 0 && course.customComponents.reduce((s, c) => s + c.weight, 0) === 100) ||
-    weightSum === 100;
-
-  const notApplicableKeys = new Set<"qt" | "gk" | "th" | "da" | "ck">(catalog?.notApplicableKeys ?? []);
-  if (hasPracticeCredits === false) {
-    notApplicableKeys.add("th");
-  }
+  const userConfirmed = course.weightMeta?.userConfirmed === true || course.weightMeta?.status === "user_confirmed";
+  const verifiedSource = course.weightMeta?.status === "grounded_verified" &&
+    isOfficialUitUrl(course.weightMeta.sourceUrl) && Boolean(course.weightMeta.verifiedAt && course.weightMeta.syllabusVersion);
+  const weights = course.customComponents?.length
+    ? course.customComponents.map(c => c.weight)
+    : Object.values(course.weights ?? {});
+  const hasValidConfiguredWeights = weights.every(w => Number.isFinite(w) && w >= 0 && w <= 100) &&
+    Math.abs(weights.reduce((sum, w) => sum + w, 0) - 100) < 1e-8;
+  const applicableWeights = hasValidConfiguredWeights && (userConfirmed || verifiedSource);
 
   let assessmentComponents: ClassifiedAssessmentComponent[];
   if (course.customComponents && course.customComponents.length > 0) {
     assessmentComponents = course.customComponents.map((comp) => ({
       key: comp.id,
       label: comp.name,
-      applicability: comp.weight > 0 ? "applicable" : "not_applicable",
-      weight: comp.weight > 0 ? comp.weight : null,
+      applicability: !applicableWeights ? "unknown" : comp.weight > 0 ? "applicable" : "not_applicable",
+      weight: applicableWeights && comp.weight > 0 ? comp.weight : null,
     }));
   } else {
     const standardKeys: Array<{ key: "qt" | "gk" | "th" | "da" | "ck"; label: string }> = [
@@ -448,38 +277,11 @@ export function classifyUitCourse(
 
     assessmentComponents = standardKeys.map(({ key, label }) => {
       const w = course.weights?.[key] ?? 0;
-      if (hasValidConfiguredWeights) {
+      if (applicableWeights) {
         if (w > 0) {
           return { key, label, applicability: "applicable", weight: w };
         }
         return { key, label, applicability: "not_applicable", weight: null };
-      }
-      if (notApplicableKeys.has(key)) {
-        return {
-          key,
-          label,
-          applicability: "not_applicable",
-          weight: null,
-          reason: "Không áp dụng theo cấu trúc học phần (lý thuyết thuần).",
-        };
-      }
-      if (key === "th" && hasPracticeCredits === true) {
-        return {
-          key,
-          label,
-          applicability: "applicable",
-          weight: null,
-          reason: "Học phần có tín chỉ thực hành; tỷ trọng % cần xác minh từ đề cương.",
-        };
-      }
-      if (key === "ck") {
-        return {
-          key,
-          label,
-          applicability: "applicable",
-          weight: null,
-          reason: "Thành phần cuối kỳ theo QĐ 790/QĐ-ĐHCNTT; tỷ trọng % cần xác minh từ đề cương.",
-        };
       }
       return {
         key,
@@ -491,14 +293,8 @@ export function classifyUitCourse(
     });
   }
 
-  let weightVerificationStatus: VerificationStatus = "PENDING_VERIFICATION";
-  if (hasValidConfiguredWeights && course.weightMeta?.userConfirmed) {
-    weightVerificationStatus = "USER_CONFIRMED";
-  } else if (hasValidConfiguredWeights && course.weightMeta?.status === "grounded_verified") {
-    weightVerificationStatus = "VERIFIED";
-  } else if (hasValidConfiguredWeights && hasConfirmedWeights) {
-    weightVerificationStatus = "USER_CONFIRMED";
-  }
+  const weightVerificationStatus: VerificationStatus = !applicableWeights
+    ? "PENDING_VERIFICATION" : userConfirmed ? "USER_CONFIRMED" : "VERIFIED";
 
   const examType: CourseAssessmentType =
     course.assessmentType && course.assessmentType !== "unknown"
@@ -559,7 +355,7 @@ export function resolveWeightCandidates(params: {
   conflictDetails: string[];
   reason: string;
 } {
-  if (params.existingUserConfirmedMeta?.userConfirmed) {
+  if (params.existingUserConfirmedMeta?.userConfirmed || params.existingUserConfirmedMeta?.status === "user_confirmed") {
     return {
       status: "USER_CONFIRMED",
       conflictDetails: [],
@@ -604,6 +400,9 @@ export function resolveWeightCandidates(params: {
   }
 
   const winner = topCandidates[0];
+  if (winner.sourcePriority !== 4 && (winner.sourcePriority === 3 || !isOfficialUitUrl(winner.sourceUrl))) {
+    return { status: "PENDING_VERIFICATION", selected: winner, conflictDetails: [], reason: "Cần xác nhận nguồn và phạm vi đề cương." };
+  }
   return {
     status: winner.sourcePriority === 4 ? "USER_CONFIRMED" : "VERIFIED",
     selected: winner,

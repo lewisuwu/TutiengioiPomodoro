@@ -1,3 +1,5 @@
+import { withAcademicContext } from "@/lib/uit/runtime";
+import { mergePreferences } from "@/lib/mergePreferences";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -8,7 +10,7 @@ import {
 } from "@/lib/realms";
 import { callGeminiGenerateContent } from "@/lib/geminiClient";
 import {
-  generateDeterministicStudyPlan,
+  generateDeterministicStudyPlan, vietnamMinutes, type Availability,
   validateStudySchedule,
   type PreferredWindow,
   type StudyMode,
@@ -62,7 +64,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Vui lòng đăng nhập." }, { status: 401 });
     }
 
-    const body = (await request.json()) as {
+    const body = (await request.json()) as Availability & {
       courses?: UitCourseRecord[];
       mode?: StudyMode;
       freeHoursPerDay?: number;
@@ -74,6 +76,17 @@ export async function POST(request: Request) {
       useAi?: boolean;
     };
 
+    const availability: Availability = {
+      sessionMinutes:body.sessionMinutes??25, breakMinutes:body.breakMinutes??5, maxSessions:body.maxSessions??12,
+      windowStart:body.windowStart, windowEnd:body.windowEnd, restDays:body.restDays??[],
+    };
+    const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!body.windowStart || !body.windowEnd || !clock.test(body.windowStart) || !clock.test(body.windowEnd) ||
+        body.windowStart>=body.windowEnd || !Array.isArray(availability.restDays) ||
+        ![availability.sessionMinutes,availability.breakMinutes,availability.maxSessions].every(Number.isInteger) ||
+        !Number.isFinite(body.freeHoursPerDay)) {
+      return NextResponse.json({error:"Hãy xác nhận thời gian rảnh và thời lượng mỗi phiên."},{status:400});
+    }
     const prefs = parsePreferences(user.preferences);
     const courses =
       Array.isArray(body.courses) && body.courses.length > 0
@@ -119,6 +132,7 @@ export async function POST(request: Request) {
 
     const todayVn = getVietnamDateKey();
     const generated = generateDeterministicStudyPlan({
+      ...availability, nowMinutes:vietnamMinutes(),
       courses,
       examDeadlines: prefs.examDeadlines ?? [],
       todayVn,
@@ -145,10 +159,7 @@ export async function POST(request: Request) {
       if (!limit.allowed) {
         warnings.push(limit.reason ?? "Vượt giới hạn AI, sử dụng lịch thuật toán nội bộ.");
       } else {
-        await prisma.user.update({
-          where: { id: user.id },
-          data: { preferences: JSON.stringify({ ...prefs, aiAdvisorRateWindow: limit.nextWindow }) },
-        });
+        await mergePreferences(user, { ...prefs, aiAdvisorRateWindow: limit.nextWindow });
 
         try {
           const compactSlots = sessions.slice(0, 24).map((s) => ({
@@ -164,7 +175,8 @@ export async function POST(request: Request) {
           const ai = await callGeminiGenerateContent({
             tier: "lite",
             timeoutMs: GEMINI_TIMEOUT_MS,
-            body: {
+            requiredCapabilities: { json: true },
+          body: withAcademicContext({
               system_instruction: {
                 parts: [
                   {
@@ -182,7 +194,7 @@ export async function POST(request: Request) {
                 maxOutputTokens: 1024,
                 responseMimeType: "application/json",
               },
-            },
+            }, prefs.gpaProfile, prefs.academicKnowledge?.profile),
           });
           if (ai.ok && ai.text) {
             const parsed = JSON.parse(ai.text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, ""));
@@ -207,6 +219,7 @@ export async function POST(request: Request) {
     }
 
     const validation = validateStudySchedule({
+      ...availability, todayVn, examDeadlines:prefs.examDeadlines, nowMinutes:vietnamMinutes(),
       sessions,
       blockedSlots,
       sleepStart,

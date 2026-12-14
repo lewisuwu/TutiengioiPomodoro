@@ -274,8 +274,11 @@ test("QA Fixture 7: Weight validation, summer semester merge, locked courses, an
       { courseCode: "IT002", targetScore10: 12.5 },
     ],
   });
-  assert.equal(verified.validProposals.length, 1);
-  assert.ok(verified.validProposals[0].targetScore10 <= 10);
+  assert.equal(verified.validProposals.length, 0);
+  const valid = verifyAiProposedPlan({courses:lockedSet,proposed:[{courseCode:"IT002",targetScore10:8}]});
+  assert.equal(valid.validProposals.length, 1);
+  assert.equal(valid.validProposals[0].targetScore10, 8);
+  assert.equal(valid.verifiedRawGpa4, 3);
   assert.ok(verified.rejectedNotes.length >= 2);
 });
 
@@ -466,6 +469,7 @@ test("P0 Hotfix: Centralized Gemini client normalizes models/ prefix, handles 40
     buildGeminiGenerateUrl,
     callGeminiGenerateContent,
     normalizeGeminiModelId,
+    resetGeminiRouterHealth,
   } = await import("../src/lib/geminiClient");
 
   // Prevent models/models/ 404
@@ -497,6 +501,7 @@ test("P0 Hotfix: Centralized Gemini client normalizes models/ prefix, handles 40
     assert.equal(calls404, 1);
 
     // 429 must NOT retry when auto-routing is disabled
+    resetGeminiRouterHealth(); // Independent transport case after a 404 cooldown.
     let calls429 = 0;
     const res429 = await callGeminiGenerateContent({
       tier: "lite",
@@ -512,6 +517,7 @@ test("P0 Hotfix: Centralized Gemini client normalizes models/ prefix, handles 40
     assert.equal(calls429, 1);
 
     // 503 retries bounded (1 initial + 1 retry when maxRetries503=1) then succeeds
+    resetGeminiRouterHealth(); // Independent transport case after a 429 cooldown.
     let calls503 = 0;
     const res503 = await callGeminiGenerateContent({
       tier: "lite",

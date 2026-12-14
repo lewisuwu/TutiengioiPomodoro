@@ -2,7 +2,7 @@
  * Thiên Cơ Đạo Tàng — Verified UIT Academic Rules & Student Academic Profile
  *
  * Single source of truth for:
- * - Academic Rules Version (`UIT-2026.1`)
+ * - Academic Rules Version (`UIT-2026.2`)
  * - Student Academic Profile (cohort, major, program, semester — never guessed from class suffix)
  * - Complete UIT GPA knowledge (scales, rounding, pass conditions, ĐTBHK/ĐTBC/ĐTBCTL, exemptions)
  * - Scope-aware regulation resolution (never mixes postgraduate rules or wrong-cohort rules)
@@ -147,7 +147,7 @@ export const UIT_CORE_ACADEMIC_RULES: UitCoreAcademicRuleSet = {
     note: "Mặc định đạt học phần khi điểm tổng kết ≥ 5.0 (thang 10) theo QĐ 790/QĐ-ĐHCNTT; một số học phần/chương trình có thể có điều kiện riêng theo đề cương (điểm liệt/điều kiện dự thi) và không mặc định giống nhau.",
   },
   gpaScopes: {
-    dtbhk: "ĐTBHK tính theo học kỳ chính; học kỳ hè tự động gộp vào học kỳ chính liền trước.",
+    dtbhk: "ĐTBHK gồm cả môn trượt, kỳ hè gộp vào kỳ chính liền trước.",
     dtbc: "ĐTBC tính toàn khóa gồm cả học phần không đạt (lấy điểm cao nhất theo mã học phần hoặc học phần tương đương/thay thế đã xác nhận).",
     dtbctl: "ĐTBCTL chỉ tính các học phần đạt (≥ ngưỡng đạt), lấy điểm cao nhất theo mã học phần hoặc tương đương.",
     zeroDenominatorReturnsNull: true,
@@ -164,7 +164,7 @@ export const UIT_CORE_ACADEMIC_RULES: UitCoreAcademicRuleSet = {
     k2026AndLater:
       "QĐ 956/QĐ-ĐHCNTT (10/08/2026): bắt buộc từ khóa 2026 (CTC, CTA, CTTN, CTTT, VB2, LT). Xét miễn môn tiếng Anh/Nhật theo chứng chỉ/văn bằng hợp lệ (Điều 7–10), nhận điểm M (tính tín chỉ tích lũy theo Điều 10, không tính vào mẫu số GPA, không gán 10/A+).",
     k2022To2025:
-      "QĐ 828/QĐ-ĐHCNTT (04/10/2022) sửa đổi bởi 364/QĐ-ĐHCNTT (22/04/2024) & 560/QĐ-ĐHCNTT (05/06/2024).",
+      "Cần đối chiếu QĐ 828 và sửa đổi đúng khóa.",
   },
 };
 
@@ -176,13 +176,16 @@ export function resolveApplicableRegulations(
   profile: StudentAcademicProfile,
   regulations: readonly VerifiedRegulationRecord[] = VERIFIED_UIT_REGULATIONS
 ): VerifiedRegulationRecord[] {
-  const cohort = Number.isFinite(profile.admissionCohort) ? profile.admissionCohort : 2026;
+  const cohort = profile.admissionCohort;
+  if (!Number.isInteger(cohort) || profile.university !== "UIT" || profile.degreeLevel !== "dai_hoc") return [];
   const program = profile.program;
 
   return regulations.filter((reg) => {
     // Hard rule: never apply postgraduate regulations to undergraduate GPA
     if (reg.degreeLevel !== "dai_hoc") return false;
 
+    if (reg.scope === "curriculum" && !/^(khoa học máy tính|khmt|computer science|7480101)$/i.test(profile.major.trim())) return false;
+    if (reg.scope === "gpa_and_grading" && reg.ruleId.startsWith("UIT-") && profile.trainingType !== "chinh_quy") return false;
     // Cohort range check
     if (reg.admissionCohorts.minCohort !== null && cohort < reg.admissionCohorts.minCohort) {
       return false;
@@ -213,9 +216,10 @@ export function getForeignLanguageRegulationForCohort(
   admissionCohort: number,
   regulations: readonly VerifiedRegulationRecord[] = VERIFIED_UIT_REGULATIONS
 ): VerifiedRegulationRecord | undefined {
-  const flRegs = regulations.filter((r) => r.scope === "foreign_language" && r.degreeLevel === "dai_hoc");
-  if (admissionCohort >= 2026) {
-    return flRegs.find((r) => r.documentNumber === "956/QĐ-ĐHCNTT") ?? flRegs[0];
-  }
-  return flRegs.find((r) => r.documentNumber === "828/QĐ-ĐHCNTT") ?? flRegs[0];
+  return regulations.find((r) =>
+    r.scope === "foreign_language" && r.degreeLevel === "dai_hoc" &&
+    Number.isInteger(admissionCohort) &&
+    (r.admissionCohorts.minCohort === null || admissionCohort >= r.admissionCohorts.minCohort) &&
+    (r.admissionCohorts.maxCohort === null || admissionCohort <= r.admissionCohorts.maxCohort)
+  );
 }

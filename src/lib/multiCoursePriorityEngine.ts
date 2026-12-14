@@ -12,6 +12,9 @@
 
 import {
   computeFullGpaReport,
+  computeCreditDashboard,
+  coursesInScope,
+  isPhysicalOrDefense,
   convertUitScore10,
   optimizeGpaTarget,
   type EvaluatedCourse,
@@ -124,91 +127,20 @@ function normCourseKey(c: UitCourseRecord): string {
   return (c.equivalentCourseCode || c.courseCode || c.id).trim().toUpperCase().replace(/\s+/g, "");
 }
 
-/**
- * Computes deduplicated Accumulated Credit Summary without double-counting retakes,
- * excluding non-GPA courses from GPA denominator, and counting confirmed exempt credits (M/BL)
- * only in accumulated/exempt credits (never assigning 10 or A+).
- */
 export function computeCreditSummary(params: {
   courses: UitCourseRecord[];
   evaluatedById: Record<string, EvaluatedCourse>;
   projectedTargetById?: Record<string, number>;
+  scope?: string;
 }): CreditSummary {
-  const { courses, evaluatedById, projectedTargetById } = params;
-
-  // Deduplicate by course identity (keep highest credit / passed status, preserve NMLT theory/practice if distinct classCodes)
-  const byKey = new Map<
-    string,
-    {
-      credits: number;
-      officialPassed: boolean;
-      projectedPassed: boolean;
-      exempt: boolean;
-      gpaEligible: boolean;
-    }
-  >();
-
-  for (const c of courses) {
-    const ev = evaluatedById[c.id];
-    const baseKey = normCourseKey(c);
-    // Keep separate rows if same courseCode has distinct classCode (e.g. NMLT lý thuyết vs thực hành)
-    const key = c.classCode ? `${baseKey}::${c.classCode.trim().toUpperCase()}` : baseKey;
-    const isExempt = c.specialGrade === "M" || c.specialGrade === "BL";
-    const isExcluded = Boolean(c.excludedFromGpa || c.specialGrade);
-    const minPass = c.minPassScore10 ?? 5.0;
-
-    const officialPassed =
-      isExempt ||
-      (c.status === "official" && ev?.officialScore10 !== null && ev.officialScore10 >= minPass);
-
-    const target10 = projectedTargetById?.[c.id];
-    const effectiveProj = target10 ?? ev?.score10 ?? null;
-    const projectedPassed =
-      officialPassed ||
-      (effectiveProj !== null && effectiveProj >= minPass) ||
-      (c.excludedFromGpa === true && !c.specialGrade && c.status !== "official");
-
-    const prev = byKey.get(key);
-    if (!prev) {
-      byKey.set(key, {
-        credits: c.credits,
-        officialPassed,
-        projectedPassed,
-        exempt: isExempt,
-        gpaEligible: !isExcluded,
-      });
-    } else {
-      prev.officialPassed = prev.officialPassed || officialPassed;
-      prev.projectedPassed = prev.projectedPassed || projectedPassed;
-      prev.exempt = prev.exempt || isExempt;
-      prev.gpaEligible = prev.gpaEligible || !isExcluded;
-      prev.credits = Math.max(prev.credits, c.credits);
-    }
-  }
-
-  let totalCredits = 0;
-  let officialAccumulatedCredits = 0;
-  let projectedAccumulatedCredits = 0;
-  let exemptCredits = 0;
-  let gpaEligibleCredits = 0;
-
-  for (const entry of byKey.values()) {
-    totalCredits += entry.credits;
-    if (entry.exempt) exemptCredits += entry.credits;
-    if (entry.officialPassed) officialAccumulatedCredits += entry.credits;
-    if (entry.projectedPassed) projectedAccumulatedCredits += entry.credits;
-    if (entry.gpaEligible) gpaEligibleCredits += entry.credits;
-  }
-
-  const missingCredits = Math.max(0, totalCredits - projectedAccumulatedCredits);
-
+  const result = computeCreditDashboard(params.courses, params.scope, params.projectedTargetById);
   return {
-    totalCredits,
-    officialAccumulatedCredits,
-    projectedAccumulatedCredits,
-    exemptCredits,
-    gpaEligibleCredits,
-    missingCredits,
+    totalCredits: result.listed,
+    officialAccumulatedCredits: result.accumulated,
+    projectedAccumulatedCredits: result.predicted,
+    exemptCredits: result.exempt,
+    gpaEligibleCredits: result.eligible,
+    missingCredits: Math.max(0, result.listed - result.predicted),
   };
 }
 
@@ -277,17 +209,14 @@ export function buildMultiCourseStrategyReport(params: {
 
   const baseCredits = computeCreditSummary({
     courses,
-    evaluatedById: report.evaluatedById,
+    scope, evaluatedById: report.evaluatedById,
   });
 
-  const totalEligibleCredits = Math.max(
-    1,
-    scope === "cumulative"
-      ? baseCredits.gpaEligibleCredits
-      : courses
-          .filter((c) => c.semester === scope && !c.excludedFromGpa && !c.specialGrade)
-          .reduce((acc, c) => acc + c.credits, 0)
-  );
+  const totalEligibleCredits = Math.max(1, baseCredits.gpaEligibleCredits);
+  const scoped = coursesInScope(courses, scope);
+  const baseline = scope === "dtbctl" ? report.projectedDtbctl
+    : ["dtbc", "cumulative"].includes(scope) ? report.projectedDtbc
+    : report.semesters.find(s => s.semester === scope)?.projected;
 
   const strategyMeta: Record<StrategyId, { title: string; description: string }> = {
     safe: {
@@ -319,11 +248,11 @@ export function buildMultiCourseStrategyReport(params: {
 
     const creditSummary = computeCreditSummary({
       courses,
-      evaluatedById: report.evaluatedById,
+      scope, evaluatedById: report.evaluatedById,
       projectedTargetById,
     });
 
-    const items: CoursePriorityItem[] = courses.map((c) => {
+    const items: CoursePriorityItem[] = scoped.map((c) => {
       const ev = report.evaluatedById[c.id];
       const prop = proposalById.get(c.id);
       const codeKey = normCourseKey(c);
@@ -337,13 +266,13 @@ export function buildMultiCourseStrategyReport(params: {
         (c.classCode ? examDateByCourseKey[c.classCode.trim().toUpperCase()] : undefined) ??
         null;
 
-      const isFullyExempt = c.specialGrade === "M" || c.specialGrade === "BL";
-      const isNonGpaRequired = Boolean(c.excludedFromGpa) && !isFullyExempt;
+      const isFullyExempt = Boolean(c.courseExempt) || c.specialGrade === "M" || c.specialGrade === "BL";
+      const isNonGpaRequired = Boolean(c.excludedFromGpa || c.specialGrade || isPhysicalOrDefense(c)) && !isFullyExempt;
       const isLockedFinal =
         !isFullyExempt &&
         !isNonGpaRequired &&
         (c.locked ||
-          c.status === "official" ||
+          (c.status === "official" && ev.score10 !== null) ||
           Boolean(ev && ev.hasValidWeights && ev.missingWeightRatio <= 0 && ev.officialScore10 !== null));
 
       const exemptCategory: ExemptCategory = isFullyExempt
@@ -354,7 +283,7 @@ export function buildMultiCourseStrategyReport(params: {
             ? "locked_final"
             : "none";
 
-      const currentScore10 = ev?.score10 ?? ev?.currentPace10 ?? null;
+      const currentScore10 = ev?.score10 ?? null;
       const currentGrade = currentScore10 !== null ? convertUitScore10(currentScore10) : null;
       const currentPoint4 = ev?.point4 ?? currentGrade?.point4 ?? null;
       const currentLetter = ev?.letter ?? currentGrade?.letter ?? null;
@@ -462,7 +391,7 @@ export function buildMultiCourseStrategyReport(params: {
         requiredEffort,
         reason,
         editable: exemptCategory === "none",
-        mustStudyForExam: exemptCategory !== "fully_exempt" && exemptCategory !== "locked_final",
+        mustStudyForExam: !c.examExempt && exemptCategory !== "fully_exempt" && exemptCategory !== "locked_final",
       };
     });
 
@@ -480,9 +409,9 @@ export function buildMultiCourseStrategyReport(params: {
       return b.credits - a.credits;
     });
 
-    const projectedGpa4 = plan?.achievedGpa4 ?? report.projectedDtbc.gpa4;
-    const projectedRawGpa4 = plan?.achievedRawGpa4 ?? report.projectedDtbc.rawGpa4;
-    const projectedGpa10 = plan?.achievedGpa10 ?? report.projectedDtbc.gpa10;
+    const projectedGpa4 = plan?.achievedGpa4 ?? baseline?.gpa4 ?? null;
+    const projectedRawGpa4 = plan?.achievedRawGpa4 ?? baseline?.rawGpa4 ?? null;
+    const projectedGpa10 = plan?.achievedGpa10 ?? baseline?.gpa10 ?? null;
     const gapToTarget =
       projectedRawGpa4 !== null ? Math.round((targetGpa4 - projectedRawGpa4) * 1000) / 1000 : null;
 
@@ -513,7 +442,7 @@ export function buildMultiCourseStrategyReport(params: {
       targetGpa4,
       gapToTarget,
       feasible: Boolean(plan ? plan.meetsTarget : optimizer.feasible),
-      meetsTarget: Boolean(plan?.meetsTarget),
+      meetsTarget: plan?.meetsTarget ?? optimizer.feasible,
       creditSummary,
       counts,
       items,

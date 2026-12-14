@@ -37,7 +37,16 @@ export interface StudySessionSlot {
   status: "planned" | "in_progress" | "done" | "missed";
 }
 
-export interface StudyPlannerProfile {
+export interface Availability {
+  windowStart?: string;
+  windowEnd?: string;
+  restDays?: number[];
+  sessionMinutes?: number;
+  breakMinutes?: number;
+  maxSessions?: number;
+}
+
+export interface StudyPlannerProfile extends Availability {
   mode: StudyMode;
   freeHoursPerDay: number;
   preferredWindows: PreferredWindow[];
@@ -127,7 +136,14 @@ export function checkSlotConflict(params: {
   return { conflict: false };
 }
 
-export function validateStudySchedule(params: {
+export function vietnamMinutes(now = new Date()) {
+  return timeToMinutes(now.toLocaleTimeString("en-GB",{timeZone:"Asia/Ho_Chi_Minh",hour:"2-digit",minute:"2-digit"}));
+}
+
+export function validateStudySchedule(params: Availability & {
+  examDeadlines?: ExamDeadlineItem[];
+  todayVn?: string;
+  nowMinutes?: number;
   sessions: StudySessionSlot[];
   blockedSlots: TimeBlock[];
   sleepStart: string;
@@ -146,6 +162,18 @@ export function validateStudySchedule(params: {
     const s = params.sessions[i];
     const startMin = timeToMinutes(s.startTime);
     const endMin = timeToMinutes(s.endTime);
+    const date = params.todayVn ? getVietnamWeekDates(params.todayVn)[s.dayOfWeek] : s.date;
+    const invalidDate = date && params.todayVn && (date < params.todayVn ||
+      (date === params.todayVn && startMin < (params.nowMinutes ?? 0)) || (s.date && date !== s.date));
+    if (s.status==="planned" && (invalidDate || params.restDays?.includes(s.dayOfWeek) ||
+        !Number.isInteger(s.dayOfWeek) || s.dayOfWeek<1 || s.dayOfWeek>7 ||
+        (params.windowStart && startMin<timeToMinutes(params.windowStart)) ||
+        (params.windowEnd && endMin>timeToMinutes(params.windowEnd)) ||
+        endMin-startMin !== s.durationMinutes || (params.sessionMinutes && s.durationMinutes!==params.sessionMinutes) ||
+        params.examDeadlines?.some(e=>!e.done && e.date===date) ||
+        params.sessions.filter(other=>other.dayOfWeek===s.dayOfWeek).length>(params.maxSessions ?? 100))) {
+      conflicts.push({sessionId:s.id, reason:"Ngoài thời gian rảnh, sai thời lượng hoặc trùng ngày thi / hạn nộp."});
+    }
     const chk = checkSlotConflict({
       dayOfWeek: s.dayOfWeek,
       startMin,
@@ -162,7 +190,7 @@ export function validateStudySchedule(params: {
     for (let j = i + 1; j < params.sessions.length; j++) {
       const o = params.sessions[j];
       if (o.dayOfWeek !== s.dayOfWeek) continue;
-      if (intervalsOverlap(startMin, endMin, timeToMinutes(o.startTime), timeToMinutes(o.endTime))) {
+      if (intervalsOverlap(startMin, endMin+(params.breakMinutes??0), timeToMinutes(o.startTime), timeToMinutes(o.endTime)+(params.breakMinutes??0))) {
         conflicts.push({
           sessionId: o.id,
           reason: `Trùng với buổi học ${s.courseCode} (${s.startTime}–${s.endTime})`,
@@ -175,7 +203,7 @@ export function validateStudySchedule(params: {
 
   const overCapacityDays: number[] = [];
   for (const [day, mins] of minutesByDay.entries()) {
-    if (mins > maxMinPerDay + 5) overCapacityDays.push(day);
+    if (mins > maxMinPerDay) overCapacityDays.push(day);
   }
 
   return {
@@ -210,7 +238,7 @@ function getWindowRanges(preferred: PreferredWindow[]): Array<[number, number]> 
   return allOrder.map((w) => map[w]);
 }
 
-function getVietnamWeekDates(todayIso: string): Record<number, string> {
+export function getVietnamWeekDates(todayIso: string): Record<number, string> {
   const base = Date.parse(todayIso + "T00:00:00Z");
   if (!Number.isFinite(base)) return {};
   const d = new Date(base);
@@ -223,7 +251,8 @@ function getVietnamWeekDates(todayIso: string): Record<number, string> {
   return out;
 }
 
-export function generateDeterministicStudyPlan(params: {
+export function generateDeterministicStudyPlan(params: Availability & {
+  nowMinutes?: number;
   courses: UitCourseRecord[];
   examDeadlines: ExamDeadlineItem[];
   todayVn: string;
@@ -262,20 +291,12 @@ export function generateDeterministicStudyPlan(params: {
     if (ex.done) continue;
     const dl = daysBetweenIso(todayVn, ex.date);
     if (dl < 0) continue;
-    if (ex.classCode) examByKey.set(normCode(ex.classCode), dl);
-    if (ex.courseCode && !examByKey.has(normCode(ex.courseCode))) {
-      examByKey.set(normCode(ex.courseCode), dl);
+    for(const key of [normCode(ex.classCode),normCode(ex.courseCode)]) {
+      if(key) examByKey.set(key,Math.min(dl,examByKey.get(key)??Infinity));
     }
   }
 
-  const candidateCourses = courses.filter(
-    (c) => !c.excludedFromGpa && !c.specialGrade && (!c.locked || c.status !== "official")
-  );
-  const fallbackCourses =
-    candidateCourses.length > 0
-      ? candidateCourses
-      : courses.filter((c) => !c.excludedFromGpa && !c.specialGrade);
-
+  const fallbackCourses = courses.filter(c=>!c.courseExempt && !c.specialGrade && c.status!=="official");
   if (fallbackCourses.length === 0) {
     return {
       sessions: [...existingLockedSessions],
@@ -320,9 +341,12 @@ export function generateDeterministicStudyPlan(params: {
     .sort((a, b) => b.priorityScore - a.priorityScore);
 
   const modeFactor = mode === "relaxed" ? 0.7 : mode === "sprint" ? 1.0 : 0.85;
-  const sessionBlockMins = mode === "relaxed" ? 50 : mode === "sprint" ? 90 : 75;
-  const dailyBudgetMins = Math.max(50, Math.round(freeHoursPerDay * 60 * modeFactor));
-  const ranges = getWindowRanges(preferredWindows);
+  const sessionBlockMins = Math.max(10,Math.min(120,Math.round(params.sessionMinutes ?? 25)));
+  const breakMinutes = Math.max(0,Math.min(60,Math.round(params.breakMinutes ?? 5)));
+  const limit = Math.max(1,Math.min(40,Math.round(params.maxSessions ?? 12)));
+  const dailyBudgetMins = Math.min(freeHoursPerDay*60, Math.max(sessionBlockMins,Math.floor(freeHoursPerDay * 60 * modeFactor)));
+  const ranges: Array<[number,number]> = params.windowStart && params.windowEnd
+    ? [[timeToMinutes(params.windowStart),timeToMinutes(params.windowEnd)]] : getWindowRanges(preferredWindows);
 
   const sessions: StudySessionSlot[] = [...existingLockedSessions];
   let courseCursor = 0;
@@ -338,16 +362,17 @@ export function generateDeterministicStudyPlan(params: {
     const lockedToday = sessions.filter((s) => s.dayOfWeek === day);
     let usedToday = lockedToday.reduce((sum, s) => sum + s.durationMinutes, 0);
 
-    // Relaxed mode takes Sunday light/off unless sprint
-    if (mode === "relaxed" && day === 7) continue;
-
+    const date = weekDates[day];
+    // Học Lịch does not provide reliable end times. Reserve the entire event day.
+    if(date<todayVn || params.restDays?.includes(day) || examDeadlines.some(e=>!e.done && e.date===date)) continue;
+    const remaining = ranked.filter(r=>r.daysToExam===null || r.daysToExam>daysBetweenIso(todayVn,date));
+    if (!remaining.length) continue;
+    let count = lockedToday.length;
     for (const [winStart, winEnd] of ranges) {
-      if (usedToday + 50 > dailyBudgetMins) break;
-
-      for (let cursor = winStart; cursor + 50 <= winEnd; cursor += sessionBlockMins + 15) {
-        if (usedToday + 50 > dailyBudgetMins) break;
-        const dur = Math.min(sessionBlockMins, dailyBudgetMins - usedToday, winEnd - cursor);
-        if (dur < 50) break;
+      const first = date===todayVn ? Math.max(winStart,params.nowMinutes??0) : winStart;
+      for (let cursor = first; cursor + sessionBlockMins <= winEnd; cursor += 5) {
+        const dur = sessionBlockMins;
+        if (usedToday + dur > dailyBudgetMins || count>=limit) break;
 
         const conflictBlocked = checkSlotConflict({
           dayOfWeek: day,
@@ -362,11 +387,11 @@ export function generateDeterministicStudyPlan(params: {
         const overlapExisting = sessions.some(
           (s) =>
             s.dayOfWeek === day &&
-            intervalsOverlap(cursor, cursor + dur, timeToMinutes(s.startTime), timeToMinutes(s.endTime))
+            intervalsOverlap(cursor, cursor + dur + breakMinutes, timeToMinutes(s.startTime), timeToMinutes(s.endTime)+breakMinutes)
         );
         if (overlapExisting) continue;
 
-        const picked = ranked[courseCursor % ranked.length];
+        const picked = remaining[courseCursor % remaining.length];
         const focusIdx = (day + courseCursor) % focusRotation.length;
         const focus =
           picked.daysToExam !== null && picked.daysToExam <= 5
@@ -374,8 +399,7 @@ export function generateDeterministicStudyPlan(params: {
             : focusRotation[focusIdx];
         courseCursor++;
 
-        const pomodoroCount = Math.max(1, Math.round(dur / 25));
-        const breakMinutes = pomodoroCount >= 3 ? 15 : 5;
+        const pomodoroCount = 1;
 
         sessions.push({
           id: `st_${day}_${cursor}_${picked.course.courseCode}`,
@@ -397,7 +421,9 @@ export function generateDeterministicStudyPlan(params: {
           completedPomodoros: 0,
           status: "planned",
         });
+        count++;
         usedToday += dur;
+        cursor += dur + breakMinutes - 5;
       }
     }
   }

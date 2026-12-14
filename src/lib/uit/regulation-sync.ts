@@ -17,114 +17,14 @@
 
 import { createHash } from "crypto";
 import {
-  INITIAL_VERIFIED_CHECK_DATE,
   isOfficialUitUrl,
-  KNOWLEDGE_DATA_VERSION,
   VERIFIED_UIT_REGULATIONS,
   type VerificationStatus,
   type VerifiedRegulationRecord,
 } from "./source-registry";
 
-export const DEFAULT_SYNC_INTERVAL_DAYS = 7;
-
-export type SyncUpdateKind = "metadata_update" | "academic_rule_update";
-
-export interface SourceCheckCacheEntry {
-  url: string;
-  etag?: string;
-  lastModified?: string;
-  contentHash?: string;
-  lastCheckedAt: string;
-  httpStatus?: number;
-  changed: boolean;
-  error?: string;
-}
-
-export interface PendingRegulationReviewItem {
-  id: string;
-  documentNumber: string;
-  title: string;
-  sourceUrl: string;
-  detectedAt: string;
-  updateKind: SyncUpdateKind;
-  status: "PENDING_VERIFICATION" | "CONFLICTING";
-  reason: string;
-  diffSummary: string;
-  proposedRule?: Partial<VerifiedRegulationRecord>;
-}
-
-export interface KnowledgeVersionSnapshot {
-  version: string;
-  activatedAt: string;
-  summary: string;
-  regulationCount: number;
-  regulations: VerifiedRegulationRecord[];
-}
-
-export interface KnowledgeSyncState {
-  activeVersion: string;
-  syncIntervalDays: number;
-  lastCheckedAt: string | null;
-  lastSyncStatus: "never_checked" | "up_to_date" | "updates_detected" | "pending_review" | "partial_error";
-  schedulerMode: "lazy_and_manual_free_tier";
-  schedulerNote: string;
-  sourceCache: Record<string, SourceCheckCacheEntry>;
-  pendingReview: PendingRegulationReviewItem[];
-  history: Array<{
-    timestamp: string;
-    fromVersion: string;
-    toVersion: string;
-    action: "sync_check" | "metadata_update" | "rule_activated" | "pending_review" | "rollback";
-    summary: string;
-  }>;
-  previousSnapshots: KnowledgeVersionSnapshot[];
-}
-
-export function createInitialKnowledgeSyncState(): KnowledgeSyncState {
-  return {
-    activeVersion: KNOWLEDGE_DATA_VERSION,
-    syncIntervalDays: DEFAULT_SYNC_INTERVAL_DAYS,
-    lastCheckedAt: null, // Honest: never claims "Đã cập nhật mới nhất" before an actual runtime check
-    lastSyncStatus: "never_checked",
-    schedulerMode: "lazy_and_manual_free_tier",
-    schedulerNote:
-      "Sử dụng cơ chế làm mới theo chu kỳ lười (lazy refresh mỗi 7 ngày khi cache hết hạn) kết hợp kiểm tra thủ công — không yêu cầu gói trả phí hay cron ngoài giới hạn Free Tier.",
-    sourceCache: {},
-    pendingReview: [
-      {
-        id: "pending_513_2026",
-        documentNumber: "513/QĐ-ĐHCNTT",
-        title: "Sửa đổi, bổ sung quy định công nhận tín chỉ (08/05/2026)",
-        sourceUrl: "https://portal.uit.edu.vn/van-ban-bieu-mau?issuer=cap_truong",
-        detectedAt: INITIAL_VERIFIED_CHECK_DATE,
-        updateKind: "academic_rule_update",
-        status: "PENDING_VERIFICATION",
-        reason:
-          "Văn bản chưa công khai file PDF ngoài portal nội bộ; cần người dùng tải lên bản PDF hợp lệ hoặc xác minh khi có nguồn công khai.",
-        diffSummary: "Chờ đối chiếu điều khoản sửa đổi đối với QĐ 412/QĐ-ĐHCNTT.",
-      },
-    ],
-    history: [
-      {
-        timestamp: `${INITIAL_VERIFIED_CHECK_DATE}T00:00:00.000Z`,
-        fromVersion: "UIT-2025.0",
-        toVersion: KNOWLEDGE_DATA_VERSION,
-        action: "rule_activated",
-        summary:
-          "Khởi tạo Thiên Cơ Đạo Tàng V2026: xác minh 790/QĐ, 1393/QĐ, 1342/QĐ-ĐHQG, 412/QĐ, 1451/QĐ, 1032/QĐ, 956/QĐ (ngoại ngữ K2026+), 1038/QĐ, CTĐT KHMT K21 (2026).",
-      },
-    ],
-    previousSnapshots: [],
-  };
-}
-
-export function isSyncCacheExpired(state: KnowledgeSyncState, nowMs: number = Date.now()): boolean {
-  if (!state.lastCheckedAt) return true;
-  const lastMs = Date.parse(state.lastCheckedAt);
-  if (!Number.isFinite(lastMs)) return true;
-  const intervalMs = Math.max(1, state.syncIntervalDays || DEFAULT_SYNC_INTERVAL_DAYS) * 86_400_000;
-  return nowMs - lastMs >= intervalMs;
-}
+export * from "./sync-state";
+import {isSyncCacheExpired, type KnowledgeSyncState, type SourceCheckCacheEntry, type PendingRegulationReviewItem, type SyncUpdateKind} from "./sync-state";
 
 export function sha256Text(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
@@ -258,32 +158,32 @@ export async function runRegulationSyncCheck(params: {
     params.targetUrls ??
     Array.from(
       new Set(
-        VERIFIED_UIT_REGULATIONS.map((r) => r.documentPage ?? r.sourceUrl).filter(
+        ["https://portal.uit.edu.vn/van-ban-bieu-mau?issuer=cap_truong", ...VERIFIED_UIT_REGULATIONS.map(r=>r.sourceUrl ?? r.documentPage)].filter(
           (u): u is string => Boolean(u && isOfficialUitUrl(u))
         )
       )
     )
-  ).slice(0, 8); // Bounded targeted check — never crawls entire UIT website
+  ).filter(isOfficialUitUrl).slice(0, 14); // Bounded targeted check — never crawls entire UIT website
 
   const fetcher = params.fetchImpl ?? fetch;
   const nextCache: Record<string, SourceCheckCacheEntry> = { ...params.state.sourceCache };
   const changedUrls: string[] = [];
   const unreachableUrls: string[] = [];
 
-  for (const url of urls) {
-    if (!isOfficialUitUrl(url)) continue;
+  async function check(url: string) {
+    if (!isOfficialUitUrl(url)) return;
     const prev = nextCache[url];
     const headers: Record<string, string> = {
-      "User-Agent": "ThienCoDaoTang-UIT-AcademicSync/2026.1 (read-only metadata check)",
+      "User-Agent": "ThienCoDaoTang-UIT-AcademicSync/2026.2 (read-only metadata check)",
     };
     if (prev?.etag) headers["If-None-Match"] = prev.etag;
     if (prev?.lastModified) headers["If-Modified-Since"] = prev.lastModified;
 
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8_000);
+      const timer = setTimeout(() => controller.abort(), 3_000);
       const res = await fetcher(url, {
-        method: "HEAD",
+        method: "HEAD", redirect: "error", cache: "no-store",
         headers,
         signal: controller.signal,
       }).finally(() => clearTimeout(timer));
@@ -297,7 +197,7 @@ export async function runRegulationSyncCheck(params: {
           changed: false,
           error: undefined,
         };
-        continue;
+        return;
       }
 
       if (!res.ok) {
@@ -310,13 +210,33 @@ export async function runRegulationSyncCheck(params: {
           changed: false,
           error: `HTTP ${res.status}`,
         };
-        continue;
+        return;
       }
 
       const etag = res.headers.get("etag") ?? undefined;
       const lastModified = res.headers.get("last-modified") ?? undefined;
       const contentLength = res.headers.get("content-length") ?? "";
-      const metaHash = sha256Text(`${etag ?? ""}|${lastModified ?? ""}|${contentLength}`);
+      let metaHash = sha256Text(`${etag ?? ""}|${lastModified ?? ""}|${contentLength}`);
+      if (!etag && !lastModified) {
+        // Compare bytes when a server provides no validators. Bound download and memory.
+        const doc = await fetcher(url,{method:"GET",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(4500)});
+        if(!doc.ok || !doc.body) throw new Error("Không lấy được tài liệu.");
+        const hash = createHash("sha256");
+        const reader = doc.body.getReader();
+        let length = 0;
+        while(true) {
+          const part = await reader.read();
+          if(part.done) break;
+          length += part.value.byteLength;
+          if(length>4*1024*1024){
+            await reader.cancel();
+            throw new Error("Tài liệu vượt giới hạn kiểm tra.");
+          }
+          hash.update(part.value);
+        }
+        if(!length) throw new Error("Tài liệu rỗng.");
+        metaHash = hash.digest("hex");
+      }
 
       const isChanged = Boolean(prev?.contentHash && prev.contentHash !== metaHash);
       if (isChanged) {
@@ -345,10 +265,12 @@ export async function runRegulationSyncCheck(params: {
     }
   }
 
+  for(let i=0;i<urls.length;i+=4) await Promise.all(urls.slice(i,i+4).map(check));
+
   let nextStatus: KnowledgeSyncState["lastSyncStatus"] = "up_to_date";
   if (changedUrls.length > 0) {
     nextStatus = "updates_detected";
-  } else if (unreachableUrls.length > 0 && unreachableUrls.length === urls.length) {
+  } else if (unreachableUrls.length > 0) {
     nextStatus = "partial_error";
   } else if (params.state.pendingReview.length > 0) {
     nextStatus = "pending_review";
@@ -366,7 +288,7 @@ export async function runRegulationSyncCheck(params: {
         detectedAt: nowIso,
         updateKind: "academic_rule_update",
         status: "PENDING_VERIFICATION",
-        reason: "Header ETag/Last-Modified/Content-Length thay đổi so với lần kiểm tra trước.",
+        reason: "Thông tin HTTP hoặc mã băm nội dung thay đổi so với lần kiểm tra trước.",
         diffSummary: `Cần đối chiếu cập nhật mới tại ${url} trước khi kích hoạt phiên bản quy chế mới.`,
       });
     }

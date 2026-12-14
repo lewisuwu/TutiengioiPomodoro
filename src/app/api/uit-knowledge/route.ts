@@ -1,6 +1,6 @@
+import { mergePreferences } from "@/lib/mergePreferences";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import { parsePreferences } from "@/lib/realms";
 import {
   buildKnowledgeStatusSummary,
@@ -49,15 +49,10 @@ export async function GET(request: Request) {
       });
       if (!result.skippedBecauseFresh) {
         knowledge = { ...knowledge, syncState: result.nextState };
-        await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            preferences: JSON.stringify({
+        await mergePreferences(user, {
               ...prefs,
               academicKnowledge: knowledge,
-            }),
-          },
-        });
+            });
       }
     }
 
@@ -116,15 +111,10 @@ export async function POST(request: Request) {
         ...knowledge,
         syncState: checkResult.nextState,
       };
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          preferences: JSON.stringify({
+      await mergePreferences(user, {
             ...prefs,
             academicKnowledge: knowledge,
-          }),
-        },
-      });
+          });
       const summary = buildKnowledgeStatusSummary({
         profile: knowledge.profile,
         syncState: knowledge.syncState,
@@ -132,7 +122,7 @@ export async function POST(request: Request) {
       });
       return NextResponse.json({
         ok: true,
-        summary,
+        summary, knowledge,
         checkResult: {
           checkedCount: checkResult.checkedCount,
           changedUrls: checkResult.changedUrls,
@@ -184,15 +174,10 @@ export async function POST(request: Request) {
         ...knowledge,
         profile: nextProfile,
       };
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          preferences: JSON.stringify({
+      await mergePreferences(user, {
             ...prefs,
             academicKnowledge: knowledge,
-          }),
-        },
-      });
+          });
       const summary = buildKnowledgeStatusSummary({
         profile: knowledge.profile,
         syncState: knowledge.syncState,
@@ -205,15 +190,10 @@ export async function POST(request: Request) {
       const rb = rollbackKnowledgeVersion(knowledge.syncState);
       if (rb.ok) {
         knowledge = { ...knowledge, syncState: rb.nextState };
-        await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            preferences: JSON.stringify({
+        await mergePreferences(user, {
               ...prefs,
               academicKnowledge: knowledge,
-            }),
-          },
-        });
+            });
       }
       const summary = buildKnowledgeStatusSummary({
         profile: knowledge.profile,
@@ -231,15 +211,10 @@ export async function POST(request: Request) {
           pendingReview: knowledge.syncState.pendingReview.filter((x) => x.id !== body.pendingId),
         },
       };
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          preferences: JSON.stringify({
+      await mergePreferences(user, {
             ...prefs,
             academicKnowledge: knowledge,
-          }),
-        },
-      });
+          });
       const summary = buildKnowledgeStatusSummary({
         profile: knowledge.profile,
         syncState: knowledge.syncState,

@@ -1,5 +1,7 @@
 "use client";
 
+import { RecognitionFields } from "./RecognitionFields";
+import { revisionOf, validProfile } from "@/lib/gpaPersistence";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { getVietnamDateKey, type ExamDeadlineItem } from "@/lib/realms";
 import type { UserProfile } from "@/lib/types";
@@ -8,11 +10,11 @@ import {
   ASSESSMENT_TYPE_LABELS,
   clampScore10,
   classifySafeMergeImportBatch,
-  computeFullGpaReport,
+  computeFullGpaReport, computeCreditDashboard, coursesInScope,
   findDuplicateCourseGroups,
   mergeDuplicateCourseGroups,
   normalizeSemesterLabel,
-  optimizeGpaTarget,
+  optimizeGpaTarget, verifyAiProposedPlan,
   round1,
   UIT_GRADE_TABLE,
   UNCONFIGURED_UIT_WEIGHTS,
@@ -30,7 +32,7 @@ import {
   type PriorityGroup,
 } from "@/lib/multiCoursePriorityEngine";
 import {
-  DAY_LABELS,
+  validateStudySchedule, vietnamMinutes,
   DEFAULT_STUDY_PLANNER_PROFILE,
   type StudyMode,
   type StudyPlannerProfile,
@@ -108,36 +110,8 @@ function getExemptionMode(c: { specialGrade?: UitCourseRecord["specialGrade"]; e
 }
 
 function applyExemptionModeToCourse(prev: UitCourseRecord, mode: ExemptionUiMode): UitCourseRecord {
-  if (mode === "exempt_m") {
-    return {
-      ...prev,
-      specialGrade: "M",
-      excludedFromGpa: true,
-      manualFinal10: null,
-      aiSuggested: false,
-    };
-  }
-  if (mode === "credit_bl") {
-    return {
-      ...prev,
-      specialGrade: "BL",
-      excludedFromGpa: true,
-      manualFinal10: null,
-      aiSuggested: false,
-    };
-  }
-  if (mode === "non_gpa") {
-    return {
-      ...prev,
-      specialGrade: null,
-      excludedFromGpa: true,
-    };
-  }
-  return {
-    ...prev,
-    specialGrade: null,
-    excludedFromGpa: false,
-  };
+  return { ...prev, specialGrade: mode === "exempt_m" ? "M" : mode === "credit_bl" ? "BL" : null,
+    excludedFromGpa: mode !== "gpa" };
 }
 
 export const AcademyHall = React.memo(function AcademyHall({
@@ -155,28 +129,20 @@ export const AcademyHall = React.memo(function AcademyHall({
   const [courses, setCourses] = useState<UitCourseRecord[]>(initialProfile.courses ?? []);
   const [undoStack, setUndoStack] = useState<UitCourseRecord[][]>([]);
   const [targetGpa4, setTargetGpa4] = useState<number>(initialProfile.targetGpa4 ?? 3.6);
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [saveState, setSaveState] = useState<"idle" | "dirty" | "saving" | "saved" | "error" | "commitError" | "retry">("idle");
+  const [saveError, setSaveError] = useState("");
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(initialProfile.updatedAt ?? null);
-  const lastLocalUpdatedAtRef = useRef<string | null>(initialProfile.updatedAt ?? null);
-  const [scope, setScope] = useState<GpaScopeType>("dtbc");
+  const revision = useRef(revisionOf(user.preferences.gpaProfile));
+  const pending = useRef<UitGpaProfile | null>(null);
+  const queue = useRef(Promise.resolve());
+  const [scope, changeScope] = useState<GpaScopeType>(initialProfile.scope ?? "dtbc");
+  const cacheKey = "academy-draft-v3:" + user.id;
+  const [recovery, setRecovery] = useState<UitGpaProfile | null>(null);
   const [subTab, setSubTab] = useState<"grades" | "weights" | "optimizer" | "planner" | "advisor">("grades");
   const [activePlanId, setActivePlanId] = useState<"safe" | "balanced" | "breakthrough">("balanced");
-  const [gradeViewMode, setGradeViewMode] = useState<"excel" | "cards">("excel");
+  const [gradeViewMode, changeView] = useState<"excel" | "cards">(initialProfile.gradeViewMode ?? "excel");
   const [expandedCourseId, setExpandedCourseId] = useState<string | null>(null);
   const [showUitScale, setShowUitScale] = useState(false);
-
-  // Sync if server gpaProfile updates externally (e.g., cross-tab sync or fresh fetchAll)
-  React.useEffect(() => {
-    const serverProfile = user.preferences.gpaProfile;
-    if (!serverProfile || !serverProfile.updatedAt) return;
-    if (serverProfile.updatedAt === lastLocalUpdatedAtRef.current) return;
-    lastLocalUpdatedAtRef.current = serverProfile.updatedAt;
-    setCourses(serverProfile.courses ?? []);
-    if (typeof serverProfile.targetGpa4 === "number" && Number.isFinite(serverProfile.targetGpa4)) {
-      setTargetGpa4(serverProfile.targetGpa4);
-    }
-    setLastSavedAt(serverProfile.updatedAt);
-  }, [user.preferences.gpaProfile]);
 
   // Study Planner state
   const [studyProfile, setStudyProfile] = useState<StudyPlannerProfile>(
@@ -194,9 +160,17 @@ export const AcademyHall = React.memo(function AcademyHall({
   const [newClassCode, setNewClassCode] = useState("");
   const [newName, setNewName] = useState("");
   const [newCredits, setNewCredits] = useState(4);
+  const [recognition, setRecognition] = useState<Parameters<typeof RecognitionFields>[0]["course"]>({courseCode:"",credits:0,locked:false});
   const [newExcluded, setNewExcluded] = useState(false);
 
-  // Multi-image / batch transcript import state (V1.1 ADD-ONLY default)
+  // SAFE MERGE keeps the original queue until the server acknowledges the transaction.
+  const commitGuard = useRef(false);
+  const analysisGuard = useRef(false);
+  const previewUrls = useRef(new Set<string>());
+  React.useEffect(() => {
+    const urls = previewUrls.current;
+    return () => { for (const url of urls) URL.revokeObjectURL(url); };
+  }, []);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [queuedImportFiles, setQueuedImportFiles] = useState<Array<{ id: string; file: File; previewUrl?: string }>>([]);
@@ -208,45 +182,137 @@ export const AcademyHall = React.memo(function AcademyHall({
   const [overwriteConflictIds, setOverwriteConflictIds] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const defaultAcademicSemester = useMemo(
-    () =>
-      normalizeSemesterLabel(
-        user.preferences.academicKnowledge?.profile.semester || newSemester || "HK1 2026-2027",
-        "HK1 2026-2027"
-      ),
-    [user.preferences.academicKnowledge?.profile.semester, newSemester]
-  );
+  const confirmedProfile = user.preferences.academicKnowledge?.profile;
+  const defaultAcademicSemester = confirmedProfile?.userConfirmed
+    ? normalizeSemesterLabel(confirmedProfile.semester) : "";
+
+  React.useEffect(() => {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
+      if (!draft) return;
+      if (draft.expires < Date.now() || draft.profile?.revision === revision.current) {
+        sessionStorage.removeItem(cacheKey);
+      } else if (validProfile(draft.profile)) {
+        setRecovery(draft.profile);
+        if (draft.base !== revision.current) setSaveError("Xung đột với bản nháp. Hãy đối chiếu trước khi khôi phục.");
+      }
+    } catch { setSaveError("Không đọc được bản nháp trên trình duyệt."); }
+  }, [cacheKey]);
+
+  React.useEffect(() => {
+    const server = user.preferences.gpaProfile;
+    if (!server || revisionOf(server) === revision.current || pending.current || recovery) return;
+    revision.current = revisionOf(server);
+    setCourses(server.courses);
+    setTargetGpa4(server.targetGpa4);
+    setNewSemester(server.activeSemester);
+    changeScope(server.scope ?? "dtbc");
+    changeView(server.gradeViewMode ?? "excel");
+    setLastSavedAt(server.updatedAt ?? null);
+    setUndoStack([]);
+  }, [user.preferences.gpaProfile, recovery]);
+
+  const enqueue = useCallback((profile: UitGpaProfile, immediate: boolean, retry = false) => {
+    pending.current = profile;
+    setSaveError("");
+    setSaveState(retry ? "retry" : immediate ? "saving" : "dirty");
+    const remember = () => {
+      try {
+        sessionStorage.setItem(cacheKey, JSON.stringify({
+          expires: Date.now() + 86400000, base: revision.current, profile,
+        }));
+      } catch { setSaveError("Trình duyệt không cho lưu bản nháp."); }
+    };
+    remember();
+    const run = async () => {
+      if (pending.current !== profile) return false;
+      if (!retry) setSaveState("saving");
+      remember();
+      try {
+        await onUpdatePreferences({ gpaProfile: profile, baseRevision: revision.current }, true);
+        revision.current = revisionOf(profile);
+        if (pending.current === profile) {
+          pending.current = null;
+          setLastSavedAt(profile.updatedAt ?? null);
+          setSaveState("saved");
+          try {
+            if (JSON.parse(sessionStorage.getItem(cacheKey) || "null")?.profile?.revision === profile.revision) {
+              sessionStorage.removeItem(cacheKey);
+            }
+          } catch { setSaveError("Không dọn được bản nháp đã lưu."); }
+        }
+        return true;
+      } catch (error) {
+        if (pending.current === profile) {
+          setSaveState("error");
+          setSaveError(error instanceof Error ? error.message : "Lỗi kết nối.");
+        }
+        return false;
+      }
+    };
+    const delay = immediate ? Promise.resolve() : new Promise<void>(resolve => setTimeout(resolve, 275));
+    const task = queue.current.then(() => delay).then(run);
+    queue.current = task.then(() => undefined);
+    return task;
+  }, [cacheKey, onUpdatePreferences]);
+
+  // A preview is never an autosave draft. Drain older edits first. On failure,
+  // only the explicit confirmation action may resubmit these imported grades.
+  const commitPreview = useCallback((profile: UitGpaProfile) => {
+    const submit = async () => {
+      if (pending.current) {
+        setSaveError("Hãy lưu các chỉnh sửa trước khi xác nhận bảng điểm.");
+        return false;
+      }
+      setSaveState("saving");
+      setSaveError("");
+      try {
+        await onUpdatePreferences({ gpaProfile: profile, baseRevision: revision.current }, true);
+        revision.current = revisionOf(profile);
+        setLastSavedAt(profile.updatedAt ?? null);
+        setSaveState("saved");
+        return true;
+      } catch (error) {
+        setSaveState("commitError");
+        setSaveError(error instanceof Error ? error.message : "Lỗi kết nối.");
+        return false;
+      }
+    };
+    const task = queue.current.then(submit);
+    queue.current = task.then(() => undefined);
+    return task;
+  }, [onUpdatePreferences]);
 
   const persistProfile = useCallback(
-    async (nextCourses: UitCourseRecord[], nextTarget: number, nextSemester?: string): Promise<boolean> => {
-      const savedIso = new Date().toISOString();
-      lastLocalUpdatedAtRef.current = savedIso;
-      const profile: UitGpaProfile = {
+    (nextCourses: UitCourseRecord[], nextTarget: number, nextSemester?: string, immediate = false,
+      options?: Pick<UitGpaProfile, "scope" | "gradeViewMode">): Promise<boolean> =>
+      (immediate ? commitPreview : enqueue)({
         targetGpa4: nextTarget,
         activeSemester: nextSemester ?? newSemester,
         courses: nextCourses,
-        updatedAt: savedIso,
-      };
-      setSaveState("saving");
-      try {
-        await onUpdatePreferences({ gpaProfile: profile }, true);
-        setSaveState("saved");
-        setLastSavedAt(savedIso);
-        return true;
-      } catch {
-        setSaveState("error");
-        return false;
-      }
-    },
-    [onUpdatePreferences, newSemester]
+        scope, gradeViewMode, ...options,
+        revision: crypto.randomUUID(),
+        updatedAt: new Date().toISOString(),
+      }, immediate),
+    [enqueue, commitPreview, newSemester, scope, gradeViewMode]
   );
+
+  function setScope(next: GpaScopeType) {
+    changeScope(next);
+    void persistProfile(courses, targetGpa4, undefined, false, { scope: next });
+  }
+  function setGradeViewMode(value: React.SetStateAction<"excel" | "cards">) {
+    const next = typeof value === "function" ? value(gradeViewMode) : value;
+    changeView(next);
+    void persistProfile(courses, targetGpa4, undefined, false, { gradeViewMode: next });
+  }
 
   const persistStudyProfile = useCallback(
     (next: StudyPlannerProfile) => {
       setStudyProfile(next);
-      void onUpdatePreferences({ studyPlannerProfile: next });
+      void onUpdatePreferences({ studyPlannerProfile: next },true).catch(()=>onNotify("Chưa lưu được lịch vào tài khoản. Hãy thử lại."));
     },
-    [onUpdatePreferences]
+    [onUpdatePreferences,onNotify]
   );
 
   const todayVn = getVietnamDateKey();
@@ -296,10 +362,8 @@ export const AcademyHall = React.memo(function AcademyHall({
   );
   const activeStrategy = strategyReport.strategies[activePlanId];
 
-  const visibleCourses = useMemo(() => {
-    if (scope === "cumulative" || scope === "dtbc" || scope === "dtbctl") return courses;
-    return courses.filter((c) => (c.semester.trim() || "HK hiện tại") === scope);
-  }, [courses, scope]);
+  const visibleCourses = useMemo(()=>coursesInScope(courses, scope), [courses,scope]);
+  const credits = useMemo(()=>computeCreditDashboard(courses,scope),[courses,scope]);
 
   // Link courses to Thiên Đạo Học Lịch exam deadlines by classCode or courseCode
   const examByCourseKey = useMemo(() => {
@@ -324,10 +388,35 @@ export const AcademyHall = React.memo(function AcademyHall({
   }
 
   function updateCourse(id: string, updater: (prev: UitCourseRecord) => UitCourseRecord) {
-    setCourses((prev) => {
-      const next = prev.map((c) => (c.id === id ? updater(c) : c));
-      persistProfile(next, targetGpa4);
-      return next;
+    const next = courses.map(c=>{
+      if(c.id!==id) return c;
+      const edited = updater(c);
+      if((edited.recognizedCredits??0)>edited.credits) {
+        onNotify("Hãy chỉnh số tín chỉ công nhận trước khi giảm tín chỉ của môn.");
+        return c;
+      }
+      if(edited.customComponents && c.scores!==edited.scores) {
+        edited.customComponents = edited.customComponents.map(item=>{
+          const key = item.id as keyof CourseComponentScores;
+          return Object.hasOwn(edited.scores,key) && c.scores[key]!==edited.scores[key] ? {...item,score:edited.scores[key]} : item;
+        });
+      }
+      return edited;
+    });
+    setCourses(next);
+    void persistProfile(next, targetGpa4);
+  }
+
+  function extraFields(c: UitCourseRecord) {
+    return c.customComponents?.filter(item=>!Object.hasOwn(c.scores,item.id)).map(item=>{
+      const hint = activeProposalByCourseId.get(c.id)?.missingComponents.find(m=>m.key===item.id && m.feasible);
+      return <label key={item.id} style={{display:"block"}}>{item.name} ({item.weight}%)
+        <input type="number" className="input" min={0} max={10} step={0.5} disabled={c.locked || !!item.subItems?.length}
+          placeholder={hint?.neededScore?.toString() ?? "—"} value={item.score ?? ""}
+          onChange={e=>{
+            const score = e.target.value==="" ? null : clampScore10(Number(e.target.value));
+            updateCourse(c.id,prev=>({...prev,customComponents:prev.customComponents?.map(it=>it.id===item.id?{...it,score}:it)}));
+          }}/></label>
     });
   }
 
@@ -336,14 +425,22 @@ export const AcademyHall = React.memo(function AcademyHall({
     const code = newCode.trim().toUpperCase();
     const name = newName.trim();
     if (!code || !name) return;
-    const sem = newSemester.trim() || "HK1 2025-2026";
+    const sem = newSemester.trim() || defaultAcademicSemester;
+    if (!sem || !Number.isInteger(Number(newCredits))) return onNotify("Cần học kỳ và số tín chỉ hợp lệ.");
+    if (courses.some(c=>normalizeCode(c.courseCode)===normalizeCode(code) &&
+        normalizeCode(c.classCode)===normalizeCode(newClassCode) && normalizeSemesterLabel(c.semester,defaultAcademicSemester)===normalizeSemesterLabel(sem,defaultAcademicSemester))) {
+      onNotify("Môn và lớp đã có trong học kỳ này. Hãy sửa dòng hiện có.");
+      return;
+    }
+    if((recognition.recognizedCredits??0)>newCredits) return onNotify("Số tín chỉ công nhận vượt quá tín chỉ học phần.");
     const entry: UitCourseRecord = {
+      ...recognition,
       id: makeId("crs"),
-      semester: sem,
+      semester: normalizeSemesterLabel(sem,defaultAcademicSemester)||sem,
       courseCode: code.slice(0, 24),
       classCode: newClassCode.trim().toUpperCase().slice(0, 40) || undefined,
       name: name.slice(0, 120),
-      credits: Math.max(1, Math.min(10, Math.round(Number(newCredits) || 3))),
+      credits: Math.max(0, Math.min(12, Math.round(Number(newCredits)))),
       status: "pending",
       locked: false,
       excludedFromGpa: newExcluded,
@@ -360,6 +457,7 @@ export const AcademyHall = React.memo(function AcademyHall({
     setNewClassCode("");
     setNewName("");
     setNewExcluded(false);
+    setRecognition({courseCode:"",credits:0,locked:false});
     setShowAddForm(false);
     onNotify(`Đã thêm môn ${entry.courseCode} — ${entry.name} (hãy cấu hình tỷ trọng ở tab Tỷ trọng học phần).`);
   }
@@ -371,25 +469,25 @@ export const AcademyHall = React.memo(function AcademyHall({
       return;
     }
     const existingKeys = new Set(
-      courses.flatMap((c) => [normalizeCode(c.classCode), normalizeCode(c.courseCode)].filter(Boolean))
+      courses.filter(c=>normalizeSemesterLabel(c.semester,defaultAcademicSemester)===normalizeSemesterLabel(newSemester,defaultAcademicSemester)).flatMap((c) => [normalizeCode(c.classCode), normalizeCode(c.courseCode)].filter(Boolean))
     );
     const added: UitCourseRecord[] = [];
     for (const ex of deadlines) {
       if (ex.kind === "event") continue;
       const clsKey = normalizeCode(ex.classCode);
       const codeKey = normalizeCode(ex.courseCode);
-      if ((clsKey && existingKeys.has(clsKey)) || (codeKey && existingKeys.has(codeKey))) continue;
+      if (clsKey ? existingKeys.has(clsKey) : (codeKey && existingKeys.has(codeKey))) continue;
       const courseCode = (ex.courseCode || ex.classCode || ex.name.slice(0, 10)).trim().toUpperCase().slice(0, 24);
       if (!courseCode) continue;
       existingKeys.add(normalizeCode(courseCode));
       if (clsKey) existingKeys.add(clsKey);
       added.push({
         id: makeId("cal"),
-        semester: newSemester.trim() || "HK1 2025-2026",
+        semester: newSemester.trim() || "HK hiện tại",
         courseCode,
         classCode: ex.classCode?.trim().toUpperCase() || undefined,
         name: ex.name.trim().slice(0, 120),
-        credits: 3,
+        credits: 0,
         status: "pending",
         locked: false,
         weights: { ...UNCONFIGURED_WEIGHTS },
@@ -403,13 +501,15 @@ export const AcademyHall = React.memo(function AcademyHall({
       onNotify("Tất cả môn trong Thiên Đạo Học Lịch đã có sẵn trong Thiên Cơ Các.");
       return;
     }
+    if(!window.confirm("Thêm các lớp vào "+newSemester+" với 0 TC chờ bạn xác nhận?\n"+added.map(c=>c.classCode||c.courseCode).join(", "))) return;
     const next = [...courses, ...added];
     setCourses(next);
     persistProfile(next, targetGpa4);
-    onNotify(`Đã đồng bộ ${added.length} môn từ Thiên Đạo Học Lịch (không cần nhập lại).`);
+    onNotify(`Đã đồng bộ ${added.length} môn từ Thiên Đạo Học Lịch (hãy xác nhận số tín chỉ trước khi tính GPA).`);
   }
 
   function handleDeleteCourse(id: string) {
+    if (!window.confirm("Xóa học phần và các điểm đã lưu của dòng này?")) return;
     const next = courses.filter((c) => c.id !== id);
     setCourses(next);
     persistProfile(next, targetGpa4);
@@ -423,63 +523,37 @@ export const AcademyHall = React.memo(function AcademyHall({
 
   const handleApplyPlan = useCallback(
     (proposals: OptimizerCourseProposal[], planTitle: string) => {
-      const byId = new Map(proposals.map((p) => [p.courseId, p]));
-      const appliedCount = courses.filter(
-        (c) => byId.has(c.id) && !c.locked && c.status !== "official"
-      ).length;
-      if (appliedCount === 0) {
-        onNotify("Không có môn chưa khóa nào để áp dụng.");
-        return;
-      }
-      setUndoStack((prev) => [...prev.slice(-9), courses]);
-      const next = courses.map((c) => {
-        const prop = byId.get(c.id);
-        if (!prop || c.locked || c.status === "official") return c;
-        const nextScores = { ...c.scores };
-        let nextCustom = c.customComponents;
-        if (prop.hasValidWeights && prop.missingComponents.length > 0) {
-          if (Array.isArray(c.customComponents) && c.customComponents.length > 0) {
-            const needById = new Map(prop.missingComponents.map((m) => [m.key, m.neededScore]));
-            nextCustom = c.customComponents.map((comp) => {
-              const need = needById.get(comp.id);
-              if (comp.score === null && need !== null && need !== undefined && need <= 10) {
-                return { ...comp, score: round1(clampScore10(need)) };
-              }
-              return comp;
-            });
-          } else {
-            for (const mc of prop.missingComponents) {
-              const k = mc.key as keyof CourseComponentScores;
-              if (k in nextScores && nextScores[k] === null && mc.neededScore !== null && mc.neededScore <= 10) {
-                nextScores[k] = round1(clampScore10(mc.neededScore));
-              }
-            }
-          }
-        }
-        return {
-          ...c,
-          status: "projected" as const,
-          scores: nextScores,
-          customComponents: nextCustom,
-          manualFinal10: round1(clampScore10(prop.targetScore10)),
-          targetScore10: round1(clampScore10(prop.targetScore10)),
-          aiSuggested: true,
-          proposedPlanLabel: planTitle,
-        };
-      });
+      const knownPlan = optimizer.plans.find(plan=>plan.meetsTarget && plan.proposals.length===proposals.length &&
+        plan.proposals.every(p=>proposals.some(q=>q.courseId===p.courseId && q.targetScore10===p.targetScore10)));
+      const checked = knownPlan ? null : verifyAiProposedPlan({courses, scope, proposed:proposals});
+      const verified = knownPlan ?? (checked && checked.validProposals.length===proposals.length &&
+        checked.verifiedRawGpa4!=null && checked.verifiedRawGpa4>=targetGpa4 ? {proposals:checked.validProposals} : null);
+      if (!verified) return onNotify("Phương án chưa đạt mục tiêu hoặc dữ liệu đã thay đổi. Hãy tính lại.");
+      const byId = new Map(verified.proposals.map(p=>[p.courseId,p]));
+      const changes = courses.filter(c=>byId.has(c.id) && !c.locked && c.status!=="official");
+      const appliedCount = changes.length;
+      if (!appliedCount) return onNotify("Không có môn chưa khóa nào để áp dụng.");
+      if (!window.confirm(["Chỉ thay đổi mục tiêu, giữ nguyên điểm đã nhập.",...changes.map(c=>
+        (c.classCode||c.courseCode)+" → "+byId.get(c.id)?.targetScore10)].join("\n"))) return;
+      setUndoStack(prev=>[...prev.slice(-9),courses]);
+      const next = courses.map(c=>changes.includes(c) ? {...c, targetScore10:byId.get(c.id)?.targetScore10, proposedPlanLabel:planTitle} : c);
       setCourses(next);
       persistProfile(next, targetGpa4);
       onNotify(`Đã áp dụng "${planTitle}" cho ${appliedCount} môn dự kiến (giữ nguyên môn đã khóa).`);
     },
-    [courses, persistProfile, targetGpa4, onNotify]
+    [courses, persistProfile, targetGpa4, onNotify, optimizer.plans, scope]
   );
 
   function handleUndoPlan() {
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
-    setCourses(prev);
-    persistProfile(prev, targetGpa4);
+    const restored = courses.map(c=>{
+      const before = prev.find(item=>item.id===c.id);
+      return !before || c.locked || c.status==="official" ? c : {...c,targetScore10:before.targetScore10,proposedPlanLabel:before.proposedPlanLabel};
+    });
+    setCourses(restored);
+    persistProfile(restored, targetGpa4);
     onNotify("Đã hoàn tác phương án điểm vừa áp dụng.");
   }
 
@@ -520,20 +594,32 @@ export const AcademyHall = React.memo(function AcademyHall({
 
   function enqueueImportFiles(incoming: File[]) {
     if (incoming.length === 0) return;
+    if (importPreview || importing || importConsentFiles) {
+      setImportError("Hãy hoàn tất hoặc hủy lần phân tích hiện tại trước khi thêm tệp.");
+      return;
+    }
+    if (queuedImportFiles.length + incoming.length > 10) {
+      setImportError("Tối đa 10 tệp mỗi lần. Chưa thêm các tệp vừa chọn.");
+      return;
+    }
     setImportError(null);
-    setQueuedImportFiles((prev) => {
-      const next = [...prev];
-      for (const f of incoming) {
-        if (next.length >= 10) break;
-        const previewUrl = f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined;
-        next.push({ id: makeId("img"), file: f, previewUrl });
-      }
-      return next;
+    const additions = incoming.map(file => {
+      const previewUrl = /^image\/(png|jpeg|webp)$/.test(file.type) ? URL.createObjectURL(file) : undefined;
+      if (previewUrl) previewUrls.current.add(previewUrl);
+      return { id: makeId("img"), file, previewUrl };
     });
+    setQueuedImportFiles(prev => [...prev, ...additions]);
+  }
+
+  function releasePreviews() {
+    for (const url of previewUrls.current) URL.revokeObjectURL(url);
+    previewUrls.current.clear();
+    setQueuedImportFiles([]);
   }
 
   async function runTranscriptImportBatch(files: File[], allowAi: boolean) {
-    if (files.length === 0) return;
+    if (files.length === 0 || analysisGuard.current || importPreview) return;
+    analysisGuard.current = true;
     setImporting(true);
     setImportError(null);
     setImportConsentFiles(null);
@@ -556,13 +642,15 @@ export const AcademyHall = React.memo(function AcademyHall({
         setImportConsentNotice(data.notice);
         return;
       }
-      if (data.status === "preview" && Array.isArray(data.courses)) {
+      if (data.status === "preview" && Array.isArray(data.courses) && data.courses.length > 0) {
+        setOverwriteConflictIds([]);
         setImportPreview(data.courses as TranscriptImportRow[]);
         setImportImageCount(Number(data.imageCount) || files.length);
-      }
+      } else setImportError("Không có dòng học phần hợp lệ. Hãy kiểm tra tệp.");
     } catch {
       setImportError("Lỗi kết nối khi đọc tệp bảng điểm.");
     } finally {
+      analysisGuard.current = false;
       setImporting(false);
     }
   }
@@ -580,25 +668,36 @@ export const AcademyHall = React.memo(function AcademyHall({
     [courses, defaultAcademicSemester]
   );
 
-  const handleMergeDuplicates = useCallback(async () => {
-    const { nextCourses, removedCount } = mergeDuplicateCourseGroups(courses, defaultAcademicSemester);
-    if (removedCount === 0) return;
-    const prevCourses = courses;
-    setCourses(nextCourses);
-    const ok = await persistProfile(nextCourses, targetGpa4);
-    if (!ok) {
-      setCourses(prevCourses);
-      onNotify("Không thể lưu hợp nhất bản ghi trùng lên máy chủ. Vui lòng thử lại.");
-      return;
-    }
-    onNotify(`Đã hợp nhất an toàn ${removedCount} bản ghi trùng (bảo toàn điểm & tách riêng LT/TH).`);
-  }, [courses, defaultAcademicSemester, persistProfile, targetGpa4, onNotify]);
-
-  const handleCommitTranscriptPreview = useCallback(async () => {
-    if (!importPreview || importPreview.length === 0 || committingImport) return;
+  async function saveTranscript(next: UitCourseRecord[]) {
+    if (commitGuard.current) return false;
+    commitGuard.current = true;
     setCommittingImport(true);
     setImportError(null);
-    const prevCourses = courses;
+    try {
+      if (!await persistProfile(next, targetGpa4, undefined, true)) {
+        setImportError("Chưa lưu được. Xem lỗi ở trạng thái lưu. Dữ liệu vẫn được giữ để thử lại.");
+        return false;
+      }
+      setCourses(next);
+      return true;
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : "Không thể lưu. Hãy thử lại.");
+      return false;
+    } finally {
+      commitGuard.current = false;
+      setCommittingImport(false);
+    }
+  }
+
+  async function handleMergeDuplicates() {
+    const { nextCourses, removedCount } = mergeDuplicateCourseGroups(courses, defaultAcademicSemester);
+    if (!removedCount || !window.confirm(`Xác nhận hợp nhất ${removedCount} dòng dư theo bản xem trước? Các nhóm xung đột sẽ giữ nguyên.`)) return;
+    if (await saveTranscript(nextCourses)) onNotify(`Đã hợp nhất ${removedCount} dòng dư.`);
+  }
+
+  const needsReview = Boolean(importClassification?.needsReview.length);
+  async function handleCommitTranscriptPreview() {
+    if (!importPreview?.length || commitGuard.current || needsReview) return;
     const { nextCourses, addedCourses, updatedCourseIds, classification } = applySafeMergeImport({
       existingCourses: courses,
       incomingRows: importPreview,
@@ -606,34 +705,15 @@ export const AcademyHall = React.memo(function AcademyHall({
       overwriteConflictIds: new Set(overwriteConflictIds),
       idFactory: (idx) => makeId(`imp${idx}`),
     });
-
-    const ok = await persistProfile(nextCourses, targetGpa4);
-    setCommittingImport(false);
-    if (!ok) {
-      // Keep preview & extracted scores intact so the user can retry!
-      setCourses(prevCourses);
-      setImportError("Không thể lưu lên máy chủ (API save thất bại). Dữ liệu xem trước và điểm đã trích xuất vẫn được giữ nguyên — hãy thử lại.");
-      return;
-    }
-
-    setCourses(nextCourses);
+    if (!await saveTranscript(nextCourses)) return;
     setImportPreview(null);
     setOverwriteConflictIds([]);
-    setQueuedImportFiles([]);
+    releasePreviews();
     setImportImageCount(0);
     onNotify(
-      `SAFE MERGE: Đã thêm ${addedCourses.length} môn mới, bổ sung điểm cho ${updatedCourseIds.length} môn đã có, giữ nguyên ${classification.unchangedRows.length + classification.lockedSkipped.length} môn không đổi.`
+      `SAFE MERGE: Thêm ${addedCourses.length} môn, cập nhật ${updatedCourseIds.length} môn, giữ nguyên ${classification.items.length - addedCourses.length - updatedCourseIds.length} dòng.`
     );
-  }, [
-    importPreview,
-    committingImport,
-    courses,
-    defaultAcademicSemester,
-    overwriteConflictIds,
-    persistProfile,
-    targetGpa4,
-    onNotify,
-  ]);
+  }
 
   function handlePanelPaste(e: React.ClipboardEvent) {
     // Allow consecutive Ctrl+V/Cmd+V image pastes into the Grades tab queue!
@@ -647,10 +727,14 @@ export const AcademyHall = React.memo(function AcademyHall({
         if (file) pasted.push(file);
       }
     }
+    const table = e.clipboardData.getData("text/plain");
+    if (!pasted.length && table && !(e.target as HTMLElement).closest("input,textarea,select,[contenteditable]")) {
+      pasted.push(new File([table], "Bang-diem.txt", { type: "text/plain" }));
+    }
     if (pasted.length > 0) {
       e.preventDefault();
       enqueueImportFiles(pasted);
-      onNotify(`Đã thêm ${pasted.length} ảnh vào hàng đợi import (bấm Phân tích để xem trước ADD-ONLY).`);
+
     }
   }
 
@@ -660,7 +744,7 @@ export const AcademyHall = React.memo(function AcademyHall({
     if (dropped.length === 0) return;
     e.preventDefault();
     enqueueImportFiles(dropped);
-    onNotify(`Đã thêm ${dropped.length} tệp/ảnh vào hàng đợi import.`);
+
   }
 
   const activeProposalByCourseId = useMemo(() => {
@@ -679,27 +763,53 @@ export const AcademyHall = React.memo(function AcademyHall({
       ? report.officialDtbctl
       : scope === "dtbc" || scope === "cumulative"
         ? report.officialDtbc
-        : report.semesters.find((s) => s.semester === scope)?.official ?? report.officialDtbc;
+        : report.semesters.find((s) => s.semester === scope)?.official ?? computeFullGpaReport([]).officialDtbc;
   const activeScopeProjected =
     scope === "dtbctl"
       ? report.projectedDtbctl
       : scope === "dtbc" || scope === "cumulative"
         ? report.projectedDtbc
-        : report.semesters.find((s) => s.semester === scope)?.projected ?? report.projectedDtbc;
+        : report.semesters.find((s) => s.semester === scope)?.projected ?? computeFullGpaReport([]).projectedDtbc;
 
   const activeScopeLabel =
     scope === "dtbctl" ? "ĐTBCTL" : scope === "dtbc" || scope === "cumulative" ? "ĐTBC" : `ĐTBHK (${scope})`;
 
-  const todayDow = ((new Date().getDay() + 6) % 7) + 1;
+  const todayDow = ((new Date(todayVn+"T00:00:00Z").getUTCDay() + 6) % 7) + 1;
   const todayStudySessions = useMemo(
-    () => studyProfile.sessions.filter((s) => s.dayOfWeek === todayDow),
-    [studyProfile.sessions, todayDow]
+    () => studyProfile.sessions.filter((s) => s.dayOfWeek === todayDow && (!s.date || s.date===todayVn)),
+    [studyProfile.sessions, todayDow, todayVn]
+  );
+
+  if (recovery) return (
+    <section className="academy-hall surface" role="alert">
+      <h2>Bản nháp Thiên Cơ Các</h2>
+      <p>{saveError} Máy chủ có {courses.length} môn, mục tiêu {targetGpa4}. Bản nháp có {recovery.courses.length} môn, mục tiêu {recovery.targetGpa4}.</p>
+      <details><summary>Đối chiếu dữ liệu</summary><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify({mayChu: initialProfile, banNhap: recovery}, null, 2)}</pre></details>
+      <button type="button" onClick={() => {
+        if (!window.confirm("Lưu bản nháp thay cho bảng điểm trên máy chủ?")) return;
+        setCourses(recovery.courses);
+        setNewSemester(recovery.activeSemester);
+        setTargetGpa4(recovery.targetGpa4);
+        changeScope(recovery.scope ?? "dtbc");
+        changeView(recovery.gradeViewMode ?? "excel");
+        setRecovery(null);
+        void enqueue({...recovery, revision: crypto.randomUUID(), updatedAt: new Date().toISOString()}, true);
+      }}>Khôi phục bản nháp</button>
+      <button type="button" onClick={() => {
+        sessionStorage.removeItem(cacheKey);
+        setRecovery(null);
+        setSaveError("");
+      }}>Bỏ bản nháp và dùng dữ liệu máy chủ</button>
+    </section>
   );
 
   return (
     <section
       className="academy-hall surface"
       id="academy-hall-section"
+      inert={committingImport}
+      aria-busy={committingImport}
+      tabIndex={0}
       onPaste={handlePanelPaste}
       onDragOver={(e) => {
         if (subTab === "grades") e.preventDefault();
@@ -715,7 +825,7 @@ export const AcademyHall = React.memo(function AcademyHall({
           <div>
             <h2 className="academy-title">Thiên Cơ Các — UIT GPA & AI Quân Sư</h2>
             <p className="academy-subtitle">
-              Quy chế UIT (790/QĐ-ĐHCNTT & 1393/QĐ-ĐHCNTT) · Tách ĐTBHK / ĐTBC / ĐTBCTL · Tối ưu GPA thô · Thời khóa biểu & AI Quân Sư
+              Mô phỏng theo QĐ 790 và 1393 · Hệ 4 chỉ để tham khảo. Đang đối chiếu quy định chuyển tiếp cho từng chương trình khóa 2026.
             </p>
           </div>
         </div>
@@ -763,7 +873,7 @@ export const AcademyHall = React.memo(function AcademyHall({
             id="tab-academy-planner"
           >
             <CalendarClock size={14} />
-            Thời khóa biểu ({studyProfile.sessions.length})
+            Thời khóa biểu ({todayStudySessions.length} hôm nay)
           </button>
           <button
             type="button"
@@ -814,7 +924,7 @@ export const AcademyHall = React.memo(function AcademyHall({
         </div>
 
         <div className="academy-kpi-card">
-          <span className="academy-kpi-label">Trần GPA Tối Đa</span>
+          <span className="academy-kpi-label">{optimizer.theoretical ? "Trần GPA lý thuyết" : "GPA tối đa"}</span>
           <strong className="academy-kpi-val font-mono" id="kpi-max-gpa4">
             {fmtGpa(optimizer.maxPossibleGpa4)}
           </strong>
@@ -822,7 +932,7 @@ export const AcademyHall = React.memo(function AcademyHall({
             Thô tối đa: {fmtGpa(optimizer.maxPossibleRawGpa4, 4)} ·{" "}
             {optimizer.projectedRawGpa4 !== null && optimizer.projectedRawGpa4 >= targetGpa4 - 1e-9
               ? `Đạt mục tiêu ${targetGpa4.toFixed(2)}`
-              : `Còn cách mục tiêu +${Math.max(0, optimizer.gapToTarget).toFixed(2)}`}
+              : optimizer.gapToTarget === null ? "Chưa đủ dữ liệu" : `Còn cách mục tiêu +${Math.max(0, optimizer.gapToTarget).toFixed(2)}`}
           </span>
         </div>
 
@@ -843,13 +953,14 @@ export const AcademyHall = React.memo(function AcademyHall({
               style={{ fontSize: "0.7rem", opacity: 0.85 }}
               title={lastSavedAt ? `Lần lưu DB gần nhất: ${new Date(lastSavedAt).toLocaleString("vi-VN")}` : "Tự động lưu vào tài khoản"}
             >
-              {saveState === "saving"
-                ? "Đang lưu DB…"
-                : saveState === "error"
-                  ? "⚠ Lỗi lưu DB"
-                  : saveState === "saved" || lastSavedAt
-                    ? "✓ Đã lưu DB"
-                    : "Auto-Save sẵn sàng"}
+              <span role="status">{
+                saveState === "dirty" ? "Chưa lưu" : saveState === "retry" ? "Đang thử lại…" :
+                saveState === "saving" ? "Đang lưu…" : (saveState === "error" || saveState === "commitError") ? "Lỗi lưu" :
+                saveState === "saved" || lastSavedAt ? "✓ Đã lưu" : "Sẵn sàng"
+              } {saveError}</span>
+              {saveState === "error" && <button type="button" onClick={() => {
+                if (pending.current) void enqueue(pending.current, true, true);
+              }}>Thử lại</button>}
             </span>
           </span>
           <div className="academy-target-inline">
@@ -857,7 +968,7 @@ export const AcademyHall = React.memo(function AcademyHall({
               type="number"
               min={0}
               max={4}
-              step={0.05}
+              step={0.01}
               value={targetGpa4}
               onChange={(e) => handleTargetChange(Number(e.target.value))}
               className="input font-mono academy-target-input"
@@ -910,9 +1021,9 @@ export const AcademyHall = React.memo(function AcademyHall({
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "8px" }}>
-          <strong style={{ fontSize: "0.86rem" }}>Dashboard Tín Chỉ Tích Lũy (Local Credit Engine)</strong>
+          <strong style={{ fontSize: "0.86rem" }}>Tín chỉ · {activeScopeLabel}</strong>
           <span style={{ fontSize: "0.75rem", opacity: 0.78 }}>
-            Tự động tách tín chỉ miễn/công nhận (M/BL) khỏi mẫu số GPA — không gán A+
+            Chỉ cộng tín chỉ được công nhận khi có xác nhận. M và BL không quy đổi thành điểm.
           </span>
         </div>
         <div
@@ -922,36 +1033,16 @@ export const AcademyHall = React.memo(function AcademyHall({
             gap: "8px",
           }}
         >
-          <div className="academy-kpi-card" style={{ padding: "8px 10px" }}>
-            <span className="academy-kpi-label">Tổng tín chỉ</span>
-            <strong className="academy-kpi-val font-mono" id="credit-total" style={{ fontSize: "1.15rem" }}>
-              {activeStrategy.creditSummary.totalCredits} TC
-            </strong>
-          </div>
-          <div className="academy-kpi-card" style={{ padding: "8px 10px" }}>
-            <span className="academy-kpi-label">Tích lũy chính thức</span>
-            <strong className="academy-kpi-val font-mono" id="credit-official-acc" style={{ fontSize: "1.15rem" }}>
-              {activeStrategy.creditSummary.officialAccumulatedCredits} TC
-            </strong>
-          </div>
-          <div className="academy-kpi-card" style={{ padding: "8px 10px" }}>
-            <span className="academy-kpi-label">Miễn / Công nhận</span>
-            <strong className="academy-kpi-val font-mono" id="credit-exempt" style={{ fontSize: "1.15rem" }}>
-              {activeStrategy.creditSummary.exemptCredits} TC
-            </strong>
-          </div>
-          <div className="academy-kpi-card" style={{ padding: "8px 10px" }}>
-            <span className="academy-kpi-label">Tích lũy dự kiến</span>
-            <strong className="academy-kpi-val font-mono" id="credit-projected-acc" style={{ fontSize: "1.15rem" }}>
-              {activeStrategy.creditSummary.projectedAccumulatedCredits} TC
-            </strong>
-          </div>
-          <div className="academy-kpi-card is-accent" style={{ padding: "8px 10px" }}>
-            <span className="academy-kpi-label">Tín chỉ tính GPA</span>
-            <strong className="academy-kpi-val font-mono" id="credit-gpa-eligible" style={{ fontSize: "1.15rem" }}>
-              {activeStrategy.creditSummary.gpaEligibleCredits} TC
-            </strong>
-          </div>
+          {([
+            ["total","Tổng tín chỉ",credits.listed],["registered","Đăng ký",credits.registered],
+            ["passed","Đã đạt",credits.passed],["exempt","Được công nhận",credits.recognized],
+            ["official-acc","Tích lũy chính thức",credits.accumulated],["projected-acc","Tích lũy dự kiến",credits.predicted],
+            ["pending","Đang học",credits.inProgress],["failed","Chưa đạt",credits.failed],
+            ["gpa-eligible","Tính GPA",credits.eligible],["graded","Đủ điểm chính thức",credits.graded]
+          ] as const).map(([id,label,value])=><div key={id} className="academy-kpi-card" style={{padding:9}}>
+            <span className="academy-kpi-label">{label}</span>
+            <strong id={"credit-"+id} className="academy-kpi-val font-mono" style={{fontSize:"1.15rem"}}>{value} TC</strong>
+          </div>)}
         </div>
       </section>
 
@@ -1048,7 +1139,7 @@ export const AcademyHall = React.memo(function AcademyHall({
               Qua môn (C): {activeStrategy.counts.needPass}
             </span>
             <span className="academy-preset-chip font-mono">
-              Miễn/Khóa (EX): {activeStrategy.counts.exemptCount}
+              Không tham gia GPA: {activeStrategy.counts.exemptCount}
             </span>
           </div>
 
@@ -1161,7 +1252,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                 : `Xem chiến lược chi tiết (${activeStrategy.items.length} môn)`}
             </button>
 
-            {activeStrategy.sourcePlan && activeStrategy.sourcePlan.proposals.length > 0 && (
+            {activeStrategy.sourcePlan?.meetsTarget && activeStrategy.sourcePlan.proposals.length > 0 && (
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -1263,7 +1354,7 @@ export const AcademyHall = React.memo(function AcademyHall({
               ref={fileInputRef}
               type="file"
               multiple
-              accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.webp"
+              accept=".xlsx,.xls,.csv,.txt,.tsv,.pdf,.png,.jpg,.jpeg,.webp"
               className="sr-only"
               onChange={(e) => {
                 const list = Array.from(e.target.files ?? []);
@@ -1275,7 +1366,7 @@ export const AcademyHall = React.memo(function AcademyHall({
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => fileInputRef.current?.click()}
-              disabled={importing}
+              disabled={importing || !!importPreview || !!importConsentFiles}
               id="btn-academy-import-transcript"
             >
               <FileUp size={14} />
@@ -1316,13 +1407,13 @@ export const AcademyHall = React.memo(function AcademyHall({
             )}
           </div>
 
-          {/* V1.1 Multi-Image / File Queue (ADD-ONLY) */}
+          {/* Transcript queue (SAFE MERGE) */}
           {queuedImportFiles.length > 0 && (
             <div className="academy-import-preview" id="academy-import-queue">
               <div className="smart-review-head">
-                <strong>Hàng đợi import ({queuedImportFiles.length} tệp/ảnh · Mặc định ADD-ONLY)</strong>
+                <strong>Hàng đợi nhập bảng điểm — SAFE MERGE ({queuedImportFiles.length} tệp/ảnh)</strong>
                 <span className="smart-review-meta">
-                  Dán thêm Ctrl+V liên tiếp hoặc kéo thả thêm ảnh. Chỉ thêm môn mới với ô điểm trống (null), không ghi đè điểm cũ.
+                  Dán ảnh hoặc bảng bằng Ctrl+V / Cmd+V. Tự động nhận diện học phần và điểm số, bổ sung điểm còn thiếu và bảo vệ điểm đã lưu. Xem trước rồi xác nhận.
                 </span>
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", margin: "0.5rem 0" }}>
@@ -1336,7 +1427,14 @@ export const AcademyHall = React.memo(function AcademyHall({
                     <button
                       type="button"
                       className="icon-only-btn"
-                      onClick={() => setQueuedImportFiles((prev) => prev.filter((x) => x.id !== q.id))}
+                      disabled={importing || !!importPreview || !!importConsentFiles}
+                      onClick={() => {
+                        if (q.previewUrl) {
+                          URL.revokeObjectURL(q.previewUrl);
+                          previewUrls.current.delete(q.previewUrl);
+                        }
+                        setQueuedImportFiles(prev => prev.filter(x => x.id !== q.id));
+                      }}
                       aria-label={`Xóa ${q.file.name}`}
                     >
                       <X size={11} />
@@ -1348,17 +1446,18 @@ export const AcademyHall = React.memo(function AcademyHall({
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={importing}
+                  disabled={importing || !!importPreview || !!importConsentFiles}
                   onClick={() => void runTranscriptImportBatch(queuedImportFiles.map((q) => q.file), false)}
                   id="btn-academy-analyze-batch"
                 >
                   <Sparkles size={13} />
-                  {importing ? "Đang phân tích..." : `Phân tích ${queuedImportFiles.length} tệp/ảnh (ADD-ONLY)`}
+                  {importing ? "Đang phân tích..." : "Phân tích học phần & điểm số"}
                 </button>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  onClick={() => setQueuedImportFiles([])}
+                  disabled={importing || !!importPreview || !!importConsentFiles}
+                  onClick={releasePreviews}
                 >
                   Xóa hàng đợi
                 </button>
@@ -1419,13 +1518,22 @@ export const AcademyHall = React.memo(function AcademyHall({
                     (Giữ nguyên tách riêng IT001 LT/TH và bảo toàn điểm đã có)
                   </span>
                 </span>
+                {duplicateGroups.map(group => (
+                  <details key={group.key} style={{width:"100%"}}>
+                    <summary>{group.classCode || group.courseCode} · {group.normalizedSemester} · {group.conflicts.join(", ") || "Xem trước hợp nhất"}</summary>
+                    {group.courses.map(c => <p key={c.id}>{c.name} · {c.semester} · {c.credits} TC · {Object.entries(c.scores).map(([k,v])=>k.toUpperCase()+" "+(v??"—")).join(" · ")} · TK {c.manualFinal10??"—"}</p>)}
+                    {group.conflicts.length ? <p>Giữ nguyên. Hãy đối chiếu và sửa trên bảng điểm.</p> :
+                      <p>Sau hợp nhất · {Object.entries(group.mergedPreview.scores).map(([k,v])=>k.toUpperCase()+" "+(v??"—")).join(" · ")} · TK {group.mergedPreview.manualFinal10??"—"}</p>}
+                  </details>
+                ))}
                 <button
                   type="button"
+                  disabled={!!importPreview || duplicateGroups.every(g => g.conflicts.length > 0)}
                   id="btn-merge-duplicates"
                   className="btn btn-primary btn-sm"
                   onClick={() => void handleMergeDuplicates()}
                 >
-                  Hợp nhất an toàn ({duplicateGroups.reduce((s, g) => s + g.courses.length - 1, 0)} dòng dư)
+                  Hợp nhất an toàn ({duplicateGroups.filter(g => !g.conflicts.length).reduce((s, g) => s + g.courses.length - 1, 0)} dòng dư)
                 </button>
               </div>
             </div>
@@ -1436,8 +1544,12 @@ export const AcademyHall = React.memo(function AcademyHall({
             <div
               className="academy-import-preview"
               id="academy-import-preview"
+              tabIndex={0}
+              onChangeCapture={e => {
+                if ((e.target as HTMLElement).closest("table")) setOverwriteConflictIds([]);
+              }}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !committingImport) {
+                if (e.target === e.currentTarget && e.key === "Enter" && !e.nativeEvent.isComposing && !e.repeat && !e.shiftKey && !committingImport) {
                   e.preventDefault();
                   e.stopPropagation();
                   void handleCommitTranscriptPreview();
@@ -1453,13 +1565,14 @@ export const AcademyHall = React.memo(function AcademyHall({
                   {(importClassification?.unchangedRows.length ?? 0) + (importClassification?.lockedSkipped.length ?? 0)} giữ nguyên
                 </strong>
                 <span className="smart-review-meta">
-                  SAFE MERGE: Lưu đầy đủ điểm đã trích xuất & xác nhận (kể cả điểm 0 và khi tỷ trọng chưa xác minh). Với môn đã có, chỉ bổ sung ô trống; xung đột mặc định giữ điểm cũ. Nhấn Enter hoặc nút Đồng ý để lưu.
+                  SAFE MERGE: Lưu đầy đủ điểm đã trích xuất & xác nhận (kể cả điểm 0 và khi tỷ trọng chưa xác minh). Với môn đã có, chỉ bổ sung ô trống; xung đột mặc định giữ điểm cũ. Nhấn Enter khi chọn khung xem trước hoặc dùng nút Đồng ý để lưu. Điểm nhập mặc định là dự kiến. Chỉ chọn Chính thức khi đã có xác nhận.
                 </span>
               </div>
               <div className="academy-excel-wrap">
                 <table className="academy-excel-table">
                   <thead>
                     <tr>
+                      <th>Nguồn / Đối chiếu</th>
                       <th>Học kỳ</th>
                       <th>Mã môn</th>
                       <th>Mã lớp</th>
@@ -1479,6 +1592,13 @@ export const AcademyHall = React.memo(function AcademyHall({
                   <tbody>
                     {importPreview.map((row, idx) => (
                       <tr key={idx}>
+                        <td style={{whiteSpace:"normal", minWidth:210}}>
+                          <strong>{row.sourceImage}</strong>
+                          <div role={importClassification?.items[idx].action === "needs_review" ? "alert" : undefined}>
+                            {importClassification?.items[idx].reason}
+                          </div>
+                          {row.weights && <small>Tỷ trọng cần đối chiếu: {Object.entries(row.weights).map(([k,v])=>k.toUpperCase()+" "+v+"%").join(" · ")}</small>}
+                        </td>
                         <td>
                           <input
                             type="text"
@@ -1532,13 +1652,14 @@ export const AcademyHall = React.memo(function AcademyHall({
                         <td>
                           <input
                             type="number"
-                            min={1}
-                            max={10}
+                            min={0}
+                            max={12}
                             className="input font-mono academy-cell-num"
-                            value={row.credits}
+                            value={row.credits === -1 ? "" : row.credits}
+                            placeholder="?"
                             onChange={(e) =>
                               setImportPreview((prev) =>
-                                prev ? prev.map((r, i) => (i === idx ? { ...r, credits: Number(e.target.value) || 3 } : r)) : null
+                                prev ? prev.map((r, i) => (i === idx ? { ...r, credits: e.target.value === "" ? -1 : Number(e.target.value) } : r)) : null
                               )
                             }
                           />
@@ -1549,12 +1670,12 @@ export const AcademyHall = React.memo(function AcademyHall({
                               type="number"
                               min={0}
                               max={10}
-                              step={0.1}
+                              step={0.01}
                               placeholder="—"
                               className="input font-mono academy-cell-num"
                               value={row[field] ?? ""}
                               onChange={(e) => {
-                                const v = e.target.value === "" ? null : clampScore10(Number(e.target.value));
+                                const v = e.target.value === "" ? null : Number(e.target.value);
                                 setImportPreview((prev) =>
                                   prev ? prev.map((r, i) => (i === idx ? { ...r, [field]: v } : r)) : null
                                 );
@@ -1565,6 +1686,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                         <td>
                           <select
                             className="input academy-cell-select"
+                            disabled={!!importClassification?.items[idx].matchedExistingId}
                             aria-label={`Miễn/Công nhận import ${row.courseCode}`}
                             value={getExemptionMode({ specialGrade: row.specialGrade, excludedFromGpa: row.excludedFromGpa })}
                             onChange={(e) => {
@@ -1577,7 +1699,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                                             ...r,
                                             specialGrade: mode === "exempt_m" ? "M" : mode === "credit_bl" ? "BL" : null,
                                             excludedFromGpa: mode !== "gpa",
-                                            total10: mode === "exempt_m" || mode === "credit_bl" ? null : r.total10,
+
                                           }
                                         : r
                                     )
@@ -1590,6 +1712,11 @@ export const AcademyHall = React.memo(function AcademyHall({
                             <option value="credit_bl">Công nhận TC (BL)</option>
                             <option value="non_gpa">Không tính GPA</option>
                           </select>
+                          {importClassification?.items[idx].matchedExistingId
+                            ? <small>Giữ miễn/công nhận đã lưu</small>
+                            : <RecognitionFields course={{...row, locked:false}} change={patch =>
+                                setImportPreview(prev => prev?.map((r,i)=>i===idx ? {...r,...patch} : r) ?? null)
+                              }/>}
                         </td>
                         <td>
                           <select
@@ -1627,6 +1754,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                   </tbody>
                 </table>
               </div>
+              {needsReview && <p role="alert">Kiểm tra hoặc bỏ {importClassification?.needsReview.length} dòng chưa hợp lệ trước khi lưu.</p>}
               {importClassification && importClassification.conflictRows.length > 0 && (
                 <div style={{ marginTop: "8px", padding: "8px 10px", borderRadius: "8px", background: "rgba(255,193,7,0.1)", fontSize: "0.78rem" }}>
                   <strong>Xung đột điểm (mặc định giữ điểm cũ — tích chọn nếu muốn ghi đè):</strong>
@@ -1658,7 +1786,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={committingImport}
+                  disabled={committingImport || needsReview || !importPreview.length}
                   onClick={() => void handleCommitTranscriptPreview()}
                   id="btn-academy-confirm-import"
                 >
@@ -1692,7 +1820,7 @@ export const AcademyHall = React.memo(function AcademyHall({
               <input
                 type="text"
                 className="input"
-                placeholder="Học kỳ (vd: HK1 2025-2026)"
+                placeholder="Học kỳ (vd: HK hiện tại)"
                 value={newSemester}
                 onChange={(e) => setNewSemester(e.target.value)}
                 required
@@ -1724,8 +1852,8 @@ export const AcademyHall = React.memo(function AcademyHall({
               />
               <input
                 type="number"
-                min={1}
-                max={10}
+                min={0}
+                max={12}
                 className="input font-mono"
                 value={newCredits}
                 onChange={(e) => setNewCredits(Number(e.target.value))}
@@ -1740,6 +1868,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                 />
                 <span>Môn điều kiện (không tính GPA)</span>
               </label>
+              <RecognitionFields course={{...recognition,courseCode:newCode,credits:Number(newCredits)}} change={patch=>setRecognition(prev=>({...prev,...patch}))}/>
               <div className="academy-add-actions">
                 <button type="submit" className="btn btn-primary btn-sm" id="btn-submit-new-course">
                   <Check size={14} />
@@ -1826,7 +1955,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                           {c.classCode && <div className="academy-sub-code font-mono">{c.classCode}</div>}
                         </td>
                         <td>
-                          <div className="academy-excel-name">{c.name}</div>
+                          <div className="academy-excel-name">{c.name}</div>{extraFields(c)}
                           <div className="academy-excel-meta">
                             <span>{c.semester}</span>
                             {c.assessmentType && c.assessmentType !== "unknown" && (
@@ -1839,22 +1968,23 @@ export const AcademyHall = React.memo(function AcademyHall({
                         <td>
                           <input
                             type="number"
-                            min={1}
-                            max={10}
+                            min={0}
+                            max={12}
                             disabled={c.locked}
                             className="input font-mono academy-cell-num"
                             value={c.credits}
                             onChange={(e) =>
                               updateCourse(c.id, (p) => ({
                                 ...p,
-                                credits: Math.max(1, Math.min(10, Math.round(Number(e.target.value) || 3))),
+                                credits: Math.max(0, Math.min(12, Math.round(Number(e.target.value)))),
                               }))
                             }
                           />
                         </td>
                         {(["qt", "gk", "th", "da", "ck"] as Array<keyof CourseComponentScores>).map((k) => {
-                          const weightPct = c.weights[k] ?? 0;
-                          const hasScoreValue = c.scores[k] !== null && c.scores[k] !== undefined;
+                          const component = c.customComponents?.find(item=>item.id===k);
+                          const weightPct = component?.weight ?? (c.customComponents?.length ? 0 : c.weights[k] ?? 0);
+                          const hasScoreValue = (component?.score ?? c.scores[k]) != null;
                           const courseCls = classifyUitCourse(c, user.preferences.academicKnowledge?.profile);
                           const compCls = courseCls.assessmentComponents.find((item) => item.key === k);
                           const classifiedNa =
@@ -1914,18 +2044,19 @@ export const AcademyHall = React.memo(function AcademyHall({
                                         : `${k.toUpperCase()} (${weightPct}%)`
                                 }
                                 className="input font-mono academy-cell-num"
-                                value={c.scores[k] ?? ""}
+                                aria-label={k.toUpperCase()+" "+(c.classCode||c.courseCode)} value={component?.score ?? c.scores[k] ?? ""}
                                 onChange={(e) => {
                                   const v = e.target.value === "" ? null : clampScore10(Number(e.target.value));
                                   updateCourse(c.id, (p) => ({
                                     ...p,
-                                    manualFinal10: null,
                                     aiSuggested: false,
                                     status: p.status === "pending" && v !== null ? "projected" : p.status,
                                     scores: { ...p.scores, [k]: v },
                                   }));
                                 }}
                               />
+                              {hasNaScoreConflict && <small>⚠ Có điểm dù N/A</small>}
+                              {hasScoreValue && isUnknownWeight && <small>Chưa rõ %</small>}
                               {hintScore !== null && (
                                 <div className="font-mono academy-muted" style={{ fontSize: "0.68rem", lineHeight: 1.15, marginTop: 2 }}>
                                   {activeProp?.isMissingCombination ? "Tổ hợp: " : "Cần: "}
@@ -1971,7 +2102,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                             className="input academy-cell-select"
                             aria-label={`Miễn/Công nhận ${c.courseCode}`}
                             data-exemption-select={c.courseCode}
-                            value={getExemptionMode(c)}
+                            disabled={c.locked} value={getExemptionMode({...c})}
                             onChange={(e) => {
                               const mode = e.target.value as ExemptionUiMode;
                               updateCourse(c.id, (p) => applyExemptionModeToCourse(p, mode));
@@ -1979,9 +2110,10 @@ export const AcademyHall = React.memo(function AcademyHall({
                           >
                             <option value="gpa">Tính GPA</option>
                             <option value="exempt_m">Miễn (M)</option>
-                            <option value="credit_bl">Công nhận TC (BL)</option>
+                            <option value="credit_bl">Bảo lưu (BL)</option>
                             <option value="non_gpa">Không tính GPA</option>
                           </select>
+                          <RecognitionFields course={c} change={patch=>updateCourse(c.id,prev=>({...prev,...patch}))}/>
                         </td>
                         <td>
                           <input
@@ -2121,7 +2253,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                         <select
                           className="input academy-status-select"
                           aria-label={`Miễn/Công nhận thẻ ${c.courseCode}`}
-                          value={getExemptionMode(c)}
+                          disabled={c.locked} value={getExemptionMode({...c})}
                           onChange={(e) => {
                             const mode = e.target.value as ExemptionUiMode;
                             updateCourse(c.id, (prev) => applyExemptionModeToCourse(prev, mode));
@@ -2129,9 +2261,10 @@ export const AcademyHall = React.memo(function AcademyHall({
                         >
                           <option value="gpa">Tính GPA</option>
                           <option value="exempt_m">Miễn (M)</option>
-                          <option value="credit_bl">Công nhận TC (BL)</option>
+                          <option value="credit_bl">Bảo lưu (BL)</option>
                           <option value="non_gpa">Không tính GPA</option>
                         </select>
+                          <RecognitionFields course={c} change={patch=>updateCourse(c.id,prev=>({...prev,...patch}))}/>
 
                         <select
                           className="input academy-status-select"
@@ -2182,7 +2315,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                     </div>
 
                     {/* Instant 0ms Live Projection Slider (no AI calls!) */}
-                    {!c.locked && (
+                    {!c.locked && c.status!=="official" && (
                       <div className="academy-slider-row">
                         <span className="academy-slider-label">Mô phỏng tổng kết (0–10):</span>
                         <input
@@ -2215,7 +2348,7 @@ export const AcademyHall = React.memo(function AcademyHall({
 
                     {/* Detailed 5-Component Scores & Weights Drawer */}
                     {isOpen && (
-                      <div className="academy-components-drawer">
+                      <div className="academy-components-drawer">{extraFields(c)}
                         <div className="academy-comp-grid">
                           {(
                             [
@@ -2228,7 +2361,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                           ).map(([key, label]) => (
                             <div className="academy-comp-cell" key={key}>
                               <label>
-                                {label} ({c.weights[key]}%)
+                                {label} ({ev?.hasValidWeights ? ((c.customComponents?.length ? c.customComponents.find(item=>item.id===key)?.weight : c.weights[key]) || "N/A") : "Chưa rõ tỷ trọng"})
                               </label>
                               <div className="academy-comp-inputs">
                                 <input
@@ -2239,14 +2372,13 @@ export const AcademyHall = React.memo(function AcademyHall({
                                   placeholder="Điểm"
                                   className="input font-mono"
                                   disabled={c.locked}
-                                  value={c.scores[key] ?? ""}
+                                  value={c.customComponents?.find(item=>item.id===key)?.score ?? c.scores[key] ?? ""}
                                   onChange={(e) => {
                                     const raw = e.target.value;
                                     const num = raw === "" ? null : clampScore10(Number(raw));
                                     updateCourse(c.id, (prev) => ({
                                       ...prev,
-                                      manualFinal10: null,
-                                      status: prev.status === "pending" ? "projected" : prev.status,
+                                        status: prev.status === "pending" ? "projected" : prev.status,
                                       scores: { ...prev.scores, [key]: num },
                                     }));
                                   }}
@@ -2258,11 +2390,12 @@ export const AcademyHall = React.memo(function AcademyHall({
                                   step={5}
                                   title="Trọng số (%)"
                                   className="input font-mono academy-weight-in"
-                                  value={c.weights[key]}
+                                  disabled={c.locked || !!c.customComponents?.length} value={c.customComponents?.length ? c.customComponents.find(item=>item.id===key)?.weight ?? "" : c.weights[key]}
                                   onChange={(e) => {
                                     const wVal = Math.max(0, Math.min(100, Number(e.target.value) || 0));
                                     updateCourse(c.id, (prev) => ({
                                       ...prev,
+                                      weightMeta: {status:"manual", userConfirmed:false},
                                       weights: {
                                         ...prev.weights,
                                         [key as keyof CourseComponentWeights]: wVal,
@@ -2339,7 +2472,7 @@ export const AcademyHall = React.memo(function AcademyHall({
 
       {/* ==================== TAB 2: TỶ TRỌNG HỌC PHẦN ==================== */}
       {subTab === "weights" && (
-        <CourseWeightsTab
+        <CourseWeightsTab initialProgram={user.preferences.academicKnowledge?.profile.program}
           courses={courses}
           onUpdateCourse={updateCourse}
           onNotify={onNotify}
@@ -2398,7 +2531,7 @@ export const AcademyHall = React.memo(function AcademyHall({
               <div className="academy-insight-box">
                 <h4>Môn ảnh hưởng lớn nhất đến GPA</h4>
                 {optimizer.highImpactCourses.length === 0 ? (
-                  <p className="academy-muted">Không còn môn nào chưa đạt mức tối đa.</p>
+                  <p className="academy-muted">Chưa có điểm nền để tính mức tăng GPA.</p>
                 ) : (
                   <ul>
                     {optimizer.highImpactCourses.map((h) => (
@@ -2435,7 +2568,8 @@ export const AcademyHall = React.memo(function AcademyHall({
 
           {optimizer.plans.length > 0 ? (
             <div className="academy-plans-grid">
-              {optimizer.plans.map((plan) => (
+              {optimizer.plans.some(p=>p.duplicateOf) && <p>Các phương án có cùng tổ hợp điểm được gộp lại.</p>}
+              {optimizer.plans.filter(p=>!p.duplicateOf).map((plan) => (
                 <div className={`academy-plan-card is-${plan.id}`} key={plan.id}>
                   <div className="academy-plan-head">
                     <div>
@@ -2505,7 +2639,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => handleApplyPlan(plan.proposals, `Phương án ${plan.title}`)}
+                    disabled={!plan.meetsTarget} onClick={() => handleApplyPlan(plan.proposals, `Phương án ${plan.title}`)}
                     id={`btn-apply-plan-${plan.id}`}
                   >
                     <Check size={14} />
@@ -2550,6 +2684,10 @@ export const AcademyHall = React.memo(function AcademyHall({
           scope={scope}
           onApplyPlan={handleApplyPlan}
           onApplyStudyPlan={(sessions: StudySessionSlot[], mode: StudyMode, freeHoursPerDay: number, title: string) => {
+            if (!studyProfile.windowStart || !validateStudySchedule({...studyProfile,sessions,todayVn,nowMinutes:vietnamMinutes(),examDeadlines:user.preferences.examDeadlines}).valid ||
+              studyProfile.sessions.some(old=>old.locked && !sessions.some(s=>s.id===old.id)) ||
+              freeHoursPerDay!==studyProfile.freeHoursPerDay) return onNotify("Kiểm tra lại lịch và giờ rảnh ở Thời khóa biểu.");
+            if(!window.confirm("Thay lịch chưa khóa bằng lịch vừa xem?")) return;
             persistStudyProfile({
               ...studyProfile,
               mode,

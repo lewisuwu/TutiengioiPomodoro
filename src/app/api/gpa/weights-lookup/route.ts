@@ -1,6 +1,8 @@
+import { readTranscriptFile } from "@/lib/transcriptParser";
+import { withAcademicContext } from "@/lib/uit/runtime";
+import { mergePreferences } from "@/lib/mergePreferences";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import {
   getVietnamDateKey,
   parsePreferences,
@@ -57,14 +59,15 @@ function checkRateLimit(
 }
 
 function sanitizeComponents(raw: unknown): ExtractedWeightItem[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw) || raw.length>10) return [];
   const out: ExtractedWeightItem[] = [];
   for (const item of raw.slice(0, 10)) {
-    if (!item || typeof item !== "object") continue;
+    if (!item || typeof item !== "object") return [];
     const o = item as Record<string, unknown>;
     const name = typeof o.name === "string" ? stripPiiFromText(o.name).trim().slice(0, 48) : "";
-    const w = Math.round(Number(o.weight));
-    if (!name || !Number.isFinite(w) || w <= 0 || w > 100) continue;
+    const w = o.weight;
+    if(typeof w!=="number" || (o.isFinal!=null && typeof o.isFinal!=="boolean")) return [];
+    if (!name || !Number.isFinite(w) || w <= 0 || w > 100 || out.some(c=>c.name===name)) return [];
     const folded = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     const isFinal = Boolean(o.isFinal) || /cuoi ky|final|\bck\b/.test(folded);
     out.push({ name, weight: w, isFinal });
@@ -96,6 +99,15 @@ export async function POST(request: Request) {
       if (file.size > MAX_UPLOAD_BYTES) {
         return NextResponse.json({ error: "Tệp vượt quá giới hạn 4 MB." }, { status: 413 });
       }
+      const buf = Buffer.from(await file.arrayBuffer());
+      let mimeType:string;
+      try {
+        const checked=readTranscriptFile(file.name,file.type,buf);
+        if (!("mimeType" in checked)) throw new Error("Invalid syllabus format");
+        mimeType=checked.mimeType;
+      } catch {
+        return NextResponse.json({error:"Định dạng ảnh hoặc PDF không hợp lệ."},{status:422});
+      }
       if (!allowAi) {
         return NextResponse.json({
           status: "ai_consent_required",
@@ -115,18 +127,15 @@ export async function POST(request: Request) {
       if (!limit.allowed) {
         return NextResponse.json({ error: limit.reason, code: "RATE_LIMITED" }, { status: 429 });
       }
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { preferences: JSON.stringify({ ...prefs, aiAdvisorRateWindow: limit.nextWindow }) },
-      });
+      await mergePreferences(user, { ...prefs, aiAdvisorRateWindow: limit.nextWindow });
 
-      const buf = Buffer.from(await file.arrayBuffer());
-      const mimeType = file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/png");
+
 
       const ai = await callGeminiGenerateContent({
         tier: "lite",
         timeoutMs: GEMINI_TIMEOUT_MS,
-        body: {
+        requiredCapabilities: { json: true },
+          body: withAcademicContext({
           system_instruction: {
             parts: [
               {
@@ -153,7 +162,7 @@ export async function POST(request: Request) {
             maxOutputTokens: 1024,
             responseMimeType: "application/json",
           },
-        },
+        }, prefs.gpaProfile, prefs.academicKnowledge?.profile),
       });
 
       if (!ai.ok) {
@@ -175,7 +184,7 @@ export async function POST(request: Request) {
       const total = components.reduce((s, c) => s + c.weight, 0);
       return NextResponse.json({
         status: "preview",
-        found: Boolean(parsed.found) && components.length > 0,
+        found: parsed.found===true && components.length > 0,
         components,
         totalWeight: total,
         sourceTitle: `Đề cương tải lên (${file.name.slice(0, 40)})`,
@@ -218,10 +227,13 @@ export async function POST(request: Request) {
         sourceTitle: cached.sourceTitle,
         sourceUrl: cached.sourceUrl,
         syllabusVersion: cached.syllabusVersion,
-        verificationStatus: cached.status,
+        verificationStatus: "unverified",
       });
     }
 
+    if (!body.allowSearchGrounding) {
+      return NextResponse.json({status:"preview",found:false,components:[],note:"Chưa có đề cương khớp lớp và học kỳ. Hãy dán đề cương hoặc xác nhận tỷ trọng thủ công."});
+    }
     if (!apiKey) {
       return NextResponse.json(
         {
@@ -238,10 +250,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: limit.reason, code: "RATE_LIMITED" }, { status: 429 });
     }
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { preferences: JSON.stringify({ ...prefs, aiAdvisorRateWindow: limit.nextWindow }) },
-    });
+    await mergePreferences(user, { ...prefs, aiAdvisorRateWindow: limit.nextWindow });
 
     const allowSearch = Boolean(body.allowSearchGrounding);
 
@@ -293,7 +302,8 @@ export async function POST(request: Request) {
     const ai = await callGeminiGenerateContent({
       tier: allowSearch ? "complex" : "lite",
       timeoutMs: GEMINI_TIMEOUT_MS,
-      body: requestBody,
+      requiredCapabilities: { json: true, searchGrounding: allowSearch },
+      body: withAcademicContext(requestBody, prefs.gpaProfile, prefs.academicKnowledge?.profile),
     });
 
     if (!ai.ok) {
@@ -325,7 +335,7 @@ export async function POST(request: Request) {
     const components = sanitizeComponents(parsed.components);
     const total = components.reduce((s, c) => s + c.weight, 0);
     const hasFinal = components.some((c) => c.isFinal && c.weight > 0);
-    const found = Boolean(parsed.found) && components.length > 0 && Math.abs(total - 100) < 1e-6 && hasFinal;
+    const found = parsed.found===true && components.length > 0 && Math.abs(total - 100) < 1e-6 && hasFinal;
 
     // Cache grounded verified results ONLY when backed by an official UIT URL
     if (found && officialWeb?.uri) {
@@ -340,10 +350,7 @@ export async function POST(request: Request) {
           verifiedAt: new Date().toISOString(),
         },
       };
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { preferences: JSON.stringify({ ...prefs, verifiedWeightsCache: nextCache }) },
-      });
+      await mergePreferences(user, { ...prefs, verifiedWeightsCache: nextCache });
     }
 
     return NextResponse.json({
@@ -355,7 +362,7 @@ export async function POST(request: Request) {
       sourceTitle: officialWeb?.title,
       sourceUrl: officialWeb?.uri,
       syllabusVersion: typeof parsed.syllabusVersion === "string" ? parsed.syllabusVersion.slice(0, 60) : undefined,
-      verificationStatus: officialWeb?.uri ? "grounded_verified" : "unverified",
+      verificationStatus: "unverified",
       note: typeof parsed.note === "string" ? parsed.note.slice(0, 240) : undefined,
       usageMetadata: ai.usageMetadata,
     });

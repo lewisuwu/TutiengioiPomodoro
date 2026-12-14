@@ -14,6 +14,8 @@ import {
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
+import { INITIAL_VERIFIED_CHECK_DATE } from "@/lib/uit/source-registry";
+import { isSyncCacheExpired } from "@/lib/uit/sync-state";
 import type { UitCourseRecord } from "@/lib/uitGpaEngine";
 import {
   UIT_PROGRAM_LABELS,
@@ -52,6 +54,21 @@ export const UitKnowledgeDashboard = React.memo(function UitKnowledgeDashboard({
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Editable student profile state
+  const [draftYear,setDraftYear] = useState(knowledge.profile.academicYear);
+  const [draftVersion,setDraftVersion] = useState(knowledge.profile.curriculumVersion);
+  const [intervalDays,setIntervalDays] = useState(knowledge.syncState.syncIntervalDays);
+  React.useEffect(()=>{
+    if (!isSyncCacheExpired(knowledge.syncState)) return;
+    const controller = new AbortController();
+    const timer = setTimeout(()=>{
+      fetch("/api/uit-knowledge?lazy=1",{signal:controller.signal})
+        .then(r=>r.ok?r.json():null)
+        .then(data=>{
+          if(data?.knowledge && !controller.signal.aborted) setKnowledge(prev=>({...prev,syncState:data.knowledge.syncState}));
+        }).catch(()=>{if(!controller.signal.aborted) onNotify("Không kiểm tra được nguồn UIT. Giữ nguyên quy chế đã lưu.");});
+    },800);
+    return ()=>{clearTimeout(timer);controller.abort()};
+  },[knowledge.syncState,onNotify]);
   const [draftMajor, setDraftMajor] = useState(knowledge.profile.major);
   const [draftProgram, setDraftProgram] = useState<UitProgramType>(knowledge.profile.program);
   const [draftCohort, setDraftCohort] = useState(knowledge.profile.admissionCohort);
@@ -79,27 +96,14 @@ export const UitKnowledgeDashboard = React.memo(function UitKnowledgeDashboard({
       const res = await fetch("/api/uit-knowledge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "check_updates" }),
+        body: JSON.stringify({ action: "check_updates", syncIntervalDays:intervalDays }),
       });
       const data = await res.json();
       if (!res.ok) {
         onNotify(data.error || "Không thể kiểm tra cập nhật nguồn UIT lúc này.");
         return;
       }
-      if (data.summary) {
-        const nextKnowledge: PersistedAcademicKnowledgeState = {
-          profile: data.summary.profile ?? knowledge.profile,
-          syncState: {
-            ...knowledge.syncState,
-            activeVersion: data.summary.rulesVersion ?? knowledge.syncState.activeVersion,
-            lastCheckedAt: data.summary.lastCheckedAt,
-            lastSyncStatus: data.summary.lastSyncStatus,
-            pendingReview: data.summary.pendingReview ?? knowledge.syncState.pendingReview,
-            history: data.summary.history ?? knowledge.syncState.history,
-          },
-        };
-        setKnowledge(nextKnowledge);
-      }
+      if(data.knowledge) setKnowledge(prev=>({...prev,syncState:data.knowledge.syncState}));
       const changed = data.checkResult?.changedUrls?.length ?? 0;
       const unreachable = data.checkResult?.unreachableUrls?.length ?? 0;
       if (changed > 0) {
@@ -114,12 +118,13 @@ export const UitKnowledgeDashboard = React.memo(function UitKnowledgeDashboard({
     } finally {
       setChecking(false);
     }
-  }, [knowledge, onNotify]);
+  }, [intervalDays, onNotify]);
 
   const handleSaveProfile = useCallback(async () => {
     setSavingProfile(true);
     const nextProfile: StudentAcademicProfile = {
       ...knowledge.profile,
+      academicYear:draftYear.trim(), curriculumVersion:draftVersion.trim(),
       major: draftMajor.trim() || "Khoa học Máy tính",
       program: draftProgram,
       admissionCohort: Math.max(2015, Math.min(2035, Number(draftCohort) || 2026)),
@@ -132,15 +137,15 @@ export const UitKnowledgeDashboard = React.memo(function UitKnowledgeDashboard({
       ...knowledge,
       profile: nextProfile,
     };
-    setKnowledge(nextKnowledge);
     try {
       await onSaveKnowledge(nextKnowledge);
+      setKnowledge(nextKnowledge);
       onNotify("Đã lưu & xác nhận hồ sơ học vụ UIT (tự động đồng bộ với Thiên Đạo Quân Sư).");
       setDrawer("none");
-    } finally {
+    } catch {onNotify("Không thể lưu hồ sơ. Hãy kiểm tra kết nối và thử lại.");} finally {
       setSavingProfile(false);
     }
-  }, [draftMajor, draftProgram, draftCohort, draftSemester, draftClassCode, knowledge, onSaveKnowledge, onNotify]);
+  }, [draftYear,draftVersion,draftMajor, draftProgram, draftCohort, draftSemester, draftClassCode, knowledge, onSaveKnowledge, onNotify]);
 
   const handleRollback = useCallback(async () => {
     try {
@@ -161,7 +166,7 @@ export const UitKnowledgeDashboard = React.memo(function UitKnowledgeDashboard({
       case "never_checked":
         return "Chưa kiểm tra trực tuyến (dùng snapshot đã xác minh)";
       case "up_to_date":
-        return "Đã kiểm tra — không có thay đổi mới";
+        return "Chưa thấy thay đổi qua tiêu đề HTTP";
       case "updates_detected":
         return "Phát hiện nguồn thay đổi (chờ duyệt)";
       case "pending_review":
@@ -197,7 +202,7 @@ export const UitKnowledgeDashboard = React.memo(function UitKnowledgeDashboard({
           </span>
           <span className="academy-badge">
             {UIT_PROGRAM_LABELS[summary.profile.program]}
-            {summary.profile.userConfirmed ? " ✓" : " (cần xác nhận)"}
+            {summary.profile.userConfirmed && summary.profile.program!=="chua_xac_nhan" ? " ✓" : " (cần xác nhận)"}
           </span>
         </div>
 
@@ -260,7 +265,7 @@ export const UitKnowledgeDashboard = React.memo(function UitKnowledgeDashboard({
       >
         <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
           <Clock size={12} />
-          Kiểm tra gần nhất:{" "}
+          Đối chiếu tài liệu {INITIAL_VERIFIED_CHECK_DATE} · Kiểm tra mạng:{" "}
           <strong>
             {summary.lastCheckedAt
               ? new Date(summary.lastCheckedAt).toLocaleString("vi-VN")
@@ -269,7 +274,7 @@ export const UitKnowledgeDashboard = React.memo(function UitKnowledgeDashboard({
         </span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
           <CheckCircle2 size={12} />
-          Tỷ trọng đã xác minh: <strong>{summary.verifiedCourseWeightsCount}</strong> · Cần xác minh:{" "}
+          Tỷ trọng có nguồn hoặc đã xác nhận: <strong>{summary.verifiedCourseWeightsCount}</strong> · Cần xác minh:{" "}
           <strong>{summary.unverifiedCourseWeightsCount}</strong>
         </span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
@@ -277,6 +282,7 @@ export const UitKnowledgeDashboard = React.memo(function UitKnowledgeDashboard({
           Chờ kiểm tra / Pending Review: <strong>{summary.newlyDetectedDocumentsCount}</strong>
         </span>
         <span>
+          <label>Chu kỳ kiểm tra (ngày) <input type="number" min={1} max={30} style={{width:58}} value={intervalDays} onChange={e=>setIntervalDays(Math.min(30,Math.max(1,Number(e.target.value))))}/></label> · Nhấn kiểm tra để lưu chu kỳ. <br/>
           Trạng thái: <strong>{syncStatusLabel}</strong>
         </span>
       </div>
@@ -285,7 +291,7 @@ export const UitKnowledgeDashboard = React.memo(function UitKnowledgeDashboard({
       {drawer === "regulations" && (
         <div style={{ marginTop: "0.8rem", borderTop: "1px solid var(--border-subtle, rgba(255,255,255,0.12))", paddingTop: "0.75rem" }}>
           <div style={{ fontSize: "0.82rem", marginBottom: "0.5rem", opacity: 0.85 }}>
-            Quy chế áp dụng cho <strong>Khóa {summary.profile.admissionCohort}</strong> ({UIT_PROGRAM_LABELS[summary.profile.program]}) — chỉ sử dụng nguồn chính thức UIT / ĐHQG-HCM:
+            Tài liệu đối chiếu cho <strong>Khóa {summary.profile.admissionCohort}</strong> ({UIT_PROGRAM_LABELS[summary.profile.program]}) — chỉ sử dụng nguồn chính thức UIT / ĐHQG-HCM:
           </div>
           <div style={{ display: "grid", gap: "0.45rem" }}>
             {summary.applicableRegulations.map((reg) => (
@@ -433,6 +439,13 @@ export const UitKnowledgeDashboard = React.memo(function UitKnowledgeDashboard({
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "0.5rem" }}>
             <label style={{ fontSize: "0.76rem" }}>
+              Năm học
+              <input className="input" value={draftYear} onChange={e=>setDraftYear(e.target.value)}/>
+            </label>
+            <label>Phiên bản chương trình
+              <input className="input" value={draftVersion} onChange={e=>setDraftVersion(e.target.value)}/>
+            </label>
+            <label>
               Ngành học
               <input className="input" value={draftMajor} onChange={(e) => setDraftMajor(e.target.value)} />
             </label>

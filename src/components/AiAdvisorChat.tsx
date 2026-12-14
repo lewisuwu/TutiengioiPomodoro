@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { OptimizerCourseProposal, UitCourseRecord } from "@/lib/uitGpaEngine";
 import type { StudyMode, StudySessionSlot } from "@/lib/studyPlannerEngine";
 import {
@@ -270,38 +270,7 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
   const [contextVersion, setContextVersion] = useState<number>(1);
   const [routingMode, setRoutingMode] = useState<AdvisorRoutingMode>("auto");
   const [manualModelId, setManualModelId] = useState<string>("gemini-3.5-flash-lite");
-  const [availableModels, setAvailableModels] = useState<AdvisorModelInfo[]>([
-    {
-      id: "gemini-3.5-flash-lite",
-      label: "Gemini 3.5 Flash-Lite (Chính)",
-      shortLabel: "3.5 Flash-Lite",
-      tier: "lite",
-      isPrimary: true,
-      isFallback: false,
-      available: true,
-      cooldownRemainingMs: 0,
-    },
-    {
-      id: "gemini-3.1-flash-lite",
-      label: "Gemini 3.1 Flash-Lite (Dự phòng 1)",
-      shortLabel: "3.1 Flash-Lite",
-      tier: "lite",
-      isPrimary: false,
-      isFallback: true,
-      available: true,
-      cooldownRemainingMs: 0,
-    },
-    {
-      id: "gemini-4-hydrogen",
-      label: "Gemini 4 Hydrogen (Nâng cao / Dự phòng 2)",
-      shortLabel: "4 Hydrogen",
-      tier: "advanced",
-      isPrimary: false,
-      isFallback: true,
-      available: true,
-      cooldownRemainingMs: 0,
-    },
-  ]);
+  const [availableModels, setAvailableModels] = useState<AdvisorModelInfo[]>([]);
   const [activeModel, setActiveModel] = useState<string>("gemini-3.5-flash-lite");
   const [lastSwitchReason, setLastSwitchReason] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -310,8 +279,6 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [appliedMsgId, setAppliedMsgId] = useState<string | null>(null);
-  const [appliedStudyId, setAppliedStudyId] = useState<string | null>(null);
   const [pastedImage, setPastedImage] = useState<{
     base64: string;
     mimeType: string;
@@ -338,6 +305,10 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
           setActiveModel(data.config.primaryModel);
         }
         if (data.savedState) {
+          if (data.savedState.checkpoint) setPendingCheckpoint(data.savedState.checkpoint);
+          if (data.savedState.messages?.length) {
+            setMessages(current => current.length ? current : data.savedState.messages);
+          }
           if (data.savedState.conversationId) {
             setConversationId(data.savedState.conversationId);
             try {
@@ -365,6 +336,7 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
     };
   }, [convKey]);
 
+  const saveHistory = useEffectEvent((history: AdvisorMessage[]) => onSaveHistory?.(history));
   useEffect(() => {
     const toStore = messages.slice(-16).map((m) => ({
       id: m.id,
@@ -382,11 +354,11 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
     } catch {
       // ignore quota errors
     }
-    if (didMountRef.current && onSaveHistory) {
-      onSaveHistory(toStore);
+    if (didMountRef.current) {
+      saveHistory(toStore);
     }
     didMountRef.current = true;
-  }, [messages, storageKey, onSaveHistory]);
+  }, [messages, storageKey]);
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -394,7 +366,7 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
 
   function attachImageFile(file: File | null | undefined) {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
+    if (!["image/png", "image/webp", "image/jpeg"].includes(file.type)) {
       setErrorMsg("Chỉ hỗ trợ dán / đính kèm tệp ảnh (.png, .jpg, .webp) trong khung chat.");
       return;
     }
@@ -459,7 +431,7 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
     const text = (overrideText ?? draft).trim();
     if ((!text && !pastedImage && !resumeCheckpointId) || sending) return;
 
-    const requestId = `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    const requestId = (resumeCheckpointId && pendingCheckpoint?.requestId) || `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
     if (!resumeCheckpointId) {
       const userTurn: AdvisorMessage = {
@@ -476,7 +448,6 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
     const historyForApi = messages.slice(-8).map((m) => ({ role: m.role, content: m.content }));
     const imgToSend = pastedImage;
 
-    setPastedImage(null);
     setErrorMsg(null);
     setStatusNotice(
       resumeCheckpointId
@@ -511,6 +482,7 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        setDraft(text);
         setErrorMsg(data.error || `Không thể nhận phản hồi (HTTP ${res.status}).`);
         return;
       }
@@ -521,9 +493,10 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
       if (typeof data.contextVersion === "number") {
         setContextVersion(data.contextVersion);
       }
-      if (typeof data.modelUsed === "string" && data.modelUsed) {
+      if (data.usedAi && typeof data.modelUsed === "string" && data.modelUsed) {
         setActiveModel(data.modelUsed);
       }
+      if (!data.switched) setLastSwitchReason(null);
       if (data.switched && data.switchReason) {
         setLastSwitchReason(String(data.switchReason));
       }
@@ -533,10 +506,13 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
         setStatusNotice(null);
       }
 
-      if (data.checkpoint && data.checkpoint.status === "paused_quota") {
+      if (data.checkpoint) {
         setPendingCheckpoint(data.checkpoint);
-      } else {
-        setPendingCheckpoint(null);
+      } else if (data.usedAi) {
+        setPastedImage(null);
+        if (resumeCheckpointId) setPendingCheckpoint(null);
+      } else if (imgToSend) {
+        setDraft(text);
       }
 
       const aiTurn: AdvisorMessage = {
@@ -552,16 +528,20 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
         recovered: Boolean(data.recovered),
         createdAt: new Date().toISOString(),
       };
-      setMessages((prev) => [...prev, aiTurn]);
+      setMessages((prev) => [...prev.filter(m => m.id !== aiTurn.id), aiTurn]);
     } catch (err) {
+      if (abortRef.current !== controller) return;
+      setDraft(text);
       if (err instanceof Error && err.name === "AbortError") {
         setErrorMsg("Đã dừng phản hồi. Ngữ cảnh hội thoại vẫn được giữ nguyên.");
       } else {
         setErrorMsg("Lỗi kết nối đến Thiên Đạo Quân Sư.");
       }
     } finally {
-      abortRef.current = null;
-      setSending(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setSending(false);
+      }
     }
   }
 
@@ -573,7 +553,7 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
   }
 
   const activeModelSpec = availableModels.find((m) => m.id === activeModel);
-  const fallbackList = availableModels.filter((m) => m.id !== activeModel);
+  const fallbackList = availableModels.filter((m) => m.available && m.id !== activeModel);
 
   return (
     <div
@@ -587,7 +567,7 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
           <div>
             <strong>Thiên Đạo Quân Sư</strong>
             <span className="advisor-chat-sub">
-              Đồng bộ bảng điểm UIT, lịch thi & Pomodoro · Không tự sửa dữ liệu
+              Khi gửi, Gemini có thể nhận điểm, lịch thi, thống kê học, tin nhắn và ảnh đính kèm. Hãy che thông tin cá nhân.
             </span>
           </div>
         </div>
@@ -680,10 +660,10 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
               width: "6px",
               height: "6px",
               borderRadius: "50%",
-              background: activeModelSpec?.available === false ? "#f59e0b" : "#10b981",
+              background: !activeModelSpec?.available ? "#f59e0b" : "#10b981",
             }}
           />
-          <span>{activeModelSpec?.shortLabel ?? activeModel}</span>
+          <span>{activeModelSpec?.shortLabel ?? activeModel} · {activeModelSpec?.available ? "ListModels ✓" : activeModelSpec?.unavailableReason ?? "Chưa xác minh"}</span>
         </span>
 
         <span
@@ -734,7 +714,7 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
             borderBottom: "1px solid rgba(245,158,11,0.3)",
           }}
         >
-          <span>Tạm chờ do hết hạn mức model. Dữ liệu & checkpoint đã được giữ nguyên.</span>
+          <span>Đã lưu tác vụ tạm dừng. Nếu tải lại trang, hãy đính kèm lại ảnh gốc khi cần.</span>
           <button
             type="button"
             className="btn btn-primary btn-sm"
@@ -833,14 +813,12 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
                     className="btn btn-primary btn-sm"
                     onClick={() => {
                       onApplyPlan(msg.verifiedPlan!.proposals, msg.verifiedPlan!.title);
-                      setAppliedMsgId(msg.id);
+
                     }}
                     id={`btn-apply-ai-plan-${msg.id}`}
                   >
                     <Check size={14} />
-                    {appliedMsgId === msg.id
-                      ? "Đã áp dụng vào bảng điểm dự kiến"
-                      : "Áp dụng phương án vào bảng điểm dự kiến"}
+                    Xem lại và áp dụng mục tiêu
                   </button>
                 </div>
               )}
@@ -876,14 +854,12 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
                         msg.verifiedStudyPlan!.freeHoursPerDay,
                         msg.verifiedStudyPlan!.title
                       );
-                      setAppliedStudyId(msg.id);
+
                     }}
                     id={`btn-apply-ai-study-${msg.id}`}
                   >
                     <CalendarClock size={14} />
-                    {appliedStudyId === msg.id
-                      ? "Đã áp dụng vào Thời khóa biểu tự học"
-                      : "Áp dụng thời khóa biểu tự học"}
+                    Xem lại và áp dụng lịch
                   </button>
                 </div>
               )}

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { parsePreferences } from "@/lib/realms";
 import {
+  discoverGeminiModels,
   getGeminiRouterConfig,
   getModelHealthSnapshot,
   VERIFIED_FREE_MODEL_SPECS,
@@ -27,14 +28,18 @@ export async function GET() {
     const health = getModelHealthSnapshot();
     const hasApiKey = Boolean((process.env.GEMINI_API_KEY ?? "").trim());
 
+    const discovery = await discoverGeminiModels();
     const models = Object.values(VERIFIED_FREE_MODEL_SPECS).map((spec) => ({
       ...spec,
       isPrimary: spec.id === cfg.primaryModel,
       isFallback: cfg.fallbackModels.includes(spec.id),
       isAdvanced: spec.id === cfg.advancedModel,
-      available: hasApiKey ? (health[spec.id]?.available ?? true) : false,
+      available: discovery.models.includes(spec.id) && (health[spec.id]?.available ?? true),
       cooldownRemainingMs: health[spec.id]?.cooldownRemainingMs ?? 0,
-      unavailableReason: hasApiKey ? health[spec.id]?.reason : "Chưa cấu hình GEMINI_API_KEY",
+      unavailableReason: !hasApiKey ? "Chưa cấu hình GEMINI_API_KEY"
+        : discovery.status !== 200 ? "Không xác minh được ListModels"
+        : !discovery.models.includes(spec.id) ? "Không có generateContent trong ListModels"
+        : health[spec.id]?.reason,
     }));
 
     return NextResponse.json({
@@ -48,12 +53,14 @@ export async function GET() {
             contextVersion: prefs.aiAdvisorState.contextVersion,
             routingMode: prefs.aiAdvisorState.routingMode,
             manualModelId: prefs.aiAdvisorState.manualModelId,
-            checkpoints: prefs.aiAdvisorState.checkpoints,
+            checkpoint: Object.values(prefs.aiAdvisorState.checkpoints ?? {})
+              .filter(c => c.status === "paused_quota" || c.status === "in_progress")
+              .sort((a,b) => b.updatedAt.localeCompare(a.updatedAt))[0],
+            messages: prefs.aiAdvisorState.messages.slice(-16),
           }
         : null,
     });
-  } catch (err) {
-    console.error("GET /api/ai-advisor/models error:", err);
+  } catch {
     return NextResponse.json({ error: "Không thể tải danh sách model." }, { status: 500 });
   }
 }

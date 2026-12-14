@@ -10,6 +10,8 @@ import type {
   UserProfile,
   WorldSyncData,
 } from "@/lib/types";
+import {verifyAiProposedPlan, type UitGpaProfile } from "@/lib/uitGpaEngine";
+import { revisionOf } from "@/lib/gpaPersistence";
 import {sessionMeta} from "@/lib/study16";
 import {applyPointer} from "./Figures";
 import { AuthGate } from "./AuthGate";
@@ -311,6 +313,8 @@ export function TuTienApp() {
   const profileReadVersion=React.useRef(0);
   const profileWrites=React.useRef(0);
   const saveQueue=React.useRef(Promise.resolve());
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadingAccount, setLoadingAccount] = useState(true);
   const fetchAll = useCallback(
     async (isInitialBoot = false) => {
       if (!isInitialBoot && meFetchInFlightRef.current) return;
@@ -321,7 +325,10 @@ export function TuTienApp() {
       const timeoutId = setTimeout(() => controller.abort(), isInitialBoot ? 8000 : 12000);
 
       try {
-        if (isInitialBoot) setBootProgress(42);
+        if (isInitialBoot) {
+          setLoadingAccount(true);
+          setBootProgress(42);
+        }
         const meRes = await fetch(isInitialBoot ? "/api/auth/me?boot=1" : "/api/auth/me", {
           credentials: "same-origin",
           cache: "no-store",
@@ -331,7 +338,11 @@ export function TuTienApp() {
         const meData = await meRes.json();
         if(epoch!==sessionEpoch.current&&!isInitialBoot)return;
 
-        if (!meRes.ok && meRes.status !== 401) return;
+        if (!meRes.ok && meRes.status !== 401) {
+          if (isInitialBoot) setLoadFailed(true);
+          return;
+        }
+        setLoadFailed(false);
         if (!meData?.user) {
           lastUserSigRef.current = "";
           lastSessionSigRef.current = "";
@@ -383,13 +394,12 @@ export function TuTienApp() {
           })
           .catch(() => {});
       } catch {
-        if (isInitialBoot) {
-          setUser(null);
-        }
+        if (isInitialBoot) setLoadFailed(true);
       } finally {
         clearTimeout(timeoutId);
         meFetchInFlightRef.current = false;
         if (isInitialBoot) {
+          setLoadingAccount(false);
           triggerGateOpen();
         }
       }
@@ -834,12 +844,14 @@ export function TuTienApp() {
         };
       });
 
+      if (pendingPatchRef.current.expectedAccount !== currentUserId) pendingPatchRef.current = {};
       // Merge into pending payload so rapid clicks (e.g. volume slider) batch cleanly
       const prevPendingPrefs =
         (pendingPatchRef.current.preferences as Record<string, unknown>) || {};
       pendingPatchRef.current = {
         ...pendingPatchRef.current,
         ...payload,
+        expectedAccount: currentUserId,
         ...(payload.preferences
           ? {
               preferences: {
@@ -858,18 +870,46 @@ export function TuTienApp() {
         await flushProfilePatch();
       } else {
         prefSaveTimerRef.current = setTimeout(() => {
-          void flushProfilePatch();
+          void flushProfilePatch().catch(() => notify("Lỗi đồng bộ thiết lập. Vui lòng thử lại."));
         }, 250);
       }
     },
-    [flushProfilePatch]
+    [flushProfilePatch, currentUserId, notify]
   );
 
   const handleUpdatePreferences = useCallback(
     async (partial: Record<string, unknown>, immediate = false) => {
+      if (partial.gpaProfile) {
+        const profile = partial.gpaProfile as UitGpaProfile;
+        profileWrites.current++;
+        profileReadVersion.current++;
+        try {
+          const response = await fetch("/api/auth/me", {
+            method: "PATCH", credentials: "same-origin", cache: "no-store",
+            headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(15000),
+            body: JSON.stringify({
+              expectedAccount: currentUserId, baseRevision: partial.baseRevision,
+              preferences: { gpaProfile: profile },
+            }),
+          });
+          const ack = await response.json();
+          if (!response.ok || !ack.ok || ack.revision !== profile.revision) {
+            throw new Error(ack.error || "Chưa nhận được xác nhận lưu bảng điểm.");
+          }
+          setUser(prev => !prev || prev.id !== currentUserId ? prev : {
+            ...prev, preferences: { ...prev.preferences, gpaProfile: profile },
+          });
+          notifyOtherTabsSync();
+        } finally {
+          profileWrites.current--;
+          profileReadVersion.current++;
+        }
+        return;
+      }
       await handleUpdateProfile({ preferences: partial }, immediate);
     },
-    [handleUpdateProfile]
+    [handleUpdateProfile, currentUserId, notifyOtherTabsSync]
   );
 
   async function handleSelectTheme(next: ThemeId) {
@@ -1285,7 +1325,14 @@ export function TuTienApp() {
    setWorld(prev=>prev?{...prev,dailyQuote:nextQuote}:prev)
    void fetchWorld();notifyOtherTabsSync()
   }
-  const pageContent = !gateReady ? null : !user ? (
+  const pageContent = !gateReady ? null : !user && (loadingAccount || loadFailed) ? (
+    <section className="surface" role="status">
+      {loadingAccount ? "Đang tải tài khoản…" : <>
+        Không thể tải tài khoản. Dữ liệu đã lưu được giữ nguyên.
+        <button type="button" onClick={() => void fetchAll(true)}>Thử lại</button>
+      </>}
+    </section>
+  ) : !user ? (
     <AuthGate
       onAuthenticated={async (initialPayload, greeting = false) => {
         if (greeting) startWelcomeAudioAndSubtitles();
@@ -1666,9 +1713,9 @@ export function TuTienApp() {
         />
         <main className="main-content">
           <div key={tab} className="tab-stage-panel">
-            {tab !== "altar" && <div className="jade-scroll"><span aria-hidden="true">道</span><div><strong>{{academy:"Thiên Cơ Các — UIT GPA & AI Quân Sư",world:"Vân Hải Tông Môn",codex:"Cửu Thiên Tiên Lộ",settings:"Thanh Tĩnh Động Phủ",thiendao:"Thiên Đạo Điện"}[tab]}</strong><p>{{academy:"Tính chuẩn GPA UIT theo tỷ trọng từng môn, tối ưu mục tiêu, lập lịch tự học và vấn đạo cùng Quân Sư.",world:"Một người ngộ đạo, vạn hữu đồng hành.",codex:"Qua từng tầng mây, khắc tên mình giữa tinh hà.",settings:"Chỉnh âm, chọn cảnh, dưỡng một niệm an nhiên.",thiendao:"Giữ cân bằng giữa các cõi."}[tab]}</p></div></div>}
+            {tab !== "altar" && <div className="jade-scroll"><span aria-hidden="true">道</span><div><strong>{{academy:"Thiên Cơ Các — UIT GPA & AI Quân Sư",world:"Vân Hải Tông Môn",codex:"Cửu Thiên Tiên Lộ",settings:"Thanh Tĩnh Động Phủ",thiendao:"Thiên Đạo Điện"}[tab]}</strong><p>{{academy:"Mô phỏng GPA theo tỷ trọng từng môn, tối ưu mục tiêu, lập lịch tự học và vấn đạo cùng Quân Sư.",world:"Một người ngộ đạo, vạn hữu đồng hành.",codex:"Qua từng tầng mây, khắc tên mình giữa tinh hà.",settings:"Chỉnh âm, chọn cảnh, dưỡng một niệm an nhiên.",thiendao:"Giữ cân bằng giữa các cõi."}[tab]}</p></div></div>}
             {tab === "academy" && (
-              <AcademyHall
+              <AcademyHall key={user.id}
                 user={user}
                 onUpdatePreferences={handleUpdatePreferences}
                 onNotify={notify}
@@ -1838,45 +1885,34 @@ export function TuTienApp() {
                   userId={user.id}
                   courses={user.preferences.gpaProfile?.courses ?? []}
                   targetGpa4={user.preferences.gpaProfile?.targetGpa4 ?? 3.6}
-                  scope="cumulative"
+                  scope={user.preferences.gpaProfile?.scope ?? "dtbc"}
                   compact
                   onApplyPlan={(proposals, title) => {
                     const existing = user.preferences.gpaProfile?.courses ?? [];
-                    const byId = new Map(proposals.map((p) => [p.courseId, p]));
+                    const check=verifyAiProposedPlan({courses:existing,scope:user.preferences.gpaProfile?.scope,proposed:proposals});
+                    if (check.validProposals.length!==proposals.length || check.verifiedRawGpa4==null ||
+                      check.verifiedRawGpa4<(user.preferences.gpaProfile?.targetGpa4??3.6)) return notify("Hãy tính lại phương án trong Thiên Cơ Các.");
+                    if (!window.confirm("Lưu điểm mục tiêu cho "+proposals.length+" môn?")) return;
+                    const byId = new Map(check.validProposals.map((p) => [p.courseId, p]));
                     const nextCourses = existing.map((c) => {
                       const prop = byId.get(c.id);
                       if (!prop || c.locked || c.status === "official") return c;
                       return {
                         ...c,
-                        status: "projected" as const,
-                        manualFinal10: Math.round(Math.min(10, Math.max(0, prop.targetScore10)) * 10) / 10,
+                        targetScore10: Math.round(Math.min(10, Math.max(0, prop.targetScore10)) * 10) / 10,
                       };
                     });
                     void handleUpdatePreferences({
+                      baseRevision: revisionOf(user.preferences.gpaProfile),
                       gpaProfile: {
+                        ...user.preferences.gpaProfile,
+                        revision: crypto.randomUUID(),
                         targetGpa4: user.preferences.gpaProfile?.targetGpa4 ?? 3.6,
-                        activeSemester: user.preferences.gpaProfile?.activeSemester ?? "HK1 2025-2026",
+                        activeSemester: user.preferences.gpaProfile?.activeSemester ?? "HK hiện tại",
                         courses: nextCourses,
                         updatedAt: new Date().toISOString(),
                       },
-                    });
-                    notify(`Đã áp dụng "${title}" vào bảng điểm dự kiến!`);
-                  }}
-                  onApplyStudyPlan={(sessions, mode, freeHoursPerDay, title) => {
-                    const prevSp = user.preferences.studyPlannerProfile;
-                    void handleUpdatePreferences({
-                      studyPlannerProfile: {
-                        preferredWindows: prevSp?.preferredWindows ?? ["evening", "afternoon"],
-                        sleepStart: prevSp?.sleepStart ?? "23:00",
-                        sleepEnd: prevSp?.sleepEnd ?? "06:30",
-                        blockedSlots: prevSp?.blockedSlots ?? [],
-                        mode,
-                        freeHoursPerDay,
-                        sessions,
-                        updatedAt: new Date().toISOString(),
-                      },
-                    });
-                    notify(`Đã áp dụng "${title}" (${sessions.length} buổi) vào Thời khóa biểu tự học!`);
+                    }).then(() => notify(`Đã lưu mục tiêu "${title}"!`), () => notify("Chưa lưu được mục tiêu. Hãy kiểm tra bảng điểm."));
                   }}
                   initialHistory={user.preferences.advisorChatHistory}
                   onSaveHistory={(hist) => {

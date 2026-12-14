@@ -1,7 +1,7 @@
+import { mergePreferences } from "@/lib/mergePreferences";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import {
   getVietnamDateKey,
   parsePreferences,
@@ -264,15 +264,10 @@ export async function POST(request: Request) {
           sanitizedText: scheduleDet.sanitizedPreviewForAi,
         });
 
-        await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            preferences: JSON.stringify({
+        await mergePreferences(user, {
               ...prefs,
               smartCalendarRateWindow: rateWindow,
-            }),
-          },
-        });
+            });
 
         if (!aiRes.ok) {
           const status =
@@ -340,15 +335,10 @@ export async function POST(request: Request) {
           });
 
           if (!aiRes.ok) {
-            await prisma.user.update({
-              where: { id: user.id },
-              data: {
-                preferences: JSON.stringify({
+            await mergePreferences(user, {
                   ...prefs,
                   smartCalendarRateWindow: rateWindow,
-                }),
-              },
-            });
+                });
             const status = aiRes.errorCode === "QUOTA_EXCEEDED" ? 429 : 503;
             return NextResponse.json(
               { error: aiRes.errorMessage, code: aiRes.errorCode, modelUsed: aiRes.modelUsed },
@@ -407,10 +397,7 @@ export async function POST(request: Request) {
 
       // Persist only if deadlines changed OR cache/rateWindow changed
       if (createdCount > 0 || updatedCount > 0 || prefsDirty) {
-        await prisma.user.update({
-          where: { id: user.id },
-          data: { preferences: JSON.stringify(nextPrefs) },
-        });
+        await mergePreferences(user, nextPrefs);
       }
 
       const summary = {
@@ -448,16 +435,11 @@ export async function POST(request: Request) {
 
     // Save cache/rateWindow even when returning preview so re-matching after inline edit costs 0 AI quota!
     if (prefsDirty) {
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          preferences: JSON.stringify({
+      await mergePreferences(user, {
             ...prefs,
             smartCalendarCache: prunedCache,
             smartCalendarRateWindow: rateWindow,
-          }),
-        },
-      });
+          });
     }
 
     return NextResponse.json({

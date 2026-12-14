@@ -123,7 +123,7 @@ export async function POST(
         }
 
         const updatedUser = await tx.user.update({
-          where: { id: user.id },
+          where: { id: user.id, preferences: latest.preferences },
           data: {
             realmLevel: nextRealmLevel,
             currentExp: { increment: expEarned },

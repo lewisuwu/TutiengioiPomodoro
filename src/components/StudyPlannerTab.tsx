@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { getVietnamDateKey, type ExamDeadlineItem } from "@/lib/realms";
 import type { UitCourseRecord } from "@/lib/uitGpaEngine";
 import {
-  checkSlotConflict,
+  checkSlotConflict, getVietnamWeekDates, vietnamMinutes,
   DAY_LABELS,
   DEFAULT_STUDY_PLANNER_PROFILE,
   minutesToTime,
@@ -68,12 +68,14 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
 }: StudyPlannerTabProps) {
   const [viewMode, setViewMode] = useState<"week" | "day">("week");
   const [selectedDay, setSelectedDay] = useState<number>(() => {
-    const d = new Date();
-    return ((d.getDay() + 6) % 7) + 1;
+    const d = new Date(getVietnamDateKey()+"T00:00:00Z");
+    return ((d.getUTCDay() + 6) % 7) + 1;
   });
 
   const [generating, setGenerating] = useState(false);
-  const [useAiCoach, setUseAiCoach] = useState(true);
+  const [useAiCoach, setUseAiCoach] = useState(false);
+  const [previous, setPrevious] = useState<StudySessionSlot[] | null>(null);
+  const [available, setAvailable] = useState(false);
   const [previewData, setPreviewData] = useState<{
     sessions: StudySessionSlot[];
     warnings: string[];
@@ -121,21 +123,22 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
     };
   }, []);
 
-  const currentProfile: StudyPlannerProfile = useMemo(
-    () => ({ ...DEFAULT_STUDY_PLANNER_PROFILE, ...profile }),
+  const currentProfile = useMemo(
+    () => ({ ...DEFAULT_STUDY_PLANNER_PROFILE,windowStart:"18:00",windowEnd:"22:00",sessionMinutes:25,breakMinutes:5,maxSessions:6,restDays:[], ...profile }),
     [profile]
   );
 
   const validation = useMemo(
     () =>
       validateStudySchedule({
+        ...currentProfile, examDeadlines, todayVn:getVietnamDateKey(),
         sessions: currentProfile.sessions,
         blockedSlots: currentProfile.blockedSlots,
         sleepStart: currentProfile.sleepStart,
         sleepEnd: currentProfile.sleepEnd,
         freeHoursPerDay: currentProfile.freeHoursPerDay,
       }),
-    [currentProfile]
+    [currentProfile,examDeadlines]
   );
 
   const todayVn = getVietnamDateKey();
@@ -158,7 +161,9 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          courses,
+          courses, windowStart:currentProfile.windowStart, windowEnd:currentProfile.windowEnd,
+          sessionMinutes:currentProfile.sessionMinutes, breakMinutes:currentProfile.breakMinutes,
+          maxSessions:currentProfile.maxSessions, restDays:currentProfile.restDays,
           mode: currentProfile.mode,
           freeHoursPerDay: currentProfile.freeHoursPerDay,
           preferredWindows: currentProfile.preferredWindows,
@@ -187,7 +192,14 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
   }
 
   function handleApplyPreview() {
-    if (!previewData) return;
+    if (!previewData || !available || !previewData.sessions.length) return;
+    if(currentProfile.sessions.some(s=>!s.locked) && !window.confirm("Thay các buổi chưa khóa bằng lịch trên? Có thể hoàn tác trong thẻ này.")) return;
+    const check = validateStudySchedule({...currentProfile, sessions:previewData.sessions, examDeadlines, todayVn, nowMinutes:vietnamMinutes()});
+    if (!check.valid || currentProfile.sessions.some(s=>s.locked && !previewData.sessions.some(p=>p.id===s.id))) {
+      onNotify("Lịch chưa hợp lệ hoặc đã thay đổi. Hãy kiểm tra các buổi khóa và tạo lại.");
+      return;
+    }
+    setPrevious(currentProfile.sessions);
     onSaveProfile({
       ...currentProfile,
       sessions: previewData.sessions,
@@ -217,7 +229,10 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
       onNotify(`Không thể chuyển sang ${DAY_LABELS[targetDay]}: ${chk.reason}`);
       return;
     }
-    updateSession(sessionId, (s) => ({ ...s, dayOfWeek: targetDay }));
+    const moved = {...target, dayOfWeek: targetDay,date:getVietnamWeekDates(todayVn)[targetDay],locked:true};
+    const check = validateStudySchedule({...currentProfile,sessions:currentProfile.sessions.map(s=>s===target?moved:s),examDeadlines,todayVn,nowMinutes:vietnamMinutes()});
+    if (!check.valid) return onNotify("Buổi này trùng lịch hoặc nằm ngoài thời gian rảnh.");
+    updateSession(sessionId, () => moved);
     onNotify(`Đã chuyển buổi ${target.courseCode} sang ${DAY_LABELS[targetDay]}.`);
   }
 
@@ -344,12 +359,25 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
           </div>
         </div>
 
+        <div className="planner-settings-row">
+          {(["windowStart","windowEnd"] as const).map(key=><label key={key}>{key==="windowStart"?"Rảnh từ":"Đến"}
+            <input className="input" type="time" value={currentProfile[key]} onChange={e=>onSaveProfile({...currentProfile,[key]:e.target.value})}/></label>)}
+          {([["sessionMinutes","Phút mỗi phiên",10,120],["breakMinutes","Nghỉ (phút)",0,60],["maxSessions","Tối đa phiên/ngày",1,40]] as const).map(([key,label,min,max])=>
+            <label key={key}>{label}<input type="number" className="input" min={min} max={max} value={currentProfile[key]}
+              onChange={e=>onSaveProfile({...currentProfile,[key]:Number(e.target.value)})}/></label>)}
+        </div>
+        <div className="planner-settings-row">Ngày nghỉ
+          {Object.entries(DAY_LABELS).map(([d,label])=><label key={d}><input type="checkbox" checked={currentProfile.restDays.includes(+d)}
+            onChange={e=>onSaveProfile({...currentProfile,restDays:e.target.checked?[...currentProfile.restDays,+d]:currentProfile.restDays.filter(v=>v!==+d)})}/>{label}</label>)}
+        </div>
+        <label><input type="checkbox" checked={available} onChange={e=>setAvailable(e.target.checked)}/> Xác nhận giờ rảnh tuần này (giờ Việt Nam). Để trống ngày có lịch thi hoặc sự kiện. Khóa buổi cần giữ trước khi tạo lại.</label>
         <div className="planner-actions-row">
+          {previous && <button type="button" className="btn btn-sm" onClick={()=>{onSaveProfile({...currentProfile,sessions:previous});setPrevious(null)}}>Hoàn tác lịch</button>}
           <button
             type="button"
             className="btn btn-primary btn-sm"
             onClick={() => void handleGeneratePreview()}
-            disabled={generating}
+            disabled={generating || !available || currentProfile.sessionMinutes<10 || currentProfile.sessionMinutes>120 || currentProfile.breakMinutes<0 || currentProfile.breakMinutes>60 || currentProfile.maxSessions<1 || currentProfile.maxSessions>40}
             id="btn-planner-optimize"
           >
             <RefreshCw size={14} className={generating ? "spin" : ""} />
@@ -362,7 +390,7 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
               checked={useAiCoach}
               onChange={(e) => setUseAiCoach(e.target.checked)}
             />
-            <span>Nhờ AI Quân Sư gợi ý mục tiêu từng buổi</span>
+            <span>Gửi dữ liệu học tập và lịch đến Gemini để gợi ý mục tiêu từng buổi</span>
           </label>
 
           <button
@@ -475,14 +503,14 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
           <div className="smart-review-head">
             <strong>
               <Sparkles size={14} /> Xem trước lịch tự học đề xuất ({previewData.sessions.length} buổi{" "}
-              {previewData.usedAi ? "· Đã tinh chỉnh bởi Gemini AI" : "· Thuật toán UIT"})
+              {previewData.usedAi ? "· Đã tinh chỉnh bởi Gemini AI" : "· Bộ xếp lịch nội bộ"})
             </strong>
             {previewData.warnings.length > 0 && (
               <span className="smart-review-meta">{previewData.warnings.join(" ")}</span>
             )}
           </div>
           <div className="planner-preview-list">
-            {previewData.sessions.slice(0, 12).map((s) => (
+            {previewData.sessions.map((s) => (
               <div key={s.id} className="planner-preview-row">
                 <span className="font-mono">{DAY_LABELS[s.dayOfWeek]}</span>
                 <span className="font-mono">
@@ -499,6 +527,7 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
               type="button"
               className="btn btn-primary btn-sm"
               onClick={handleApplyPreview}
+              disabled={!previewData.sessions.length || !available}
               id="btn-planner-apply-preview"
             >
               <CheckCircle2 size={14} /> Áp dụng thời khóa biểu

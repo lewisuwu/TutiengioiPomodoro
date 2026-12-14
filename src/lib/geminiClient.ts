@@ -2,9 +2,9 @@
  * Centralized Gemini Multi-Model Router (Thiên Cơ Luân Chuyển)
  *
  * Verified Free Model Allowlist (ai.google.dev/gemini-api/docs/models):
- *   1. gemini-3.5-flash-lite  (Primary — 15 RPM / 250K TPM / 500 RPD nominal)
- *   2. gemini-3.1-flash-lite  (Fallback 1 — 15 RPM / 250K TPM / 500 RPD nominal)
- *   3. gemini-4-hydrogen      (Fallback 2 & Advanced — 5 RPM / 250K TPM / 20 RPD nominal)
+ *   1. gemini-3.5-flash-lite  (Primary)
+ *   2. gemini-3.1-flash-lite  (Fallback 1)
+ *   3. gemini-4-hydrogen      (Fallback 2 & Advanced)
  *
  * Guarantees:
  * - Max 3 API calls per independent AI task (initial + retry/fallback). Never calls models in parallel.
@@ -141,11 +141,46 @@ interface ModelHealthEntry {
   lastStatus: number;
 }
 
+type Discovery = { models: string[]; status: number };
+let discoveryCache: { key: string; until: number; result: Promise<Discovery> } | undefined;
+
+/** One shared metadata request per cache interval. Never send transcripts or keys in URLs. */
+export async function discoverGeminiModels(fetcher: typeof fetch = fetch): Promise<Discovery> {
+  const key = process.env.GEMINI_API_KEY?.trim();
+  if (!key) return { models: [], status: 503 };
+  if (discoveryCache?.key === key && discoveryCache.until > Date.now()) return discoveryCache.result;
+  const result = (async (): Promise<Discovery> => {
+    try {
+      const response = await fetcher(GEMINI_API_BASE + "/models?pageSize=1000", {
+        headers: { "x-goog-api-key": key },
+        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) return { models: [], status: response.status };
+      const data = await response.json();
+      if (!Array.isArray(data?.models)) return { models: [], status: 502 };
+      const models: string[] = [];
+      for (const item of data.models) {
+        if (typeof item?.name !== "string" || !Array.isArray(item.supportedGenerationMethods)
+          || !item.supportedGenerationMethods.includes("generateContent")) continue;
+        models.push(normalizeGeminiModelId(item.name));
+      }
+      return { models, status: 200 };
+    } catch {
+      return { models: [], status: 503 };
+    }
+  })();
+  discoveryCache = { key, result, until: Date.now() + 60_000 };
+  const data = await result;
+  if (discoveryCache.result === result && data.status === 200) discoveryCache.until = Date.now() + 3600_000;
+  return data;
+}
+
 const modelHealthMap = new Map<string, ModelHealthEntry>();
 
 /** Exposed for unit tests to reset cooldown state cleanly. */
 export function resetGeminiRouterHealth(): void {
   modelHealthMap.clear();
+  discoveryCache = undefined;
 }
 
 export function getModelHealthSnapshot(nowMs: number = Date.now()): Record<
@@ -267,7 +302,8 @@ export function buildGeminiGenerateUrl(modelId: string): string {
 function modelSupportsCapabilities(modelId: string, req?: GeminiRequiredCapabilities): boolean {
   if (!req) return true;
   const spec = VERIFIED_FREE_MODEL_SPECS[modelId];
-  if (!spec) return true; // Custom allowlisted model when freeOnly=false
+  if (!spec) return false;
+  if (req.searchGrounding && getGeminiRouterConfig().freeOnly) return false;
   if (req.image && !spec.supportsImage) return false;
   if (req.pdf && !spec.supportsPdf) return false;
   if (req.json && !spec.supportsJson) return false;
@@ -294,7 +330,7 @@ export function buildCandidateModelChain(params: {
   // Explicit modelOverride (legacy/test override)
   if (params.modelOverride) {
     const clean = normalizeGeminiModelId(params.modelOverride);
-    if (cfg.freeOnly && !VERIFIED_FREE_MODEL_ALLOWLIST.includes(clean)) {
+    if (!VERIFIED_FREE_MODEL_ALLOWLIST.includes(clean)) {
       return {
         candidates: [],
         primaryModel: cfg.primaryModel,
@@ -303,7 +339,7 @@ export function buildCandidateModelChain(params: {
       };
     }
     return {
-      candidates: [clean],
+      candidates: modelSupportsCapabilities(clean, params.requiredCapabilities) && !isModelOnCooldown(clean, nowMs) ? [clean] : [],
       primaryModel: clean,
       fallbackModels: [],
     };
@@ -313,7 +349,7 @@ export function buildCandidateModelChain(params: {
 
   if (mode === "manual" && params.manualModelId) {
     const clean = normalizeGeminiModelId(params.manualModelId);
-    if (cfg.freeOnly && !VERIFIED_FREE_MODEL_ALLOWLIST.includes(clean)) {
+    if (!VERIFIED_FREE_MODEL_ALLOWLIST.includes(clean)) {
       return {
         candidates: [],
         primaryModel: cfg.primaryModel,
@@ -345,10 +381,8 @@ export function buildCandidateModelChain(params: {
   // If autoRouting is disabled, only keep the first model
   const scoped = cfg.autoRouting ? deduped : deduped.slice(0, 1);
 
-  // Prioritize models NOT on cooldown, while keeping cooled-down models at the end as last resort
-  const ready = scoped.filter((m) => !isModelOnCooldown(m, nowMs));
-  const cooled = scoped.filter((m) => isModelOnCooldown(m, nowMs));
-  const candidates = ready.length > 0 ? [...ready, ...cooled] : scoped;
+  // Retry-After is a prohibition, even when every model is cooling down.
+  const candidates = scoped.filter((m) => !isModelOnCooldown(m, nowMs));
 
   return {
     candidates: candidates.slice(0, MAX_ROUTER_API_CALLS),
@@ -361,6 +395,8 @@ function parseRetryDelayMs(retryAfterHeader: string | null, errorBody: unknown):
   if (retryAfterHeader) {
     const secs = Number(retryAfterHeader);
     if (Number.isFinite(secs) && secs > 0) return Math.round(secs * 1000);
+    const until = Date.parse(retryAfterHeader);
+    if (until > Date.now()) return until - Date.now();
   }
   if (errorBody && typeof errorBody === "object") {
     const errObj = (errorBody as { error?: { details?: Array<{ retryDelay?: string }> } }).error;
@@ -414,11 +450,13 @@ export async function callGeminiGenerateContent(params: {
   body: Record<string, unknown>;
   timeoutMs?: number;
   maxRetries503?: number;
+  remainingBudget?: number;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
 }): Promise<GeminiGenerateResult> {
   const apiKey = (process.env.GEMINI_API_KEY ?? "").trim();
-  const { candidates, primaryModel, fallbackModels, rejectedReason } = buildCandidateModelChain({
+  const budget = Math.min(params.remainingBudget ?? MAX_ROUTER_API_CALLS, MAX_ROUTER_API_CALLS);
+  const { candidates: configured, primaryModel, fallbackModels, rejectedReason } = buildCandidateModelChain({
     tier: params.tier,
     routingMode: params.routingMode,
     manualModelId: params.manualModelId,
@@ -426,6 +464,23 @@ export async function callGeminiGenerateContent(params: {
     requiredCapabilities: params.requiredCapabilities,
   });
 
+  // Unit-test transports emulate the generation endpoint only. Production always checks ListModels.
+  const discovery = !params.fetchImpl && apiKey && configured.length
+    ? await discoverGeminiModels() : undefined;
+  const candidates = discovery ? configured.filter(id => discovery.models.includes(id)) : configured;
+  if (discovery && !candidates.length) {
+    const auth = [401, 403].includes(discovery.status);
+    return {
+      ok: false, status: discovery.status === 200 ? 503 : discovery.status, attemptsUsed: 0,
+      modelUsed: primaryModel, text: "", errorCode: auth ? "INVALID_API_KEY" : "SERVICE_UNAVAILABLE",
+      errorMessage: discovery.status === 200 ? "ListModels không có mô hình tương thích với generateContent."
+        : "Không xác minh được ListModels (HTTP " + discovery.status + ").",
+    };
+  }
+  if (!candidates.length && !rejectedReason && params.requiredCapabilities?.searchGrounding && getGeminiRouterConfig().freeOnly) {
+    return { ok: false, modelUsed: primaryModel, status: 400, attemptsUsed: 0, text: "",
+      errorCode: "MODEL_NOT_ALLOWED", errorMessage: "Google Search Grounding không có ở gói miễn phí. Vui lòng tải đề cương lên để phân tích." };
+  }
   if (rejectedReason || candidates.length === 0) {
     return {
       ok: false,
@@ -436,7 +491,7 @@ export async function callGeminiGenerateContent(params: {
       text: "",
       attemptsUsed: 0,
       errorCode: "MODEL_NOT_ALLOWED",
-      errorMessage: rejectedReason ?? "Không có model Gemini tương thích cho tác vụ này.",
+      errorMessage: rejectedReason ?? "Không có mô hình tương thích hoặc các mô hình đang tạm nghỉ. Hãy thử lại sau.",
     };
   }
 
@@ -465,7 +520,7 @@ export async function callGeminiGenerateContent(params: {
   let lastRetryAfterMs: number | undefined;
   let quotaExhaustedCount = 0;
 
-  for (let i = 0; i < candidates.length && attemptsUsed < MAX_ROUTER_API_CALLS; i++) {
+  for (let i = 0; i < candidates.length && attemptsUsed < budget; i++) {
     const modelId = candidates[i];
     const nextModel = candidates[i + 1];
     const url = buildGeminiGenerateUrl(modelId);
@@ -473,7 +528,7 @@ export async function callGeminiGenerateContent(params: {
     // Allow at most 1 local 503 retry only if there is no fallback model and budget remains
     const maxLocalAttempts = !nextModel && (params.maxRetries503 ?? 1) > 0 ? 2 : 1;
 
-    for (let localTry = 0; localTry < maxLocalAttempts && attemptsUsed < MAX_ROUTER_API_CALLS; localTry++) {
+    for (let localTry = 0; localTry < maxLocalAttempts && attemptsUsed < budget; localTry++) {
       if (params.signal?.aborted) {
         return {
           ok: false,
@@ -499,6 +554,7 @@ export async function callGeminiGenerateContent(params: {
 
         res = await fetcher(url, {
           method: "POST",
+          redirect: "error",
           headers: {
             "Content-Type": "application/json",
             "x-goog-api-key": apiKey,
@@ -529,7 +585,7 @@ export async function callGeminiGenerateContent(params: {
           ? `Model ${modelId} quá thời gian phản hồi (timeout).`
           : `Không thể kết nối đến model ${modelId}.`;
 
-        if (nextModel && attemptsUsed < MAX_ROUTER_API_CALLS) {
+        if (nextModel && attemptsUsed < budget) {
           switchHistory.push({
             from: modelId,
             to: nextModel,
@@ -539,7 +595,7 @@ export async function callGeminiGenerateContent(params: {
           await sleep(250);
           break; // move to nextModel
         }
-        if (localTry + 1 < maxLocalAttempts && attemptsUsed < MAX_ROUTER_API_CALLS) {
+        if (localTry + 1 < maxLocalAttempts && attemptsUsed < budget) {
           await sleep(400);
           continue;
         }
@@ -584,7 +640,7 @@ export async function callGeminiGenerateContent(params: {
         markModelCooldown(modelId, 10 * 60 * 1000, "HTTP 404 Not Found", 404);
         lastErrorCode = "NOT_FOUND";
         lastErrorMessage = `Model "${modelId}" không khả dụng (HTTP 404).`;
-        if (nextModel && attemptsUsed < MAX_ROUTER_API_CALLS) {
+        if (nextModel && attemptsUsed < budget) {
           switchHistory.push({
             from: modelId,
             to: nextModel,
@@ -604,7 +660,7 @@ export async function callGeminiGenerateContent(params: {
         lastRetryAfterMs = retryAfterMs ?? cls.cooldownMs;
 
         if (cls.isProjectWide) {
-          // Do NOT switch model to evade project-wide quota
+          for (const id of VERIFIED_FREE_MODEL_ALLOWLIST) markModelCooldown(id, lastRetryAfterMs, "Project quota", 429);
           return {
             ok: false,
             status: 429,
@@ -631,7 +687,7 @@ export async function callGeminiGenerateContent(params: {
         lastErrorCode = "QUOTA_EXCEEDED";
         lastErrorMessage = `Model ${modelId} tạm hết hạn mức (${cls.quotaType.toUpperCase()}).`;
 
-        if (nextModel && attemptsUsed < MAX_ROUTER_API_CALLS) {
+        if (nextModel && attemptsUsed < budget) {
           switchHistory.push({
             from: modelId,
             to: nextModel,
@@ -647,7 +703,7 @@ export async function callGeminiGenerateContent(params: {
       if (res.status === 503) {
         lastErrorCode = "SERVICE_UNAVAILABLE";
         lastErrorMessage = `Model ${modelId} đang tạm bận (HTTP 503).`;
-        if (nextModel && attemptsUsed < MAX_ROUTER_API_CALLS) {
+        if (nextModel && attemptsUsed < budget) {
           switchHistory.push({
             from: modelId,
             to: nextModel,
@@ -657,7 +713,7 @@ export async function callGeminiGenerateContent(params: {
           await sleep(300);
           break;
         }
-        if (localTry + 1 < maxLocalAttempts && attemptsUsed < MAX_ROUTER_API_CALLS) {
+        if (localTry + 1 < maxLocalAttempts && attemptsUsed < budget) {
           await sleep(400);
           continue;
         }
@@ -670,7 +726,7 @@ export async function callGeminiGenerateContent(params: {
         break;
       }
 
-      const payload = (await res.json()) as {
+      const payload = (await res.json().catch(() => null)) as {
         candidates?: Array<{
           content?: { parts?: Array<{ text?: string }> };
           finishReason?: string;
@@ -686,9 +742,32 @@ export async function callGeminiGenerateContent(params: {
       };
 
       const candidate = payload?.candidates?.[0];
-      const text = candidate?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+      const parts = candidate?.content?.parts;
+      const text = Array.isArray(parts) ? parts.map(p => typeof p?.text === "string" ? p.text : "").join("") : "";
       const groundingChunks = candidate?.groundingMetadata?.groundingChunks;
       const finishReason = candidate?.finishReason;
+      const config = params.body.generationConfig as { responseMimeType?: string } | undefined;
+      const json = params.requiredCapabilities?.json || config?.responseMimeType === "application/json";
+      if (finishReason && !["STOP", "MAX_TOKENS"].includes(finishReason)) {
+        return { ok: false, modelUsed: modelId, status: 422, attemptsUsed, text: "",
+          errorCode: "UPSTREAM_ERROR", errorMessage: "Gemini đã dừng tạo nội dung. Vui lòng kiểm tra dữ liệu." };
+      }
+      let valid = Boolean(text.trim());
+      if (json) {
+        try {
+          const parsed: unknown = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
+          valid = parsed !== null && typeof parsed === "object" && finishReason !== "MAX_TOKENS";
+        } catch {
+          valid = false;
+        }
+      }
+      if (!valid) {
+        lastStatus = 502;
+        lastErrorCode = "UPSTREAM_ERROR";
+        lastErrorMessage = "Phản hồi Gemini trống, bị cắt hoặc sai định dạng.";
+        if (nextModel) switchHistory.push({ from: modelId, to: nextModel, reason: lastErrorMessage, status: lastStatus });
+        break;
+      }
 
       return {
         ok: true,
@@ -723,7 +802,7 @@ export async function callGeminiGenerateContent(params: {
     text: "",
     errorCode: allExhausted ? "ALL_MODELS_EXHAUSTED" : lastErrorCode,
     errorMessage: allExhausted
-      ? "Toàn bộ các model Gemini miễn phí tạm hết hạn mức. Dữ liệu & checkpoint đã được giữ nguyên; bạn có thể tiếp tục sau ít phút hoặc dùng thuật toán UIT nội bộ."
+      ? "Các mô hình đang tạm hết hạn mức. Hãy thử lại sau hoặc dùng thuật toán nội bộ."
       : lastErrorMessage,
   };
 }
@@ -769,13 +848,15 @@ export async function callGeminiWithTextRecovery(params: {
 
   const isTruncated = first.finishReason === "MAX_TOKENS" && first.text.trim().length > 0;
   const remainingCalls = MAX_ROUTER_API_CALLS - (first.attemptsUsed ?? 1);
-  if (!isTruncated || remainingCalls <= 0) {
-    return first;
-  }
+  if (!isTruncated) return first;
+  const incomplete = { ...first, ok: false, text: "", status: 502, errorCode: "UPSTREAM_ERROR" as const,
+    errorMessage: "Câu trả lời bị cắt, vui lòng thử lại." };
+  if (remainingCalls <= 0) return incomplete;
 
   // Pick a fallback model for continuation if available, otherwise same model
-  const nextFallback =
-    (first.fallbackModels ?? []).find((m) => m !== first.modelUsed) ?? first.modelUsed;
+  const nextFallback = getGeminiRouterConfig().autoRouting
+    ? (first.fallbackModels ?? []).find(m => m !== first.modelUsed && !isModelOnCooldown(m)) ?? first.modelUsed
+    : first.modelUsed;
 
   const origContents = Array.isArray(params.body.contents) ? params.body.contents : [];
   const continuationBody: Record<string, unknown> = {
@@ -796,14 +877,16 @@ export async function callGeminiWithTextRecovery(params: {
 
   const cont = await callGeminiGenerateContent({
     modelOverride: nextFallback,
+    remainingBudget: remainingCalls,
+    requiredCapabilities: params.requiredCapabilities,
     body: continuationBody,
     timeoutMs: params.timeoutMs,
     signal: params.signal,
     fetchImpl: params.fetchImpl,
   });
 
-  if (!cont.ok || !cont.text.trim()) {
-    return first;
+  if (!cont.ok || !cont.text.trim() || cont.finishReason === "MAX_TOKENS") {
+    return { ...(cont.ok ? incomplete : cont), attemptsUsed: (first.attemptsUsed ?? 1) + (cont.attemptsUsed ?? 0) };
   }
 
   const mergedText = mergeSeamlessContinuation(first.text, cont.text);

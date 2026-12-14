@@ -1,6 +1,6 @@
+import { mergePreferences } from "@/lib/mergePreferences";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import { parsePreferences } from "@/lib/realms";
 import {
   buildValidIsoDate,
@@ -129,10 +129,7 @@ export async function POST(request: Request) {
           : prefs.enrolledCoursesText,
     };
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { preferences: JSON.stringify(nextPrefs) },
-    });
+    await mergePreferences(user, nextPrefs);
 
     return NextResponse.json({
       ok: true,

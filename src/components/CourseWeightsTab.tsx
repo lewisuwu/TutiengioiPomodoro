@@ -1,5 +1,6 @@
 "use client";
 
+import {isOfficialUitUrl} from "@/lib/uit/source-registry";
 import React, { useMemo, useRef, useState } from "react";
 import {
   getEffectiveComponents,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 
 interface CourseWeightsTabProps {
+  initialProgram?:string;
   courses: UitCourseRecord[];
   onUpdateCourse: (id: string, updater: (prev: UitCourseRecord) => UitCourseRecord) => void;
   onNotify: (msg: string) => void;
@@ -44,7 +46,7 @@ function toEditableList(course: UitCourseRecord): EvaluationComponentItem[] {
     return course.customComponents;
   }
   const { items } = getEffectiveComponents(course);
-  const nonZero = items.filter((i) => i.weightPct > 0);
+  const nonZero = items.filter(i=>i.weightPct>0 || i.val!=null || i.isFinal || i.id==="qt");
   if (nonZero.length > 0) {
     return nonZero.map((i) => ({
       id: i.id,
@@ -61,13 +63,14 @@ function toEditableList(course: UitCourseRecord): EvaluationComponentItem[] {
 }
 
 export const CourseWeightsTab = React.memo(function CourseWeightsTab({
+  initialProgram,
   courses,
   onUpdateCourse,
   onNotify,
 }: CourseWeightsTabProps) {
   const [selectedId, setSelectedId] = useState<string>(() => courses[0]?.id ?? "");
-  const [program, setProgram] = useState("Chương trình chuẩn UIT");
-  const [allowSearchGrounding, setAllowSearchGrounding] = useState(true);
+  const [program, setProgram] = useState(initialProgram ?? "");
+  const [allowSearchGrounding, setAllowSearchGrounding] = useState(false);
   const [lookingUp, setLookingUp] = useState(false);
   const [lookupPreview, setLookupPreview] = useState<LookupPreview | null>(null);
   const [consentFile, setConsentFile] = useState<File | null>(null);
@@ -89,16 +92,20 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
   );
 
   function saveComponents(course: UitCourseRecord, next: EvaluationComponentItem[], meta?: Partial<WeightSourceMeta>) {
+    if(course.locked) return onNotify("Mở khóa học phần trước khi sửa tỷ trọng.");
+    if(activeComponents.some(item=>(item.score!=null || item.subItems?.length) && !next.some(c=>c.id===item.id))) {
+      return onNotify("Thành phần đã có điểm hoặc điểm con. Hãy giữ lại và đối chiếu trước khi thay cấu hình.");
+    }
     onUpdateCourse(course.id, (prev) => ({
       ...prev,
       customComponents: next,
       weightMeta: {
-        status: meta?.status ?? prev.weightMeta?.status ?? "manual",
+        status: meta?.status ?? "manual",
         sourceTitle: meta?.sourceTitle ?? prev.weightMeta?.sourceTitle,
         sourceUrl: meta?.sourceUrl ?? prev.weightMeta?.sourceUrl,
         syllabusVersion: meta?.syllabusVersion ?? prev.weightMeta?.syllabusVersion,
         verifiedAt: meta?.verifiedAt ?? new Date().toISOString(),
-        userConfirmed: meta?.userConfirmed ?? prev.weightMeta?.userConfirmed,
+        userConfirmed: meta?.userConfirmed ?? false,
       },
     }));
   }
@@ -182,24 +189,26 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
 
   function handleApplyPreview() {
     if (!lookupPreview || !selectedCourse || lookupPreview.courseId !== selectedCourse.id) return;
+    if (selectedCourse.locked) return onNotify("Mở khóa học phần trước khi sửa tỷ trọng.");
     if (selectedCourse.weightMeta?.userConfirmed) {
       const ok = window.confirm(
         `Môn ${selectedCourse.courseCode} đã được bạn xác nhận cấu hình thủ công. Bạn có chắc muốn ghi đè bằng tỷ trọng mới?`
       );
       if (!ok) return;
     }
-    const existingScoresByName = new Map(
-      activeComponents.map((c) => [c.name.trim().toLowerCase(), c.score])
-    );
+    const byName = new Map(activeComponents.map(c=>[c.name.trim().toLowerCase(),c]));
+    if (activeComponents.some(c=>(c.score!=null || c.subItems?.length) && !lookupPreview.components.some(item=>item.name.trim().toLowerCase()===c.name.trim().toLowerCase())))
+      return onNotify("Có điểm chưa khớp tên thành phần. Hãy đối chiếu và sửa tỷ trọng thủ công.");
     const next: EvaluationComponentItem[] = lookupPreview.components.map((c, idx) => ({
-      id: `cmp_${idx}_${Date.now()}`,
+      ...byName.get(c.name.trim().toLowerCase()),
+      id: byName.get(c.name.trim().toLowerCase())?.id ?? `cmp_${idx}_${Date.now()}`,
       name: c.name,
       weight: c.weight,
-      score: existingScoresByName.get(c.name.trim().toLowerCase()) ?? null,
+      score: byName.get(c.name.trim().toLowerCase())?.score ?? null,
       isFinal: Boolean(c.isFinal),
     }));
     saveComponents(selectedCourse, next, {
-      status: lookupPreview.verificationStatus === "grounded_verified" ? "grounded_verified" : "syllabus_ai",
+      status: "user_confirmed",
       sourceTitle: lookupPreview.sourceTitle,
       sourceUrl: lookupPreview.sourceUrl,
       syllabusVersion: lookupPreview.syllabusVersion,
@@ -258,10 +267,10 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
               <div className="weights-course-name">{c.name}</div>
               <small className="academy-muted">
                 {status === "grounded_verified"
-                  ? "✓ Nguồn UIT xác minh"
+                  ? "Nguồn cần đối chiếu"
                   : status === "syllabus_ai"
                     ? "✓ Đề cương AI"
-                    : status === "manual"
+                    : status === "manual" || status === "user_confirmed"
                       ? c.weightMeta?.userConfirmed
                         ? "✓ Thủ công (đã khóa)"
                         : "Thủ công"
@@ -300,7 +309,7 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
                 Nguồn: <strong>{selectedCourse.weightMeta.sourceTitle}</strong>
                 {selectedCourse.weightMeta.syllabusVersion ? ` (${selectedCourse.weightMeta.syllabusVersion})` : ""}
               </span>
-              {selectedCourse.weightMeta.sourceUrl && (
+              {isOfficialUitUrl(selectedCourse.weightMeta.sourceUrl) && (
                 <a href={selectedCourse.weightMeta.sourceUrl} target="_blank" rel="noreferrer">
                   Xem đề cương <ExternalLink size={12} />
                 </a>
@@ -323,7 +332,7 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
                 checked={allowSearchGrounding}
                 onChange={(e) => setAllowSearchGrounding(e.target.checked)}
               />
-              <span>Dùng Google Search Grounding</span>
+              <span>Google Search Grounding (không có ở gói miễn phí)</span>
             </label>
             <button
               type="button"
@@ -392,12 +401,12 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
               <div className="smart-review-head">
                 <strong>
                   {lookupPreview.found
-                    ? `Kết quả tra cứu (${lookupPreview.cached ? "Đã lưu cache" : lookupPreview.verificationStatus === "grounded_verified" ? "Có nguồn UIT xác minh" : "Trích xuất đề cương"})`
+                    ? `Kết quả tra cứu (${lookupPreview.cached ? "Đã lưu cache" : lookupPreview.verificationStatus === "grounded_verified" ? "Nguồn UIT cần đối chiếu" : "Trích xuất đề cương"})`
                     : "Chưa tìm thấy đề cương UIT xác minh"}
                 </strong>
                 {lookupPreview.note && <span className="smart-review-meta">{lookupPreview.note}</span>}
               </div>
-              {lookupPreview.sourceUrl && (
+              {isOfficialUitUrl(lookupPreview.sourceUrl) && (
                 <div className="weights-source-bar">
                   <span>{lookupPreview.sourceTitle || lookupPreview.sourceUrl}</span>
                   <a href={lookupPreview.sourceUrl} target="_blank" rel="noreferrer">
@@ -477,7 +486,7 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm icon-only-btn"
-                  disabled={activeComponents.length <= 1}
+                  disabled={activeComponents.length <= 1 || comp.score!=null || !!comp.subItems?.length}
                   onClick={() => {
                     const next = activeComponents.filter((_, i) => i !== idx);
                     saveComponents(selectedCourse, next, { status: "manual" });
@@ -521,7 +530,7 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={Math.abs(totalWeight - 100) >= 1e-6 || !activeComponents.some((c) => c.isFinal && c.weight > 0)}
+              disabled={selectedCourse.locked || Math.abs(totalWeight - 100) >= 1e-6 || !activeComponents.some((c) => c.isFinal && c.weight > 0)}
               onClick={() => {
                 saveComponents(selectedCourse, activeComponents, {
                   status: selectedCourse.weightMeta?.status === "grounded_verified" ? "grounded_verified" : "manual",

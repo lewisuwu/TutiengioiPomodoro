@@ -30,7 +30,7 @@ export async function POST(request: Request) {
       );
       const targetRealm = getRealmByLevel(targetLevel);
       await prisma.user.update({
-        where: { id: user.id },
+        where: { id: user.id, preferences: user.preferences },
         data: {
           realmLevel: targetLevel,
           currentExp: targetRealm.requiredExp,
@@ -108,7 +108,7 @@ export async function POST(request: Request) {
           : user.streakDays;
 
       await prisma.user.update({
-        where: { id: user.id },
+        where: { id: user.id, preferences: user.preferences },
         data: {
           streakDays: nextStreak,
           preferences: JSON.stringify({

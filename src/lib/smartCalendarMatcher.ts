@@ -189,17 +189,14 @@ export function buildSmartMatchPlan(params: {
         set.add(displayClass);
         classCodesByCourse.set(normCourse, set);
       }
-    } else if (!hasEnrolledList) {
-      // No File B filter and row has courseCode only
-      readyItems.push({ ...planned, kind: "exam" });
     }
   });
 
-  // 2. If NO File B enrolled list was provided -> include all valid schedule rows directly
+  // 2. No enrollment evidence: only genuinely code-less events are safe.
   if (!hasEnrolledList) {
-    for (const rows of validExamRowsByClass.values()) {
-      for (const r of rows) readyItems.push(r);
-    }
+    if (totalValidExamRows) invalidRows.push({
+      rowNumber:0, reason:"Thiếu danh sách mã lớp. Hãy thêm tài liệu B hoặc nhập mã lớp trước khi lọc lịch thi."
+    });
     readyItems.sort(compareExamItems);
     return {
       enrolledClasses: [],
@@ -207,7 +204,7 @@ export function buildSmartMatchPlan(params: {
       ambiguousGroups,
       needsConfirmation,
       unmatchedEnrolledClasses: [],
-      unmatchedScheduleCount: 0,
+      unmatchedScheduleCount: totalValidExamRows,
       totalScheduleRows: totalValidScheduleRows,
       invalidRows,
     };

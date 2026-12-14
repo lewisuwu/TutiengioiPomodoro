@@ -29,7 +29,7 @@ import {
 import {
   createInitialKnowledgeSyncState,
   type KnowledgeSyncState,
-} from "./regulation-sync";
+} from "./sync-state";
 import {
   OFFICIAL_UIT_SOURCES,
   VERIFIED_UIT_REGULATIONS,
@@ -106,7 +106,7 @@ export function selectRelevantRulesForQuery(params: {
 
   const wantsCreditRecognition =
     /\b(cong nhan tin chi|tin chi tich luy|mien|412|513|chuyen doi|mooc)\b/.test(folded) ||
-    params.courses.some((c) => c.specialGrade === "M" || c.specialGrade === "BL");
+    params.courses.some((c) => c.courseExempt || c.examExempt || c.recognitionConfirmed || c.specialGrade === "M" || c.specialGrade === "BL");
 
   if (wantsCreditRecognition) {
     for (const reg of applicable) {
@@ -178,7 +178,7 @@ export function buildKnowledgeStatusSummary(params: {
   }
 
   return {
-    rulesVersion: syncState.activeVersion || ACADEMIC_RULES_VERSION,
+    rulesVersion: ACADEMIC_RULES_VERSION,
     profile,
     lastCheckedAt: syncState.lastCheckedAt,
     lastSyncStatus: syncState.lastSyncStatus,

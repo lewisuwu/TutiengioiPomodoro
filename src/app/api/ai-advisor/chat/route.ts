@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { mergePreferences } from "@/lib/mergePreferences";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -17,7 +19,6 @@ import {
   upsertTaskCheckpoint,
   type TaskCheckpoint,
 } from "@/lib/sharedContextEngine";
-import { stripPiiFromText } from "@/lib/smartCalendarParser";
 import {
   computeFullGpaReport,
   optimizeGpaTarget,
@@ -28,6 +29,7 @@ import {
 import { buildMultiCourseStrategyReport } from "@/lib/multiCoursePriorityEngine";
 import {
   generateDeterministicStudyPlan,
+  validateStudySchedule,
   type StudyMode,
   type StudySessionSlot,
 } from "@/lib/studyPlannerEngine";
@@ -105,10 +107,10 @@ function buildDeterministicFallbackReply(params: {
   const lines: string[] = [
     `> ⚠️ **Chế độ Quân Sư Nội Bộ (Deterministic)** — ${reason}`,
     "",
-    `### Tổng quan GPA theo Quy chế UIT (790/QĐ-ĐHCNTT & 1393/QĐ-ĐHCNTT)`,
-    `- **ĐTBC chính thức (toàn khóa, gồm cả không đạt):** Hệ 4 \`${fmtGpa(report.officialDtbc.gpa4)}\` · Hệ 10 \`${fmtGpa(report.officialDtbc.gpa10)}\` (độ bao phủ: ${report.officialDtbc.creditsAttempted}/${report.officialDtbc.totalEligibleCreditsInScope} TC)`,
-    `- **ĐTBCTL chính thức (chỉ môn đạt ≥ 5.0):** Hệ 4 \`${fmtGpa(report.officialDtbctl.gpa4)}\` · Hệ 10 \`${fmtGpa(report.officialDtbctl.gpa10)}\` (${report.officialDtbctl.creditsPassed} TC đạt)`,
-    `- **ĐTBC dự kiến:** Hệ 4 \`${fmtGpa(report.projectedDtbc.gpa4)}\` (trần tối đa: \`${fmtGpa(optimizer.maxPossibleGpa4)}\`)`,
+    `### Kết quả tính theo dữ liệu đã nhập · Hệ 4 tham khảo`,
+    `- **ĐTBC (toàn khóa, gồm cả không đạt):** Hệ 4 \`${fmtGpa(report.officialDtbc.gpa4)}\` · Hệ 10 \`${fmtGpa(report.officialDtbc.gpa10)}\` (độ bao phủ: ${report.officialDtbc.creditsAttempted}/${report.officialDtbc.totalEligibleCreditsInScope} TC)`,
+    `- **ĐTBCTL (chỉ môn đạt ≥ 5.0):** Hệ 4 \`${fmtGpa(report.officialDtbctl.gpa4)}\` · Hệ 10 \`${fmtGpa(report.officialDtbctl.gpa10)}\` (${report.officialDtbctl.creditsPassed} TC đạt)`,
+    `- **Dự kiến trong phạm vi đã chọn:** Hệ 4 \`${fmtGpa(optimizer.projectedGpa4)}\` (trần tối đa: \`${fmtGpa(optimizer.maxPossibleGpa4)}\`)`,
     `- **Đánh giá mục tiêu ${targetGpa4.toFixed(2)} (theo GPA thô):** ${optimizer.reason}`,
   ];
 
@@ -131,7 +133,7 @@ function buildDeterministicFallbackReply(params: {
   }
 
   const balanced = optimizer.plans.find((p) => p.id === "balanced");
-  if (balanced && balanced.proposals.length > 0) {
+  if (balanced?.meetsTarget && balanced.proposals.length > 0) {
     lines.push("", "### Phương án Cân bằng (đã kiểm chứng toán học)");
     lines.push("| Mã môn | Tên môn | TC | Mục tiêu hệ 10 | Điểm chữ | Cuối kỳ tối thiểu |");
     lines.push("|---|---|---:|---:|:---:|---:|");
@@ -158,7 +160,8 @@ function buildDeterministicFallbackReply(params: {
 function extractAndVerifyAiPlan(
   replyText: string,
   courses: UitCourseRecord[],
-  scope: "cumulative" | string
+  scope: string,
+  targetGpa4: number
 ): {
   cleanedReply: string;
   verifiedPlan?: {
@@ -172,7 +175,6 @@ function extractAndVerifyAiPlan(
   const match = replyText.match(/```gpa-plan\s*([\s\S]*?)```/i);
   if (!match) return { cleanedReply: replyText };
 
-  const cleanedReply = replyText.replace(/```gpa-plan\s*[\s\S]*?```/i, "").trim();
   try {
     const parsed = JSON.parse(match[1].trim());
     const rawList: Array<{ courseCode: string; targetScore10: number }> = Array.isArray(parsed)
@@ -180,13 +182,23 @@ function extractAndVerifyAiPlan(
       : Array.isArray(parsed?.proposals)
         ? parsed.proposals
         : [];
-    if (rawList.length === 0) return { cleanedReply };
+    if (!rawList.length || rawList.length > courses.length || rawList.some(item =>
+      typeof item?.courseCode !== "string" || !Number.isFinite(item.targetScore10) ||
+      item.targetScore10 < 0 || item.targetScore10 > 10)) {
+      return { cleanedReply: "Đề xuất điểm không hợp lệ. Hãy dùng phương án từ bộ tối ưu nội bộ." };
+    }
 
     const verified = verifyAiProposedPlan({ courses, proposed: rawList, scope });
-    if (verified.validProposals.length === 0) return { cleanedReply };
+    if (verified.validProposals.length !== rawList.length || verified.rejectedNotes.length) {
+      return { cleanedReply: "Đề xuất không phù hợp bảng điểm. " + verified.rejectedNotes.join(" ") };
+    }
+    if (verified.verifiedRawGpa4 === null || verified.verifiedRawGpa4 < targetGpa4) {
+      return { cleanedReply: "Bộ tính nội bộ chưa xác nhận đạt mục tiêu " + targetGpa4 +
+        ". GPA thô của đề xuất là " + (verified.verifiedRawGpa4 ?? "chưa đủ dữ liệu") + "." };
+    }
 
     return {
-      cleanedReply,
+      cleanedReply: "GPA thô do bộ tính nội bộ xác minh là " + verified.verifiedRawGpa4 + ".",
       verifiedPlan: {
         title: typeof parsed?.title === "string" ? parsed.title.slice(0, 60) : "Phương án đề xuất từ Thiên Đạo Quân Sư",
         verifiedGpa4: verified.verifiedGpa4,
@@ -196,7 +208,7 @@ function extractAndVerifyAiPlan(
       },
     };
   } catch {
-    return { cleanedReply };
+    return { cleanedReply: "Đề xuất điểm không đúng định dạng. Hãy thử lại." };
   }
 }
 
@@ -224,25 +236,31 @@ function extractAndVerifyStudyPlan(params: {
     const parsed = JSON.parse(match[1].trim());
     const mode: StudyMode =
       parsed?.mode === "relaxed" || parsed?.mode === "sprint" ? parsed.mode : "balanced";
-    const freeHoursPerDay = Math.max(
-      1,
-      Math.min(12, Number(parsed?.freeHoursPerDay) || params.studyProfile?.freeHoursPerDay || 3)
-    );
     const sp = params.studyProfile;
+    if (!sp?.freeHoursPerDay || !sp.windowStart || !sp.windowEnd || !sp.preferredWindows?.length) {
+      return { cleanedReply: "Hãy xác nhận khung giờ và thời lượng tự học ở Thời khóa biểu trước khi lập lịch." };
+    }
+    const freeHoursPerDay = sp.freeHoursPerDay;
+    const now = new Date(Date.now() + 7 * 3600_000);
+    const nowMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
     const generated = generateDeterministicStudyPlan({
+      ...sp, nowMinutes,
       courses: params.courses,
       examDeadlines: params.examDeadlines,
       todayVn: params.todayVn,
       mode,
       freeHoursPerDay,
-      preferredWindows: sp?.preferredWindows ?? ["evening", "afternoon"],
+      preferredWindows: sp.preferredWindows,
       sleepStart: sp?.sleepStart ?? "23:00",
       sleepEnd: sp?.sleepEnd ?? "06:30",
       blockedSlots: sp?.blockedSlots ?? [],
       existingLockedSessions: (sp?.sessions ?? []).filter((s) => s.locked),
       pomodoroMinutesBySubject: params.pomodoroMinutesBySubject,
     });
-    if (generated.sessions.length === 0) return { cleanedReply };
+    if (generated.sessions.length === 0 || !validateStudySchedule({
+      ...sp, nowMinutes, todayVn: params.todayVn, examDeadlines: params.examDeadlines,
+      sessions: generated.sessions,
+    }).valid) return { cleanedReply: "Chưa tìm thấy lịch phù hợp với thời gian đã xác nhận." };
     return {
       cleanedReply,
       verifiedStudyPlan: {
@@ -267,7 +285,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Vui lòng đăng nhập để hỏi Thiên Đạo Quân Sư." }, { status: 401 });
     }
 
-    const body = (await request.json()) as {
+    if (Number(request.headers.get("content-length")) > 4_200_000) {
+      return NextResponse.json({ error: "Dữ liệu quá lớn." }, { status: 413 });
+    }
+    const body = (await request.json().catch(() => null)) as {
       message?: string;
       history?: ChatTurn[];
       courses?: UitCourseRecord[];
@@ -283,6 +304,11 @@ export async function POST(request: Request) {
       resetConversation?: boolean;
     };
 
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        (body.conversationId != null && typeof body.conversationId !== "string") ||
+        (body.imageBase64 != null && typeof body.imageBase64 !== "string")) {
+      return NextResponse.json({ error: "Dữ liệu không hợp lệ." }, { status: 400 });
+    }
     const userMessage = typeof body.message === "string" ? body.message.trim().slice(0, 2000) : "";
     if (!userMessage && !body.imageBase64 && !body.resumeCheckpointId) {
       return NextResponse.json({ error: "Vui lòng nhập câu hỏi hoặc dán ảnh bảng điểm." }, { status: 400 });
@@ -293,6 +319,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Ảnh đính kèm vượt quá giới hạn 2.5 MB." }, { status: 413 });
     }
 
+    const image = body.imageBase64 ? Buffer.from(body.imageBase64, "base64") : null;
+    if (image) {
+      const isImage = (body.imageMimeType === "image/jpeg" && image.subarray(0, 3).toString("hex") === "ffd8ff")
+        || (body.imageMimeType === "image/png" && image.subarray(0, 8).toString("hex") === "89504e470d0a1a0a")
+        || (body.imageMimeType === "image/webp" && image.toString("ascii", 0, 4) === "RIFF" && image.toString("ascii", 8, 12) === "WEBP");
+      if (!isImage) return NextResponse.json({ error: "Định dạng ảnh không hợp lệ." }, { status: 400 });
+    }
     const prefs = parsePreferences(user.preferences);
     const existingState =
       !body.resetConversation &&
@@ -302,7 +335,7 @@ export async function POST(request: Request) {
         : createInitialConversationState(body.conversationId);
 
     const conversationId = existingState.conversationId;
-    const requestId =
+    const suppliedId =
       typeof body.requestId === "string" && body.requestId.trim()
         ? body.requestId.trim().slice(0, 64)
         : `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -319,24 +352,41 @@ export async function POST(request: Request) {
         ? body.manualModelId.trim()
         : existingState.manualModelId;
 
-    const resumedCheckpoint =
-      body.resumeCheckpointId && existingState.checkpoints?.[body.resumeCheckpointId]
-        ? existingState.checkpoints[body.resumeCheckpointId]
-        : undefined;
+    const resumedCheckpoint = body.resumeCheckpointId && Object.hasOwn(existingState.checkpoints, body.resumeCheckpointId)
+      ? existingState.checkpoints[body.resumeCheckpointId] : undefined;
+    if (body.resumeCheckpointId && !resumedCheckpoint) {
+      return NextResponse.json({ error: "Không tìm thấy tác vụ trong hội thoại này." }, { status: 409 });
+    }
+    const requestId = resumedCheckpoint?.requestId ?? suppliedId;
+    const prior = existingState.messages.find(m => m.requestId === requestId && m.role === "assistant");
+    if (prior) return NextResponse.json({ ok: true, usedAi: prior.usedAi, modelUsed: prior.modelUsed,
+      requestId, conversationId, reply: prior.content, recovered: true });
+    const attachmentHash = image ? createHash("sha256").update(image).digest("hex") : undefined;
+    if (resumedCheckpoint && resumedCheckpoint.partialResults.attachmentHash !== attachmentHash) {
+      return NextResponse.json({ error: "Vui lòng đính kèm đúng ảnh ban đầu để tiếp tục." }, { status: 409 });
+    }
     const effectiveUserMessage =
-      userMessage ||
-      resumedCheckpoint?.pendingPrompt ||
+      resumedCheckpoint?.pendingPrompt || userMessage ||
       "Hãy phân tích ảnh bảng điểm này và tư vấn chiến lược nâng GPA theo mục tiêu của tôi.";
+    if (Array.isArray(body.courses) && body.courses.length>120) {
+      return NextResponse.json({error:"Quân Sư nhận tối đa 120 học phần. Bảng điểm vẫn tính toàn bộ dữ liệu."},{status:413});
+    }
     const courses: UitCourseRecord[] =
-      Array.isArray(body.courses) && body.courses.length > 0
+      Array.isArray(body.courses)
         ? body.courses.slice(0, 120)
         : prefs.gpaProfile?.courses ?? [];
     const targetGpa4 =
       typeof body.targetGpa4 === "number" && Number.isFinite(body.targetGpa4)
         ? Math.max(0, Math.min(4.0, body.targetGpa4))
         : prefs.gpaProfile?.targetGpa4 ?? 3.6;
-    const scope = typeof body.scope === "string" && body.scope.trim() ? body.scope.trim() : "cumulative";
+    const scope = typeof body.scope === "string" && body.scope.trim() ? body.scope.trim() : prefs.gpaProfile?.scope ?? "dtbc";
 
+    if (courses.some(c => !c || typeof c.id !== "string" || typeof c.name !== "string" ||
+      typeof c.courseCode !== "string" || typeof c.semester !== "string" || !Number.isInteger(c.credits) || c.credits < 0 || c.credits > 100 ||
+      !c.scores || !c.weights || Object.values(c.scores).some(v => v !== null &&
+        (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 10)))) {
+      return NextResponse.json({ error: "Bảng điểm không hợp lệ." }, { status: 400 });
+    }
     // Deterministic GPA Engine & Target Optimizer run FIRST on server!
     const report = computeFullGpaReport(courses);
     const optimizer = optimizeGpaTarget({ courses, targetGpa4, scope });
@@ -419,38 +469,6 @@ export async function POST(request: Request) {
       );
     }
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { preferences: JSON.stringify({ ...prefs, aiAdvisorRateWindow: limit.nextWindow }) },
-    });
-
-    // Build compact, PII-free structured context for Gemini
-    const compactCourses = courses.map((c) => {
-      const ev = report.evaluatedById[c.id];
-      return {
-        sem: c.semester,
-        code: c.courseCode,
-        cls: c.classCode,
-        name: stripPiiFromText(c.name),
-        cr: c.credits,
-        status: c.status,
-        locked: c.locked,
-        excl: c.excludedFromGpa ? true : undefined,
-        special: c.specialGrade ?? undefined,
-        w: c.weights,
-        validW: ev?.hasValidWeights,
-        sc: c.scores,
-        score10: ev?.score10,
-        K: ev?.knownWeightedSum,
-        W: ev?.missingWeightRatio,
-        pt4: ev?.point4,
-        letter: ev?.letter,
-        min10: ev?.minReachable10,
-        max10: ev?.maxReachable10,
-        minCkPass: ev?.minFinalForPass,
-      };
-    });
-
     const examDaysByCourseKey: Record<string, number> = {};
     const examDateByCourseKey: Record<string, string> = {};
     for (const ex of upcomingExams) {
@@ -475,7 +493,7 @@ export async function POST(request: Request) {
       query: safeUserMessage,
       todayVn,
       profile: knowledgeState.profile,
-      rulesVersion: existingState.academicRulesVersion ?? knowledgeState.syncState.activeVersion,
+
       scope,
       targetGpa4,
       courses,
@@ -500,17 +518,25 @@ export async function POST(request: Request) {
         : undefined,
     });
 
+    const fingerprint = createHash("sha256").update(JSON.stringify({
+      version: runtimeCtx.academicRulesVersion, courses, targetGpa4, scope, profile: knowledgeState.profile,
+    })).digest("hex");
+    if (resumedCheckpoint && resumedCheckpoint.partialResults.fingerprint !== fingerprint) {
+      return NextResponse.json({ error: "Hồ sơ hoặc quy chế đã thay đổi. Gửi lại câu hỏi để tính theo dữ liệu mới." }, { status: 409 });
+    }
+    await mergePreferences(user, { ...prefs, aiAdvisorRateWindow: limit.nextWindow });
     // Prefer persisted shared conversation messages; fall back to client history if fresh
     const recentMessagesSource =
       existingState.messages.length > 0
         ? existingState.messages.map((m) => ({ role: m.role, content: m.content }))
         : Array.isArray(body.history)
-          ? body.history
+          ? body.history.filter(m => m && ["user", "assistant"].includes(m.role) && typeof m.content === "string")
           : [];
 
     const layered = buildLayeredGeminiRequest({
       coreInstructions: runtimeCtx.systemInstruction,
-      academicFacts: runtimeCtx.snapshot as unknown as Record<string, unknown>,
+      academicFacts: { ...runtimeCtx.snapshot, conversationId, requestId,
+        taskId: resumedCheckpoint?.taskId ?? ("cp_" + requestId), pendingStep: "reply" },
       conversationSummary: existingState.summary,
       recentMessages: recentMessagesSource,
       currentMessage: safeUserMessage,
@@ -524,8 +550,9 @@ export async function POST(request: Request) {
       manualModelId,
       requiredCapabilities: body.imageBase64 ? { image: true } : undefined,
       timeoutMs: GEMINI_TIMEOUT_MS,
+      signal: request.signal,
       body: {
-        system_instruction: { parts: [{ text: layered.systemText }] },
+        systemInstruction: { parts: [{ text: layered.systemText }] },
         contents: layered.contents,
         generationConfig: {
           temperature: 0.35,
@@ -537,13 +564,7 @@ export async function POST(request: Request) {
     const nowIso = new Date().toISOString();
 
     if (!ai.ok) {
-      let checkpoint: TaskCheckpoint | undefined;
-      if (
-        ai.errorCode === "ALL_MODELS_EXHAUSTED" ||
-        ai.errorCode === "QUOTA_EXCEEDED" ||
-        ai.errorCode === "PROJECT_QUOTA_EXCEEDED"
-      ) {
-        checkpoint = {
+      const checkpoint: TaskCheckpoint = {
           taskId: resumedCheckpoint?.taskId ?? `cp_${requestId}`,
           requestId,
           conversationId,
@@ -551,26 +572,16 @@ export async function POST(request: Request) {
           totalSteps: 1,
           completedSteps: 0,
           pendingStepIds: ["reply"],
-          partialResults: {},
+          partialResults: { fingerprint, attachmentHash },
           pendingPrompt: safeUserMessage,
-          status: "paused_quota",
+          status: ai.status === 429 ? "paused_quota" : "in_progress",
           lastModel: ai.modelUsed,
           academicRulesVersion: runtimeCtx.academicRulesVersion,
           retryAfterMs: ai.retryAfterMs,
           updatedAt: nowIso,
         };
-        const pausedState = upsertTaskCheckpoint(existingState, checkpoint);
-        await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            preferences: JSON.stringify({
-              ...prefs,
-              aiAdvisorRateWindow: limit.nextWindow,
-              aiAdvisorState: pausedState,
-            }),
-          },
-        });
-      }
+      const pausedState = upsertTaskCheckpoint({ ...existingState, routingMode, manualModelId }, checkpoint);
+      await mergePreferences(user, { ...prefs, aiAdvisorState: pausedState });
 
       const fb = buildDeterministicFallbackReply({
         reason: ai.errorMessage ?? `Gemini AI trả về lỗi HTTP ${ai.status}.`,
@@ -586,7 +597,7 @@ export async function POST(request: Request) {
         usedAi: false,
         conversationId,
         requestId,
-        contextVersion: existingState.contextVersion,
+        contextVersion: pausedState.contextVersion,
         contextPreserved: true,
         modelUsed: ai.modelUsed,
         switched: ai.switched,
@@ -619,7 +630,7 @@ export async function POST(request: Request) {
       });
     }
 
-    const { cleanedReply: afterGpa, verifiedPlan } = extractAndVerifyAiPlan(rawReply, courses, scope);
+    const { cleanedReply: afterGpa, verifiedPlan } = extractAndVerifyAiPlan(rawReply, courses, scope, targetGpa4);
     const { cleanedReply, verifiedStudyPlan } = extractAndVerifyStudyPlan({
       replyText: afterGpa,
       courses,
@@ -672,16 +683,10 @@ export async function POST(request: Request) {
       });
     }
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        preferences: JSON.stringify({
+    await mergePreferences(user, {
           ...prefs,
-          aiAdvisorRateWindow: limit.nextWindow,
           aiAdvisorState: nextState,
-        }),
-      },
-    });
+        });
 
     return NextResponse.json({
       ok: true,
@@ -703,8 +708,7 @@ export async function POST(request: Request) {
       recovered: Boolean(ai.recovered || resumedCheckpoint),
       usageMetadata: ai.usageMetadata,
     });
-  } catch (err) {
-    console.error("POST /api/ai-advisor/chat error:", err);
+  } catch {
     return NextResponse.json(
       { error: "Không thể kết nối Thiên Đạo Quân Sư lúc này." },
       { status: 500 }
