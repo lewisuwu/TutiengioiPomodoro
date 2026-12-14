@@ -997,6 +997,8 @@ export function ExpandedVisuals({
                 <div className="friends16">
                   {gallery.map((x) => (
                     <button
+                      type="button"
+                      data-companion-id={x.art}
                       aria-pressed={friend.art === x.art}
                       key={x.art}
                       onPointerEnter={() => {

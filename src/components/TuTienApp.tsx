@@ -140,7 +140,7 @@ export function TuTienApp() {
   const [world, setWorld] = useState<WorldSyncData | null>(null);
   const [tab, selectTab] = useState<ActiveTab>("altar");
   function setTab(t:ActiveTab){if(t!=="altar")setZenFocusMode(false);selectTab(t)}
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ id: number; msg: string } | null>(null);
   const [joinPopup, setJoinPopup] = useState<{
     key: string;
     message: string;
@@ -213,12 +213,12 @@ export function TuTienApp() {
   }, [pipOpen, miniTimerOpen]);
 
   const notify = useCallback((msg: string) => {
-    setToast(msg);
+    setToast({ id: Date.now() + Math.random(), msg });
   }, []);
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4500);
+    const t = setTimeout(() => setToast(null), 4200);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -226,7 +226,7 @@ export function TuTienApp() {
     const root = document.documentElement;
     const next = user?.preferences.theme ?? "ink";
     if (root.dataset.theme === next) return;
-    const scene = document.querySelector<HTMLElement>(".app-shell[data-land=altar] .xianxia-bg-scene");
+    const scene = document.querySelector<HTMLElement>(".app-shell[data-land] .xianxia-bg-scene");
     const fade = scene && root.dataset.theme && root.dataset.motion !== "off" &&
       !document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     const old = fade ? getComputedStyle(scene).backgroundImage : "";
@@ -237,7 +237,7 @@ export function TuTienApp() {
     overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;background:center/cover no-repeat";
     overlay.style.backgroundImage = old;
     scene.appendChild(overlay);
-    const animation = overlay.animate([{opacity:1},{opacity:0}],{duration:190,easing:"ease-out"});
+    const animation = overlay.animate([{opacity:1},{opacity:0}],{duration:160,easing:"ease-out"});
     animation.onfinish = () => overlay.remove();
     return () => { animation.cancel(); overlay.remove(); };
   }, [user?.preferences.theme, tab]);
@@ -776,7 +776,10 @@ export function TuTienApp() {
 
   async function handleSelectTheme(next: ThemeId) {
     setThemePickerOpen(false);
-    if (user && next !== user.preferences.theme) await handleUpdatePreferences({theme:next},true);
+    if (user && next !== user.preferences.theme) {
+      notify("Đang lưu cảnh sắc " + THEME_LABELS[next] + "…");
+      await handleUpdatePreferences({ theme: next }, true);
+    }
   }
 
   async function handleLogout() {
@@ -1695,9 +1698,9 @@ export function TuTienApp() {
         )}
 
         {toast && (
-          <div className="toast-bar" role="status" aria-live="polite">
+          <div key={toast.id} className="toast-bar" role="status" aria-live="polite">
             <Sparkles size={16} />
-            <span>{toast}</span>
+            <span>{toast.msg}</span>
           </div>
         )}
 

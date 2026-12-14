@@ -124,6 +124,7 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
 }
 export function PointerPicker({owner,minutes,master}:{owner:string;minutes:number;master:boolean}){
  const [scale,setScale]=useState(()=>readPointerPref("cursor-size."+owner,"64"));
+ const [fx,setFx]=useState(()=>readPointerPref("cursor-fx."+owner,"♥"));
  // `art` is the stable companion identity. Never derive the selected card from
  // the sorted gallery position: unlock sorting changes positions at runtime.
  const [chosen,choose]=useState(()=>readPointerPref("pointer."+owner,"default"));
@@ -137,9 +138,9 @@ export function PointerPicker({owner,minutes,master}:{owner:string;minutes:numbe
  },[owner]);
  const status=useSyncExternalStore(cursorStatus.subscribe,cursorStatus.read,cursorStatus.empty);
  const [spark,toggle]=useState(()=>{try{return localStorage.getItem("spark."+owner)==="on"}catch{return false}});
- return <section className="surface"><h2>Pháp khí con trỏ</h2><label>Kích thước <select value={scale} onChange={e=>{setScale(e.target.value);try{localStorage.setItem("cursor-size."+owner,e.target.value)}catch{}applyPointer(owner,readPointerPref("pointer."+owner,chosen),minutes,master)}}>{[48,64,80].map(n=><option key={n}>{n}</option>)}</select></label><label> Hiệu ứng click <select defaultValue={readPointerPref("cursor-fx."+owner,"♥")} onChange={e=>{try{localStorage.setItem("cursor-fx."+owner,e.target.value)}catch{}applyPointer(owner,readPointerPref("pointer."+owner,chosen),minutes,master)}}>{["♥","✦","❀","off"].map(n=><option key={n}>{n}</option>)}</select></label><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi pháp khí hoặc chấm kim quang giữa bạn đồng hành là điểm bấm.</p>
+ return <section className="surface"><h2>Pháp khí con trỏ</h2><label>Kích thước <select value={scale} onChange={e=>{const next=e.target.value;setScale(next);try{localStorage.setItem("cursor-size."+owner,next)}catch{}applyPointer(owner,readPointerPref("pointer."+owner,chosen),minutes,master)}}>{[48,64,80].map(n=><option key={n} value={String(n)}>{n}</option>)}</select></label><label> Hiệu ứng click <select value={fx} onChange={e=>{const next=e.target.value;setFx(next);try{localStorage.setItem("cursor-fx."+owner,next)}catch{}applyPointer(owner,readPointerPref("pointer."+owner,chosen),minutes,master)}}>{["♥","✦","❀","off"].map(n=><option key={n} value={n}>{n}</option>)}</select></label><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi pháp khí hoặc chấm kim quang giữa bạn đồng hành là điểm bấm.</p>
  <div className="pointer-list">{cursors.map(c=><button type="button" key={c.id} aria-pressed={chosen===c.id} onClick={()=>{
- choose(c.id);applyPointer(owner,c.id,minutes,master);try{localStorage.setItem("pointer."+owner,c.id)}catch{}
+ choose(c.id);try{localStorage.setItem("pointer."+owner,c.id)}catch{}applyPointer(owner,c.id,minutes,master);
  }}><i style={{backgroundImage:c.url||"none"}}>{!c.url?"↖":""}</i>{c.label}</button>)}</div>
  <details className="cursor-collection" onToggle={e=>{
    if(e.currentTarget.open)preloadGallery(gallery.filter(c=>master||minutes>=c.at).map(c=>c.art),readPointerPref("cursor-size."+owner,"64"));
@@ -148,10 +149,9 @@ export function PointerPicker({owner,minutes,master}:{owner:string;minutes:numbe
  <p>Chọn một bạn đã mở để đồng hóa trực tiếp thành con trỏ chuột. Khung con trỏ 48–80 px · nhún và thả tim ngay khi nhấn chuột trái.</p>
  <div className="pointer-list" role="list">{gallery.map(c=>{
    const ready=master||minutes>=c.at;
-   return <button type="button" role="listitem" data-companion-id={c.art} key={c.art} onPointerEnter={()=>ready&&warm(c.art,readPointerPref("cursor-size."+owner,"64"))} onFocus={()=>ready&&warm(c.art,readPointerPref("cursor-size."+owner,"64"))} disabled={!ready} aria-pressed={chosen===c.art&&ready} onClick={(event)=>{
+   return <button type="button" role="listitem" data-companion-id={c.art} key={c.art} onPointerEnter={()=>ready&&warm(c.art,scale)} onFocus={()=>ready&&warm(c.art,scale)} disabled={!ready} aria-pressed={chosen===c.art&&ready} onClick={()=>{
      // Card, canvas portrait and decorative layers must resolve to this card's
      // immutable id, not event target/index from a neighbouring card.
-     event.stopPropagation();
      if(!ready)return;
      choose(c.art);
      try{localStorage.setItem("pointer."+owner,c.art)}catch{cursorStatus.set("Không lưu được lựa chọn trên thiết bị này.")}

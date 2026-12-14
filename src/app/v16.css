@@ -829,51 +829,7 @@ html[data-v15-quality="low"] .app-shell .v15-atmosphere {
   }
 }
 
-.cursor-feedback {
-  position: fixed;
-  inset: 0 auto auto 0;
-  z-index: 2147483647;
-  pointer-events: none;
-  contain: layout style;
-}
-.cursor-feedback img {
-  position: absolute;
-  width: 25px;
-  height: 25px;
-  left: 10px;
-  top: -32px;
-}
-.cursor-feedback i {
-  position: absolute;
-  left: 34px;
-  top: -32px;
-  color: #ff6493;
-  font: 700 18px/1 sans-serif;
-}
-/* The live companion is the cursor itself. This appears after legacy rules
-   so a 25px click-feedback icon can never shrink the 48/64/80px figure. */
-.cursor-feedback.cursor-feedback-live {
-  width: 0;
-  height: 0;
-  overflow: visible;
-  contain: layout style;
-  transition: none !important;
-}
-.cursor-feedback.cursor-feedback-live > img {
-  width: var(--pal-size, 64px);
-  height: var(--pal-size, 64px);
-  max-width: none;
-  left: 0;
-  top: 0;
-  object-fit: contain;
-  pointer-events: none;
-  transition: none !important;
-}
-.cursor-feedback.cursor-feedback-live > i {
-  left: calc(var(--pal-size, 64px) * .70);
-  top: -8px;
-  pointer-events: none;
-}
+/* Native figure cursor uses --pal-cursor on html.pal-cursor; decorative click fx uses .pal-click-fx. */
 
 /* Theme scenery: each palette has a separate illustration and readable veil.
    It intentionally overrides per-tab land art only for the backdrop layer,
@@ -893,24 +849,178 @@ button:not(:disabled), a, label, select, input, summary, [role="button"] {
 }
 
 /* Palette accents stay outside the Classic dialog. */
-[data-theme=ink]{--rim:#bb9656}
+[data-theme=ink]{--rim:#a87c32}
 [data-theme=night]{--rim:#acb3da}
 [data-theme=jade]{--rim:#b598ed}
 [data-theme=crimson]{--rim:#e08c69}
 [data-theme=lotus]{--rim:#bf7691}
 [data-theme=frost]{--rim:#8bcaef}
 [data-theme=bamboo]{--rim:#7acdac}
-[data-theme=sun]{--rim:#d7a64c}
+[data-theme=sun]{--rim:#c7862c}
 .app-shell[data-land] :is(.status-command-card,.exp-ribbon-box,.top-bar,.tools16){
   border-color:var(--rim,#c9a86d);
   min-width:0;
 }
 .app-shell[data-land] .status-command-card > *{min-width:0;overflow-wrap:anywhere}
 .app-shell[data-land] .tools16{flex-wrap:wrap}
-@media(prefers-reduced-motion:no-preference){
-  html:not([data-motion=off]) .app-shell[data-land] :is(.status-command-card,.exp-ribbon-box,.top-bar,.tools16){
-    transition:color .16s ease-out,background-color .18s ease-out,border-color .18s ease-out;
-  }
+
+/* High-contrast Light Theme Surfaces (Thủy Mặc, Liên Hoa Bạch Ngọc, Kim Ô Thiên Khuyết) */
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .top-bar-sticky .top-bar{
+  color:var(--text-primary);
+}
+[data-theme=ink] .app-shell[data-land] .top-bar-sticky .top-bar{
+  background:linear-gradient(105deg,rgba(251,245,232,.95),rgba(241,230,206,.92) 56%,rgba(248,240,222,.95))!important;
+}
+[data-theme=lotus] .app-shell[data-land] .top-bar-sticky .top-bar{
+  background:linear-gradient(105deg,rgba(255,248,248,.96),rgba(249,233,239,.93) 56%,rgba(253,242,246,.96))!important;
+}
+[data-theme=sun] .app-shell[data-land] .top-bar-sticky .top-bar{
+  background:linear-gradient(105deg,rgba(255,248,226,.96),rgba(249,232,188,.93) 56%,rgba(254,242,208,.96))!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .top-bar :is(.brand-title,.brand-sub){
+  color:var(--text-primary)!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .top-bar .brand-sub{
+  color:var(--text-secondary)!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .top-bar .nav-tabs{
+  background:var(--bg-surface)!important;
+  border-color:var(--border-strong)!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .top-bar .nav-tabs .nav-tab:not(.active){
+  color:var(--text-primary)!important;
+  background:transparent!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .top-bar .nav-tabs .nav-tab:not(.active):hover{
+  background:var(--bg-surface-alt)!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .theme-quick-btn{
+  background:var(--bg-surface)!important;
+  color:var(--text-primary)!important;
+  border-color:var(--border-strong)!important;
+}
+[data-theme=ink] .app-shell[data-land] .status-command-card{
+  background-image:linear-gradient(97deg,rgba(251,245,232,.93),rgba(245,235,214,.86) 50%,rgba(239,226,200,.93)),var(--theme-scene);
+  color:#221810!important;
+}
+[data-theme=lotus] .app-shell[data-land] .status-command-card{
+  background-image:linear-gradient(97deg,rgba(255,248,248,.94),rgba(249,233,239,.87) 50%,rgba(245,223,232,.94)),var(--theme-scene);
+  color:#3d172b!important;
+}
+[data-theme=sun] .app-shell[data-land] .status-command-card{
+  background-image:linear-gradient(97deg,rgba(255,247,223,.94),rgba(250,234,191,.87) 50%,rgba(245,222,166,.94)),var(--theme-scene);
+  color:#3f220c!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .status-command-card .exp-ribbon-box{
+  background:rgba(255,252,245,.94)!important;
+  color:var(--text-primary)!important;
+  box-shadow:0 6px 18px rgba(45,28,12,.12)!important;
+}
+[data-theme=lotus] .app-shell[data-land] .status-command-card .exp-ribbon-box{
+  background:rgba(255,250,252,.95)!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .status-command-card :is(.stat-chip,.stat-chip-muted,.exp-ribbon-top,.exp-ribbon-top *,h1,h2,h3,strong,p,small,span){
+  color:var(--text-primary)!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .status-command-card .stat-chip:not(.td-crown-badge){
+  background:var(--bg-surface-alt)!important;
+  border:1px solid var(--border-strong)!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .status-command-card .stat-chip-muted{
+  color:var(--text-secondary)!important;
+}
+[data-theme] .app-shell[data-land] .status-command-card .td-crown-badge,
+[data-theme] .app-shell[data-land] .status-command-card .td-crown-badge *{
+  background:linear-gradient(135deg,#161d28,#243144)!important;
+  color:#f5dfb0!important;
+  border-color:rgba(224,192,120,.85)!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .cultivator-heading .td-title-text{
+  color:#6b3e08!important;
+  -webkit-text-fill-color:#6b3e08!important;
+  text-shadow:0 1px 0 rgba(255,250,235,.8)!important;
+}
+[data-theme=lotus] .app-shell[data-land] .cultivator-heading .td-title-text{
+  color:#7a1f45!important;
+  -webkit-text-fill-color:#7a1f45!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .tools16{
+  background:linear-gradient(90deg,var(--bg-surface),var(--bg-surface-alt))!important;
+  color:var(--text-primary)!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .tools16 :is(button,.title16){
+  color:var(--text-primary)!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .tools16 button:hover{
+  background:var(--bg-elevated)!important;
+  color:var(--accent-primary)!important;
+  border-color:var(--accent-primary)!important;
+}
+/* Dark-scenery cards (.daily-vow and .dao-view controls) ALWAYS use light high-contrast copy */
+[data-theme] .app-shell[data-land] .daily-vow,
+[data-theme] .app-shell[data-land] .daily-vow :is(h1,h2,h3,h4,strong,b,p,span,small,button){
+  color:#f5ecd8!important;
+}
+[data-theme] .app-shell[data-land] .daily-vow :is(small,.daily-vow-sub){
+  color:#cfe0e8!important;
+}
+[data-theme] .app-shell[data-land] .dao-view :is(.zen-enter-btn,.zen-enter-btn *,.dao-picker,.dao-picker *){
+  color:#f6eedb!important;
+}
+[data-theme] .app-shell[data-land] .dao-view .mode-btn:not(.active){
+  color:#f0e6d2!important;
+}
+[data-theme] .app-shell[data-land] :is(.companion-tab,.preset-chip){
+  transition:none!important;
+}
+
+/* High-contrast Dark Theme Surfaces (Tinh Hải, Tử Tiêu, Huyết Nguyệt, Hàn Băng, Trúc Lâm) */
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .top-bar :is(.brand-title,.brand-sub){
+  color:#f5edd9!important;
+}
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .top-bar .brand-sub{
+  color:#cbd7e2!important;
+}
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .theme-quick-btn{
+  background:rgba(12,24,36,.88)!important;
+  color:#f4ecda!important;
+  border-color:var(--border-strong)!important;
+}
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .status-command-card{
+  color:#f8f0dc!important;
+}
+[data-theme=night] .app-shell[data-land] .status-command-card{
+  background-image:linear-gradient(97deg,rgba(8,18,30,.94),rgba(13,28,44,.82) 48%,rgba(7,15,26,.92)),var(--theme-scene);
+}
+[data-theme=jade] .app-shell[data-land] .status-command-card{
+  background-image:linear-gradient(97deg,rgba(16,12,34,.94),rgba(28,20,56,.82) 48%,rgba(13,10,28,.92)),var(--theme-scene);
+}
+[data-theme=crimson] .app-shell[data-land] .status-command-card{
+  background-image:linear-gradient(97deg,rgba(26,10,14,.94),rgba(44,16,22,.82) 48%,rgba(20,8,12,.92)),var(--theme-scene);
+}
+[data-theme=frost] .app-shell[data-land] .status-command-card{
+  background-image:linear-gradient(97deg,rgba(10,28,46,.94),rgba(18,46,72,.82) 48%,rgba(8,22,38,.92)),var(--theme-scene);
+}
+[data-theme=bamboo] .app-shell[data-land] .status-command-card{
+  background-image:linear-gradient(97deg,rgba(6,28,22,.94),rgba(12,48,38,.82) 48%,rgba(5,22,18,.92)),var(--theme-scene);
+}
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .status-command-card :is(.stat-chip,.exp-ribbon-top,.exp-ribbon-top *,h1,h2,h3,strong,p,small,span){
+  color:#f7eed9!important;
+}
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .status-command-card .stat-chip-muted{
+  color:#d2dde6!important;
+}
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .status-command-card .exp-ribbon-box{
+  background:rgba(5,16,26,.9)!important;
+  color:#ffedc0!important;
+}
+/* Ensure primary gold/bright buttons on dark themes have readable dark ink text where needed */
+[data-theme=night] .app-shell[data-land] :is(.btn-primary,.nav-tab.active){
+  color:#1a1204!important;
+}
+/* Instant palette snap (0ms) on theme switch so light<->dark never flashes low-contrast; backdrop crossfades 160ms. */
+.app-shell[data-land] :is(.status-command-card,.exp-ribbon-box,.top-bar,.tools16,.nav-tab,.theme-quick-btn){
+  transition:none;
 }
 @media(max-width:850px){
   .app-shell[data-land] .status-command-card .exp-ribbon-box{width:100%;grid-column:1}

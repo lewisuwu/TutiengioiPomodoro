@@ -162,7 +162,10 @@ export function DongPhuSettings({
                   key={t.id}
                   type="button"
                   className={`theme-option ${active ? "active" : ""}`}
-                  aria-pressed={active} onClick={() => handleThemePick(t.id)}
+                  aria-pressed={active}
+                  onPointerEnter={() => { const img = new Image(); img.src = t.background; }}
+                  onFocus={() => { const img = new Image(); img.src = t.background; }}
+                  onClick={() => handleThemePick(t.id)}
                   id={`btn-theme-${t.id}`}
                 >
                   <div className="row-wrap" style={{ justifyContent: "space-between", width: "100%" }}>
