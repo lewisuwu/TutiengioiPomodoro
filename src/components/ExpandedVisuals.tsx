@@ -28,6 +28,7 @@ import {
 } from "@/lib/spiritBeasts";
 import { SpiritBeastMotion } from "./SpiritBeastMotion";
 import { ProgressStatsPanel } from "./ProgressStatsPanel";
+import { SubjectBadgeIcon } from "./SubjectBadgeIcon";
 import type { ExamDeadlineItem } from "@/lib/realms";
 
 const NOTE_PROMPTS = [
@@ -1473,7 +1474,15 @@ export function ExpandedVisuals({
                     if (name && date) {
                       updateDeadlines([
                         ...p.tasks,
-                        { id: crypto.randomUUID(), name, date, done: false },
+                        {
+                          id: crypto.randomUUID(),
+                          name,
+                          date,
+                          done: false,
+                          source: "manual",
+                          kind: "event",
+                          updatedAt: new Date().toISOString(),
+                        },
                       ]);
                       e.currentTarget.reset();
                     }
@@ -1489,11 +1498,14 @@ export function ExpandedVisuals({
                   <button>Thêm lịch</button>
                 </form>
                 {p.tasks.map((t) => {
-                  const left =
-                    (Date.parse(t.date) - Date.parse(today)) / 86400000;
+                  const left = Math.round(
+                    (Date.parse(t.date + "T00:00:00Z") -
+                      Date.parse(today + "T00:00:00Z")) /
+                      86400000
+                  );
                   return (
                     <div className="row16" key={t.id}>
-                      <label>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                         <input
                           type="checkbox"
                           checked={t.done}
@@ -1504,15 +1516,26 @@ export function ExpandedVisuals({
                               ),
                             )
                           }
-                        />{" "}
-                        {t.name}
+                        />
+                        <SubjectBadgeIcon
+                          courseCode={t.courseCode}
+                          name={t.name}
+                          kind={t.kind}
+                          size={14}
+                        />
+                        {t.courseCode && (
+                          <span className="exam-code-badge font-mono">{t.courseCode}</span>
+                        )}
+                        <span>{t.name}</span>
                       </label>
                       <small>
-                        {t.date} ·{" "}
+                        {t.date}
+                        {t.examTime ? ` · ${t.examTime}` : ""}
+                        {t.room ? ` · ${t.room}` : ""} ·{" "}
                         {t.done
                           ? "Đã xong"
                           : left < 0
-                            ? "Trễ " + -left + " ngày"
+                            ? "Đã qua " + -left + " ngày"
                             : left
                               ? "Còn " + left + " ngày"
                               : "Hôm nay"}

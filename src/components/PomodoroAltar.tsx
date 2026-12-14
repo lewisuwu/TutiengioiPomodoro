@@ -120,8 +120,15 @@ export function PomodoroAltar({
   );
 
   const handlePersistDeadlines = useCallback(
-    (examDeadlines: Array<{ id: string; name: string; date: string; done: boolean }>) => {
-      void onUpdatePreferences({ examDeadlines });
+    (
+      examDeadlines: import("@/lib/realms").ExamDeadlineItem[],
+      enrolledCoursesText?: string
+    ) => {
+      if (typeof enrolledCoursesText === "string") {
+        void onUpdatePreferences({ examDeadlines, enrolledCoursesText });
+      } else {
+        void onUpdatePreferences({ examDeadlines });
+      }
     },
     [onUpdatePreferences]
   );
@@ -1244,6 +1251,7 @@ export function PomodoroAltar({
             userId={user.id}
             today={todayVnKey}
             savedDeadlines={user.preferences.examDeadlines}
+            savedEnrolledCoursesText={user.preferences.enrolledCoursesText}
             onPersistDeadlines={handlePersistDeadlines}
           />
 

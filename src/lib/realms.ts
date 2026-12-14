@@ -269,8 +269,31 @@ export interface CustomSoundItem {
 export interface ExamDeadlineItem {
   id: string;
   name: string;
-  date: string; // YYYY-MM-DD
+  date: string; // YYYY-MM-DD (Asia/Ho_Chi_Minh)
   done: boolean;
+  courseCode?: string;
+  classCode?: string;
+  examTime?: string;
+  room?: string;
+  examFormat?: string;
+  note?: string;
+  source?: "manual" | "import" | "ai";
+  kind?: "exam" | "event";
+  updatedAt?: string;
+}
+
+export interface SmartCalendarCacheEntry {
+  kind: "schedule" | "courses";
+  createdAt: string;
+  model: string;
+  items: unknown[];
+}
+
+export interface SmartCalendarRateWindow {
+  windowStart: number;
+  windowCount: number;
+  dayKey: string;
+  dayCount: number;
 }
 
 export interface UserPreferences {
@@ -289,6 +312,9 @@ export interface UserPreferences {
   mortalMinutesDone: number;
   examDeadlines?: ExamDeadlineItem[];
   selectedCompanion?: string;
+  enrolledCoursesText?: string;
+  smartCalendarCache?: Record<string, SmartCalendarCacheEntry>;
+  smartCalendarRateWindow?: SmartCalendarRateWindow;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {

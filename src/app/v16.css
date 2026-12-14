@@ -2664,6 +2664,564 @@ dialog.ascension-dialog .realm-restore-card-btn{
   bottom:118px!important;
 }
 
+/* ============================================================================
+ * THIÊN ĐẠO HỌC LỊCH — SMART IMPORT & 8-THEME WCAG AA CONTRAST
+ * ============================================================================ */
+.exam-countdown-dock{
+  --sc-card-bg:rgba(9,24,38,.78);
+  --sc-sub-bg:rgba(6,16,28,.55);
+  --sc-fg:#f1f5f9;
+  --sc-muted:#cbd5e1;
+  --sc-border:rgba(216,180,126,.38);
+  --sc-code-bg:rgba(240,198,104,.2);
+  --sc-code-fg:#fde68a;
+  --sc-code-border:rgba(240,198,104,.48);
+  --sc-pill-calm-bg:rgba(16,185,129,.22);
+  --sc-pill-calm-fg:#6ee7b7;
+  --sc-pill-today-bg:rgba(245,158,11,.24);
+  --sc-pill-today-fg:#fde68a;
+  --sc-pill-urgent-bg:rgba(239,68,68,.24);
+  --sc-pill-urgent-fg:#fca5a5;
+  --sc-drop-bg:rgba(15,30,48,.52);
+  --sc-drop-hover:rgba(240,198,104,.12);
+  background:var(--sc-card-bg);
+  color:var(--sc-fg);
+  border-color:var(--sc-border);
+}
+
+/* Light themes: Thủy Mặc Tiên Sơn (ink), Liên Hoa Bạch Ngọc (lotus), Kim Ô Thiên Khuyết (sun) */
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .exam-countdown-dock{
+  --sc-card-bg:rgba(255,252,247,.94);
+  --sc-sub-bg:rgba(245,238,228,.86);
+  --sc-fg:#1e1915;
+  --sc-muted:#4a3f35;
+  --sc-border:rgba(130,92,52,.36);
+  --sc-code-bg:rgba(146,64,14,.12);
+  --sc-code-fg:#78350f;
+  --sc-code-border:rgba(146,64,14,.34);
+  --sc-pill-calm-bg:#dcfce7;
+  --sc-pill-calm-fg:#14532d;
+  --sc-pill-today-bg:#fef3c7;
+  --sc-pill-today-fg:#78350f;
+  --sc-pill-urgent-bg:#fee2e2;
+  --sc-pill-urgent-fg:#991b1b;
+  --sc-drop-bg:rgba(255,255,255,.88);
+  --sc-drop-hover:rgba(166,112,48,.1);
+}
+[data-theme="lotus"] .exam-countdown-dock{
+  --sc-card-bg:rgba(255,248,250,.95);
+  --sc-sub-bg:rgba(250,235,240,.88);
+  --sc-fg:#3b162a;
+  --sc-muted:#5c2d45;
+  --sc-border:rgba(161,56,90,.35);
+  --sc-code-bg:rgba(161,56,90,.12);
+  --sc-code-fg:#7a1c3f;
+  --sc-code-border:rgba(161,56,90,.35);
+}
+[data-theme="sun"] .exam-countdown-dock{
+  --sc-card-bg:rgba(255,249,232,.95);
+  --sc-sub-bg:rgba(250,236,198,.85);
+  --sc-fg:#3b210b;
+  --sc-muted:#5a3414;
+  --sc-border:rgba(148,65,18,.38);
+  --sc-code-bg:rgba(148,65,18,.13);
+  --sc-code-fg:#7c2d12;
+  --sc-code-border:rgba(148,65,18,.38);
+}
+
+/* Dark themes fine-tuning: Cửu Thiên Tinh Hải (night), Tử Tiêu Đạo Điện (jade), Huyết Nguyệt Ma Tông (crimson), Hàn Băng Kiếm Các (frost), Trúc Lâm U Cốc (bamboo) */
+[data-theme="night"] .exam-countdown-dock{
+  --sc-card-bg:rgba(10,20,36,.88);
+  --sc-sub-bg:rgba(7,14,28,.75);
+  --sc-border:rgba(104,223,202,.4);
+}
+[data-theme="jade"] .exam-countdown-dock{
+  --sc-card-bg:rgba(22,16,44,.9);
+  --sc-sub-bg:rgba(15,11,32,.78);
+  --sc-border:rgba(183,155,255,.45);
+}
+[data-theme="crimson"] .exam-countdown-dock{
+  --sc-card-bg:rgba(32,12,18,.9);
+  --sc-sub-bg:rgba(20,8,12,.8);
+  --sc-border:rgba(210,115,95,.48);
+}
+[data-theme="frost"] .exam-countdown-dock{
+  --sc-card-bg:rgba(12,32,52,.9);
+  --sc-sub-bg:rgba(8,22,38,.8);
+  --sc-border:rgba(135,218,254,.46);
+}
+[data-theme="bamboo"] .exam-countdown-dock{
+  --sc-card-bg:rgba(9,40,34,.9);
+  --sc-sub-bg:rgba(6,28,24,.8);
+  --sc-border:rgba(100,226,183,.45);
+}
+
+.exam-countdown-dock.is-today{
+  border-color:rgba(245,158,11,.72);
+  box-shadow:inset 3px 0 0 #f59e0b;
+}
+.exam-countdown-dock.is-today .exam-countdown-pill,
+.exam-countdown-dock.is-soon .exam-countdown-pill{
+  background:var(--sc-pill-today-bg);
+  color:var(--sc-pill-today-fg);
+}
+.exam-countdown-dock.is-urgent .exam-countdown-pill,
+.exam-countdown-dock.is-overdue .exam-countdown-pill{
+  background:var(--sc-pill-urgent-bg);
+  color:var(--sc-pill-urgent-fg);
+}
+.exam-countdown-dock.is-calm .exam-countdown-pill{
+  background:var(--sc-pill-calm-bg);
+  color:var(--sc-pill-calm-fg);
+}
+.exam-countdown-dock .exam-countdown-text,
+.exam-countdown-dock .exam-item-name{
+  color:var(--sc-fg);
+}
+.exam-countdown-dock .exam-countdown-date,
+.exam-countdown-dock .exam-countdown-placeholder,
+.exam-countdown-dock .exam-countdown-more,
+.exam-countdown-dock .exam-empty-note{
+  color:var(--sc-muted);
+}
+
+.exam-countdown-head-actions{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-shrink:0;
+}
+
+.exam-code-badge{
+  display:inline-flex;
+  align-items:center;
+  padding:1px 7px;
+  border-radius:6px;
+  font-size:.72rem;
+  font-weight:700;
+  letter-spacing:.02em;
+  background:var(--sc-code-bg,rgba(240,198,104,.2));
+  color:var(--sc-code-fg,#fde68a);
+  border:1px solid var(--sc-code-border,rgba(240,198,104,.45));
+  white-space:nowrap;
+}
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .exam-code-badge{
+  background:rgba(146,64,14,.12);
+  color:#78350f;
+  border-color:rgba(146,64,14,.35);
+}
+
+.exam-meta-chip{
+  display:inline-flex;
+  align-items:center;
+  padding:1px 6px;
+  border-radius:5px;
+  font-size:.7rem;
+  background:rgba(148,163,184,.18);
+  color:var(--sc-muted);
+  white-space:nowrap;
+}
+
+.smart-cal-drawer-header{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+  padding-bottom:8px;
+  border-bottom:1px solid var(--sc-border);
+}
+.smart-cal-title-block{
+  display:flex;
+  align-items:baseline;
+  gap:8px;
+}
+.smart-cal-heading{
+  font-size:.9rem;
+  color:var(--sc-fg);
+}
+.smart-cal-sub{
+  font-size:.74rem;
+  color:var(--sc-muted);
+}
+.smart-cal-tabs{
+  display:inline-flex;
+  gap:4px;
+  padding:3px;
+  border-radius:9px;
+  background:var(--sc-sub-bg);
+  border:1px solid var(--sc-border);
+}
+.smart-cal-tab{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:5px 10px;
+  border-radius:6px;
+  border:none;
+  background:transparent;
+  color:var(--sc-muted);
+  font-size:.78rem;
+  font-weight:600;
+  cursor:pointer;
+}
+.smart-cal-tab.is-active{
+  background:var(--accent-primary,#1f6f5b);
+  color:#fff;
+}
+
+.exam-input-code{
+  flex:0 1 135px;
+  min-width:105px;
+}
+.exam-subject-icon{
+  width:24px;
+  height:24px;
+  border-radius:6px;
+  display:grid;
+  place-items:center;
+  flex-shrink:0;
+  background:var(--sc-code-bg);
+  color:var(--sc-code-fg);
+}
+.exam-item-body{
+  flex:1 1 auto;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+.exam-item-title-row{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:wrap;
+}
+.exam-item-submeta{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+  font-size:.72rem;
+  color:var(--sc-muted);
+}
+.exam-list-item{
+  background:var(--sc-sub-bg);
+  border-color:var(--sc-border);
+}
+.exam-list-item.is-today{
+  border-left:3px solid #f59e0b;
+}
+.exam-list-item.is-urgent,
+.exam-list-item.is-past{
+  border-left:3px solid #ef4444;
+}
+.exam-list-item.is-upcoming{
+  border-left:3px solid #10b981;
+}
+.exam-item-status{
+  font-size:.74rem;
+  font-weight:700;
+  padding:2px 8px;
+  border-radius:999px;
+  white-space:nowrap;
+  background:var(--sc-pill-calm-bg);
+  color:var(--sc-pill-calm-fg);
+}
+.exam-item-status.is-today{
+  background:var(--sc-pill-today-bg);
+  color:var(--sc-pill-today-fg);
+}
+.exam-item-status.is-urgent,
+.exam-item-status.is-past{
+  background:var(--sc-pill-urgent-bg);
+  color:var(--sc-pill-urgent-fg);
+}
+.exam-item-status.is-done{
+  background:rgba(148,163,184,.2);
+  color:var(--sc-muted);
+}
+
+/* Smart Import Panel */
+.smart-cal-import{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.smart-cal-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+}
+.smart-dropzone{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding:10px 12px;
+  border-radius:10px;
+  background:var(--sc-drop-bg);
+  border:1.5px dashed var(--sc-border);
+  transition:border-color .15s ease,background .15s ease;
+}
+.smart-dropzone.is-drag,
+.smart-dropzone.has-file{
+  border-style:solid;
+  border-color:var(--accent-primary,#10b981);
+  background:var(--sc-drop-hover);
+}
+.smart-dropzone-head{
+  display:flex;
+  align-items:flex-start;
+  gap:8px;
+}
+.smart-zone-badge{
+  width:22px;
+  height:22px;
+  border-radius:6px;
+  display:grid;
+  place-items:center;
+  font-size:.74rem;
+  font-weight:800;
+  flex-shrink:0;
+  background:var(--sc-code-bg);
+  color:var(--sc-code-fg);
+  border:1px solid var(--sc-code-border);
+}
+.smart-zone-title{
+  display:block;
+  font-size:.82rem;
+  color:var(--sc-fg);
+}
+.smart-zone-sub{
+  margin:2px 0 0;
+  font-size:.72rem;
+  color:var(--sc-muted);
+  line-height:1.35;
+}
+.smart-drop-trigger{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  padding:9px 10px;
+  border-radius:8px;
+  border:1px solid var(--sc-border);
+  background:var(--sc-sub-bg);
+  color:var(--sc-fg);
+  font-size:.78rem;
+  font-weight:600;
+  cursor:pointer;
+}
+.smart-drop-trigger:hover{
+  border-color:var(--accent-primary,#10b981);
+}
+.smart-file-chip{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  padding:6px 8px;
+  border-radius:8px;
+  background:var(--sc-sub-bg);
+  border:1px solid var(--sc-border);
+  color:var(--sc-fg);
+  font-size:.78rem;
+}
+.smart-file-name{
+  flex:1 1 auto;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font-weight:600;
+}
+.smart-file-size{
+  font-size:.7rem;
+  color:var(--sc-muted);
+  white-space:nowrap;
+}
+.smart-chip-btn{
+  padding:3px 7px!important;
+  font-size:.72rem!important;
+}
+.smart-courses-textarea{
+  width:100%;
+  resize:vertical;
+  min-height:52px;
+  font-size:.78rem;
+  line-height:1.4;
+}
+.smart-cal-actions{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.smart-cal-hint{
+  font-size:.73rem;
+  color:var(--sc-muted);
+}
+
+.smart-cal-banner{
+  padding:10px 12px;
+  border-radius:10px;
+  border:1px solid var(--sc-border);
+  background:var(--sc-sub-bg);
+  color:var(--sc-fg);
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  font-size:.8rem;
+}
+.smart-cal-banner.is-warning{
+  border-color:#d97706;
+  border-left:4px solid #d97706;
+}
+.smart-cal-banner.is-error{
+  border-color:#dc2626;
+  border-left:4px solid #dc2626;
+}
+.smart-cal-banner.is-success{
+  border-color:#059669;
+  border-left:4px solid #059669;
+}
+.smart-banner-head{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  flex-wrap:wrap;
+}
+.smart-banner-text{
+  margin:0;
+  color:var(--sc-muted);
+  font-size:.78rem;
+  line-height:1.45;
+}
+.smart-banner-list{
+  margin:0;
+  padding-left:18px;
+  font-size:.75rem;
+  color:var(--sc-fg);
+}
+.smart-banner-actions{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+  margin-top:2px;
+}
+.smart-engine-pill{
+  margin-left:auto;
+  font-size:.7rem;
+  font-weight:700;
+  padding:2px 8px;
+  border-radius:999px;
+  background:var(--sc-code-bg);
+  color:var(--sc-code-fg);
+  border:1px solid var(--sc-code-border);
+}
+.smart-summary-stats{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  font-size:.78rem;
+  color:var(--sc-fg);
+}
+.smart-invalid-details{
+  font-size:.74rem;
+  color:var(--sc-muted);
+}
+.smart-invalid-details ul{
+  margin:4px 0 0;
+  padding-left:18px;
+}
+
+.smart-cal-review{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding:10px 12px;
+  border-radius:10px;
+  background:var(--sc-sub-bg);
+  border:1.5px solid var(--sc-code-border);
+}
+.smart-review-head{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+.smart-review-meta{
+  font-size:.74rem;
+  color:var(--sc-muted);
+}
+.smart-review-group,
+.smart-review-confirm-row{
+  padding:8px 10px;
+  border-radius:8px;
+  background:var(--sc-drop-bg);
+  border:1px solid var(--sc-border);
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.smart-review-group-title{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:wrap;
+  font-size:.8rem;
+  font-weight:600;
+  color:var(--sc-fg);
+}
+.smart-review-options{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+.smart-review-option,
+.smart-review-check{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  flex-wrap:wrap;
+  font-size:.78rem;
+  color:var(--sc-fg);
+  cursor:pointer;
+}
+.smart-review-reason{
+  margin:0;
+  font-size:.73rem;
+  color:var(--sc-muted);
+}
+.smart-review-code-input{
+  max-width:340px;
+  font-size:.78rem;
+}
+
+.sr-only{
+  position:absolute;
+  width:1px;
+  height:1px;
+  padding:0;
+  margin:-1px;
+  overflow:hidden;
+  clip:rect(0,0,0,0);
+  white-space:nowrap;
+  border:0;
+}
+
+@media (max-width:720px){
+  .smart-cal-grid{
+    grid-template-columns:1fr;
+  }
+  .exam-list-item{
+    flex-wrap:wrap;
+  }
+  .exam-item-status{
+    margin-left:auto;
+  }
+}
+
+
 
 
 
