@@ -23,6 +23,18 @@ export function framesFor(art: string, size: string): Frame[] {
     point: px / 2,
   }));
 }
+async function embedded(frame: Frame) {
+  const match = /^\/cursors\/(\d+)-(48|64|80)-([0-3])\.png$/.exec(frame.url);
+  if (!match || Number(match[1]) >= 27) throw Error("Mã mẫu không hợp lệ");
+  const [, id, size, index] = match;
+  const table = size === "64"
+    ? (await import("./companionCursorFrames")).companionCursorFrames
+    : (await import("./cursorSizesV15"))[size === "48" ? "smallCursorFrames" : "largeCursorFrames"];
+  const url = table[Number(id)][Number(index)].match(/data:image\/png;base64,[A-Za-z0-9+/=]+/)?.[0];
+  if (!url) throw Error("Thiếu khung hình nhúng");
+  return url;
+}
+
 function load(frame: Frame, retry = false, priority: "high" | "low" = "low"): Asset {
   const cached = cache.get(frame.url);
   if (cached) return cached;
@@ -31,11 +43,16 @@ function load(frame: Frame, retry = false, priority: "high" | "low" = "low"): As
   image.src = frame.url + (retry ? "?retry=1" : "");
   const asset: Asset = { image, ready: false, decoded: Promise.resolve() };
   cache.set(frame.url, asset);
-  asset.decoded = image.decode().then(() => {
+  async function decode() {
+    await image.decode();
     if (image.naturalWidth !== frame.point * 2 || image.naturalHeight !== frame.point * 2) {
       throw new Error("Kích thước PNG không đúng");
     }
     asset.ready = true;
+  }
+  asset.decoded = decode().catch(async () => {
+    image.src = await embedded(frame);
+    await decode();
   }).catch(error => {
     if (cache.get(frame.url) === asset) cache.delete(frame.url);
     throw error;
@@ -142,6 +159,7 @@ export function selectCursor(owner: string, art: string, size: string, fx: strin
     root.style.setProperty("--pal-cursor", `url("${asset.image.src}") ${point} ${point}`);
     root.classList.add("pal-cursor");
     active = {owner, frames, fx};
+    window.dispatchEvent(new CustomEvent("cursor-applied", {detail:{owner,art,size}}));
     mountEffects();
     cursorStatus.set("");
     for (const frame of frames.slice(1)) load(frame);

@@ -1,7 +1,7 @@
 import {gallery,accessible} from "./gallery";
 import {CompanionSprite} from "./CompanionSprite";
 import {warm,preloadGallery,selectCursor,clearCursor,cursorStatus} from "./cursor16";
-import {useState,useSyncExternalStore} from "react";
+import {useState,useSyncExternalStore,useEffect} from "react";
 
 const pair=(shape:string)=>shape+'<g transform="translate(160 0) scale(-1 1)">'+shape+'</g>';
 const art:Record<string,string>={
@@ -124,6 +124,14 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
 }
 export function PointerPicker({owner,minutes,master}:{owner:string;minutes:number;master:boolean}){
  const [chosen,choose]=useState(()=>{try{return localStorage.getItem("pointer."+owner)||"default"}catch{return "default"}});
+ useEffect(()=>{
+   const sync = (event:Event)=>{
+     const detail=(event as CustomEvent).detail;
+     if(detail.owner===owner) choose(detail.art);
+   };
+   window.addEventListener("cursor-applied",sync);
+   return ()=>window.removeEventListener("cursor-applied",sync);
+ },[owner]);
  const status=useSyncExternalStore(cursorStatus.subscribe,cursorStatus.read,cursorStatus.empty);
  const [spark,toggle]=useState(()=>{try{return localStorage.getItem("spark."+owner)==="on"}catch{return false}});
  return <section className="surface"><h2>Pháp khí con trỏ</h2><label>Kích thước <select defaultValue={readPointerPref("cursor-size."+owner,"64")} onChange={e=>{try{localStorage.setItem("cursor-size."+owner,e.target.value)}catch{}applyPointer(owner,chosen,minutes,master)}}>{[48,64,80].map(n=><option key={n}>{n}</option>)}</select></label><label> Hiệu ứng click <select defaultValue={readPointerPref("cursor-fx."+owner,"♥")} onChange={e=>{try{localStorage.setItem("cursor-fx."+owner,e.target.value)}catch{}applyPointer(owner,chosen,minutes,master)}}>{["♥","✦","❀","off"].map(n=><option key={n}>{n}</option>)}</select></label><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi pháp khí hoặc chấm kim quang giữa bạn đồng hành là điểm bấm.</p>
@@ -139,9 +147,9 @@ export function PointerPicker({owner,minutes,master}:{owner:string;minutes:numbe
    const ready=master||minutes>=c.at;
    return <button type="button" key={c.art} onPointerEnter={()=>ready&&warm(c.art,readPointerPref("cursor-size."+owner,"64"))} onFocus={()=>ready&&warm(c.art,readPointerPref("cursor-size."+owner,"64"))} disabled={!ready} aria-pressed={chosen===c.art&&ready} onClick={()=>{
      if(!ready)return;
-     choose(c.art);try{localStorage.setItem("pointer."+owner,c.art)}catch{cursorStatus.set("Không lưu được lựa chọn trên thiết bị này.")}
+     try{localStorage.setItem("pointer."+owner,c.art)}catch{cursorStatus.set("Không lưu được lựa chọn trên thiết bị này.")}
      applyPointer(owner,c.art,minutes,master);
-   }}><CompanionSprite id={Number(c.art.slice(5))}/>{c.name}<small>{ready?(chosen===c.art?"Đã chọn":"Chọn"):"🔒 "+c.at/60+" giờ"}</small></button>
+   }}><CompanionSprite id={Number(c.art.slice(5))}/>{c.name}<small>{ready?(chosen===c.art?"Đang dùng":"Chọn"):"🔒 "+c.at/60+" giờ"}</small></button>
  })}</div></details>
  <label className="trail-toggle"><input type="checkbox" checked={spark} onChange={e=>{
  const v=e.target.checked;toggle(v);try{localStorage.setItem("spark."+owner,v?"on":"off")}catch{}applyPointer(owner,chosen,minutes,master);
