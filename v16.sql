@@ -1,0 +1,9 @@
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE "Task"
+  ADD COLUMN IF NOT EXISTS "completedAt" TIMESTAMP(3);
+ALTER TABLE "FocusSession"
+  ADD COLUMN IF NOT EXISTS "pausedAt" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "subjectCode" TEXT,
+  ADD COLUMN IF NOT EXISTS "companionCode" TEXT;
+COMMIT;
