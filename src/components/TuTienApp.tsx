@@ -20,18 +20,22 @@ import { CultivationCodex } from "./CultivationCodex";
 import { DongPhuSettings } from "./DongPhuSettings";
 import dynamic from "next/dynamic";
 const BreakthroughModal=dynamic(()=>import("./AscensionModal").then(m=>m.BreakthroughModal),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở trận pháp…</div>});
+const AcademyHall=dynamic(()=>import("./AcademyHall").then(m=>m.AcademyHall),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở Thiên Đạo Học Phủ…</div>});
+const AiAdvisorChat=dynamic(()=>import("./AiAdvisorChat").then(m=>m.AiAdvisorChat),{ssr:false,loading:()=> <div role="status" className="stage16">Đang triệu hồi Thiên Đạo Quân Sư…</div>});
 import { ThienDaoPanel } from "./ThienDaoPanel";
 import { ThienDaoAuraCanvas } from "./ThienDaoAuraCanvas";
 import { audioEngine, DAOHUU_SUBTITLES, DEFAULT_TRACKS, extractYouTubeId } from "@/lib/audio";
 import { pipTimer } from "@/lib/pipTimer";
 import {
   BookOpen,
+  Bot,
   Check,
   ChevronRight,
   Compass,
   Crown,
   Flame,
   Gem,
+  GraduationCap,
   LogOut,
   Maximize2,
   Minimize2,
@@ -47,7 +51,7 @@ import {
   Zap,
 } from "lucide-react";
 
-type ActiveTab = "altar" | "world" | "codex" | "settings" | "thiendao";
+type ActiveTab = "altar" | "academy" | "world" | "codex" | "settings" | "thiendao";
 
 import { THEMES } from "@/lib/themes";
 type ThemeId = (typeof THEMES)[number]["id"];
@@ -140,6 +144,7 @@ export function TuTienApp() {
   const [world, setWorld] = useState<WorldSyncData | null>(null);
   const [tab, selectTab] = useState<ActiveTab>("altar");
   function setTab(t:ActiveTab){if(t!=="altar")setZenFocusMode(false);selectTab(t)}
+  const [advisorDockOpen, setAdvisorDockOpen] = useState(false);
   const [toast, setToast] = useState<{ id: number; msg: string } | null>(null);
   const [joinPopup, setJoinPopup] = useState<{
     key: string;
@@ -1401,6 +1406,15 @@ export function TuTienApp() {
                   </button>
                   <button
                     type="button"
+                    className={`nav-tab ${tab === "academy" ? "active" : ""}`}
+                    onClick={() => setTab("academy")}
+                    id="nav-tab-academy"
+                  >
+                    <GraduationCap size={15} />
+                    Học Phủ
+                  </button>
+                  <button
+                    type="button"
                     className={`nav-tab ${tab === "world" ? "active" : ""}`}
                     onClick={() => setTab("world")}
                     id="nav-tab-world"
@@ -1612,7 +1626,14 @@ export function TuTienApp() {
         <ExpandedVisuals key={user.id} user={user} session={activeSession} onUpdatePreferences={handleUpdatePreferences} onPreview={(major,outcome)=>{setBreakthroughPreviewRealmMajor(major);setBreakthroughPreviewOutcome(outcome);setBreakthroughModalOpen(true)}} />
         <main className="main-content">
           <div key={tab} className="tab-stage-panel">
-            {tab !== "altar" && <div className="jade-scroll"><span aria-hidden="true">道</span><div><strong>{{world:"Vân Hải Tông Môn",codex:"Cửu Thiên Tiên Lộ",settings:"Thanh Tĩnh Động Phủ",thiendao:"Thiên Đạo Điện"}[tab]}</strong><p>{{world:"Một người ngộ đạo, vạn hữu đồng hành.",codex:"Qua từng tầng mây, khắc tên mình giữa tinh hà.",settings:"Chỉnh âm, chọn cảnh, dưỡng một niệm an nhiên.",thiendao:"Giữ cân bằng giữa các cõi."}[tab]}</p></div></div>}
+            {tab !== "altar" && <div className="jade-scroll"><span aria-hidden="true">道</span><div><strong>{{academy:"Thiên Đạo Học Phủ",world:"Vân Hải Tông Môn",codex:"Cửu Thiên Tiên Lộ",settings:"Thanh Tĩnh Động Phủ",thiendao:"Thiên Đạo Điện"}[tab]}</strong><p>{{academy:"Tính chuẩn GPA UIT, tối ưu mục tiêu và vấn đạo cùng Quân Sư.",world:"Một người ngộ đạo, vạn hữu đồng hành.",codex:"Qua từng tầng mây, khắc tên mình giữa tinh hà.",settings:"Chỉnh âm, chọn cảnh, dưỡng một niệm an nhiên.",thiendao:"Giữ cân bằng giữa các cõi."}[tab]}</p></div></div>}
+            {tab === "academy" && (
+              <AcademyHall
+                user={user}
+                onUpdatePreferences={handleUpdatePreferences}
+                onNotify={notify}
+              />
+            )}
             {tab === "altar" && (
               <PomodoroAltar
                 user={user}
@@ -1732,6 +1753,76 @@ export function TuTienApp() {
           <footer className="app-thien-dao-footer font-serif">
             ✦ Thế giới được vận hành bởi Thiên Đạo mang tên Lewis ✦
           </footer>
+        )}
+
+        {!zenFocusMode && tab !== "academy" && (
+          <div className="advisor-floating-wrap" id="advisor-floating-wrap">
+            {advisorDockOpen && (
+              <aside className="advisor-floating-drawer" aria-label="Thiên Đạo Quân Sư">
+                <div className="advisor-floating-topbar">
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => {
+                      setAdvisorDockOpen(false);
+                      setTab("academy");
+                    }}
+                  >
+                    <GraduationCap size={13} />
+                    Mở Học Phủ
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm icon-only-btn"
+                    onClick={() => setAdvisorDockOpen(false)}
+                    aria-label="Đóng khung chat Quân Sư"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                <AiAdvisorChat
+                  userId={user.id}
+                  courses={user.preferences.gpaProfile?.courses ?? []}
+                  targetGpa4={user.preferences.gpaProfile?.targetGpa4 ?? 3.6}
+                  scope="cumulative"
+                  compact
+                  onApplyPlan={(proposals, title) => {
+                    const existing = user.preferences.gpaProfile?.courses ?? [];
+                    const byId = new Map(proposals.map((p) => [p.courseId, p]));
+                    const nextCourses = existing.map((c) => {
+                      const prop = byId.get(c.id);
+                      if (!prop || c.locked || c.status === "official") return c;
+                      return {
+                        ...c,
+                        status: "projected" as const,
+                        manualFinal10: Math.round(Math.min(10, Math.max(0, prop.targetScore10)) * 10) / 10,
+                      };
+                    });
+                    void handleUpdatePreferences({
+                      gpaProfile: {
+                        targetGpa4: user.preferences.gpaProfile?.targetGpa4 ?? 3.6,
+                        activeSemester: user.preferences.gpaProfile?.activeSemester ?? "HK1 2025-2026",
+                        courses: nextCourses,
+                        updatedAt: new Date().toISOString(),
+                      },
+                    });
+                    notify(`Đã áp dụng "${title}" vào bảng điểm dự kiến!`);
+                  }}
+                />
+              </aside>
+            )}
+            <button
+              type="button"
+              className="advisor-fab-btn"
+              onClick={() => setAdvisorDockOpen((v) => !v)}
+              aria-expanded={advisorDockOpen}
+              id="btn-floating-advisor"
+              title="Mở / thu gọn Thiên Đạo Quân Sư AI"
+            >
+              {advisorDockOpen ? <X size={16} /> : <Bot size={16} />}
+              <span>Quân Sư</span>
+            </button>
+          </div>
         )}
 
         {miniTimerOpen && (

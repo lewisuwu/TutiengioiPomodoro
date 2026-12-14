@@ -1,12 +1,13 @@
 import { inflateRawSync } from "node:zlib";
 
 export interface RawScheduleRow {
-  courseCode?: string;
+  classCode?: string; // PRIMARY KEY: Mã lớp học phần (preserved with full suffixes)
+  courseCode?: string; // SUPPLEMENTARY: Mã môn học / Mã học phần
   name?: string;
-  classCode?: string;
   date?: string; // Normalized YYYY-MM-DD when valid
   rawDate?: string;
-  examTime?: string;
+  examTime?: string; // Giờ thi / Ca thi combined cleanly
+  examSession?: string; // Ca thi (e.g., "Ca 1", "Tiết 1-3")
   room?: string;
   examFormat?: string;
   note?: string;
@@ -18,9 +19,10 @@ export interface RawScheduleRow {
 }
 
 export interface RawCourseRow {
-  courseCode: string;
+  classCode?: string; // PRIMARY KEY: Mã lớp học phần (preserved with full suffixes)
+  courseCode?: string; // SUPPLEMENTARY: Mã môn học
   name?: string;
-  classCode?: string;
+  sourceLabel?: string; // e.g., sheet/row or "Nhập tay"
 }
 
 export interface DocumentParseResult<T> {
@@ -32,15 +34,16 @@ export interface DocumentParseResult<T> {
   fileKind: "xlsx" | "xls" | "csv" | "pdf" | "image" | "text" | "unknown";
   sheetsScanned: number;
   rowsScanned: number;
+  hasClassCodeColumn?: boolean;
   hasCourseCodeColumn?: boolean;
   sanitizedPreviewForAi?: string;
 }
 
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB per file (safe under Vercel 4.5MB limit)
-const MAX_ZIP_ENTRIES = 60;
-const MAX_ZIP_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;
-const MAX_SHEETS = 25;
-const MAX_ROWS_PER_SHEET = 2500;
+const MAX_ZIP_ENTRIES = 80;
+const MAX_ZIP_UNCOMPRESSED_BYTES = 24 * 1024 * 1024;
+const MAX_SHEETS = 30;
+const MAX_ROWS_PER_SHEET = 4000;
 
 export function foldVi(input: string): string {
   return input
@@ -53,29 +56,48 @@ export function foldVi(input: string): string {
     .trim();
 }
 
+/**
+ * Normalize Class Code (PRIMARY MATCHING KEY).
+ * STRICTLY preserves all suffixes, hyphens, dots, underscores, leading zeros, and letters
+ * so distinct sections (e.g., IT3080-01 vs IT3080-02, 251.COMP101.N01 vs N02) NEVER collide.
+ */
+export function normalizeClassCode(raw?: string | null): string {
+  if (!raw) return "";
+  return raw
+    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, " ")
+    .replace(/[–—−]/g, "-")
+    .trim()
+    .replace(/\s+/g, "")
+    .toUpperCase()
+    .slice(0, 48);
+}
+
+/**
+ * Display form of Class Code preserving exact distinguishing characters.
+ */
+export function formatClassCodeDisplay(raw?: string | null): string {
+  return normalizeClassCode(raw);
+}
+
 export function normalizeCourseCode(raw?: string | null): string {
   if (!raw) return "";
   return raw
+    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, " ")
+    .replace(/[–—−]/g, "-")
     .trim()
+    .replace(/\s+/g, "")
     .toUpperCase()
-    .replace(/[\s_.\-/]+/g, "")
     .slice(0, 32);
-}
-
-export function normalizeClassCode(raw?: string | null): string {
-  if (!raw) return "";
-  return raw.normalize("NFKC").replace(/[\s\u200B-\u200D\uFEFF]/gu, "").toUpperCase();
-}
-
-// A bare subject (IT001), row number or MSSV cannot identify a section.
-export function isClassCode(value: string): boolean {
-  return value.length <= 64 &&
-    /^(?:[A-Z]+[0-9]+[A-Z0-9]*[._/-][A-Z0-9]+|[A-Z]+[0-9]+[A-Z]+[0-9]+)(?:[._/-][A-Z0-9]+)*$/.test(value);
 }
 
 export function formatCourseCodeDisplay(raw?: string | null): string {
   if (!raw) return "";
-  return raw.trim().toUpperCase().replace(/\s+/g, " ").slice(0, 32);
+  return raw
+    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, " ")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toUpperCase()
+    .slice(0, 32);
 }
 
 /**
@@ -86,11 +108,10 @@ export function stripPiiFromText(text: string): string {
   return text
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[EMAIL]")
     .replace(/(?:\+?84|0)(?:[\s.-]?\d){8,10}\b/g, "[PHONE]")
-    .replace(/\b(?:mssv|ma sv|student id|cccd|cmnd)\s*[:#-]?\s*[A-Z0-9-]{5,15}\b/gi, "[ID]")
-    .replace(/\b\d{8,12}\b/g, "[ID]");
+    .replace(/\b(?:mssv|ma sv|student id|cccd|cmnd)\s*[:#-]?\s*[A-Z0-9-]{5,15}\b/gi, "[ID]");
 }
 
-const PII_HEADER_TOKENS = [
+const PII_OR_IGNORE_HEADER_TOKENS = [
   "mssv",
   "ma sv",
   "ma sinh vien",
@@ -109,9 +130,76 @@ const PII_HEADER_TOKENS = [
   "dob",
 ];
 
+const IGNORE_COLUMN_EXACT = new Set([
+  "stt",
+  "tt",
+  "no",
+  "so tt",
+  "so thu tu",
+  "stc",
+  "so tc",
+  "tin chi",
+  "so tin chi",
+  "credits",
+  "si so",
+  "sl",
+  "so luong",
+  "so sv",
+  "sv",
+  "giang vien",
+  "gv",
+  "can bo coi thi",
+  "cbct",
+  "khoa",
+  "vien",
+  "he",
+  "nganh",
+]);
+
 function isPiiHeader(header: string): boolean {
   const f = foldVi(header);
-  return PII_HEADER_TOKENS.some((tok) => f === tok || f.includes(tok));
+  if (!f) return false;
+  return PII_OR_IGNORE_HEADER_TOKENS.some((tok) => f === tok || f.includes(tok));
+}
+
+function isIgnoredColumnHeader(header: string): boolean {
+  const f = foldVi(header);
+  if (!f) return true;
+  if (isPiiHeader(header)) return true;
+  return IGNORE_COLUMN_EXACT.has(f);
+}
+
+const FOOTER_SIGNATURE_PATTERNS = [
+  /^nguoi lap bieu\b/,
+  /^phong dao tao\b/,
+  /^phong khao thi\b/,
+  /^truong phong\b/,
+  /^hieu truong\b/,
+  /^kt hieu truong\b/,
+  /^tl hieu truong\b/,
+  /^noi nhan\b/,
+  /^luu vt\b/,
+  /^tong cong\b/,
+  /^tong so\b/,
+  /^ky ten\b/,
+  /^chu ky\b/,
+  /^xac nhan cua\b/,
+  /^ghi chu chung\b/,
+  /^luu y\b/,
+  /^tp ho chi minh ngay\b/,
+  /^ha noi ngay\b/,
+  /^da nang ngay\b/,
+];
+
+function isFooterOrSignatureRow(row: string[]): boolean {
+  const nonEmpty = row.map((c) => c.trim()).filter(Boolean);
+  if (nonEmpty.length === 0) return true;
+  // Footer/signature blocks usually have 1–2 non-empty cells containing administrative text
+  if (nonEmpty.length <= 2) {
+    const joined = foldVi(nonEmpty.join(" "));
+    if (FOOTER_SIGNATURE_PATTERNS.some((re) => re.test(joined))) return true;
+  }
+  return false;
 }
 
 export function detectFileKind(
@@ -122,7 +210,6 @@ export function detectFileKind(
   const lower = filename.toLowerCase();
   const mime = mimeType.toLowerCase();
 
-  // Magic bytes check first
   const isPdfMagic = buffer.length >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-";
   const isPngMagic =
     buffer.length >= 8 &&
@@ -135,7 +222,11 @@ export function detectFileKind(
     buffer.length >= 12 &&
     buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
     buffer.subarray(8, 12).toString("ascii") === "WEBP";
-  const isZipMagic = buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && (buffer[2] === 0x03 || buffer[2] === 0x05);
+  const isZipMagic =
+    buffer.length >= 4 &&
+    buffer[0] === 0x50 &&
+    buffer[1] === 0x4b &&
+    (buffer[2] === 0x03 || buffer[2] === 0x05);
   const isOleMagic =
     buffer.length >= 8 &&
     buffer[0] === 0xd0 &&
@@ -186,8 +277,7 @@ export function buildValidIsoDate(year: number, month: number, day: number): str
 export function excelSerialToIsoDate(serial: number, is1904 = false): string | null {
   if (!Number.isFinite(serial)) return null;
   const whole = Math.floor(serial);
-  if (whole < 20000 || whole > 90000) return null; // roughly 1954..2146
-  // Excel 1900 system: serial 1 = 1900-01-01, with bogus leap day 1900-02-29 (serial 60)
+  if (whole < 20000 || whole > 90000) return null;
   const epochMs = is1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
   const adjustedDays = !is1904 && whole < 60 ? whole + 1 : whole;
   const dt = new Date(epochMs + adjustedDays * 86400000);
@@ -195,13 +285,19 @@ export function excelSerialToIsoDate(serial: number, is1904 = false): string | n
 }
 
 /**
+ * Convert Excel fractional time (0..1) into HH:MM when present on a date/time cell.
+ */
+function excelFractionToTime(serial: number): string | undefined {
+  const frac = serial - Math.floor(serial);
+  if (frac <= 0.0001 || frac >= 0.9999) return undefined;
+  const totalMin = Math.round(frac * 24 * 60);
+  const hh = Math.floor(totalMin / 60) % 24;
+  const mm = totalMin % 60;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+/**
  * Parse Vietnamese & international date strings without confusing day/month.
- * Supports:
- * - YYYY-MM-DD, YYYY/MM/DD
- * - DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY (Vietnamese standard)
- * - DD/MM/YY (2000+YY)
- * - "Ngày DD tháng MM năm YYYY"
- * - Excel serial numbers (when passed as string or number)
  */
 export function parseFlexibleDate(
   raw: string | number | null | undefined,
@@ -210,24 +306,26 @@ export function parseFlexibleDate(
   if (raw === null || raw === undefined) return { iso: null };
 
   if (typeof raw === "number") {
-    return { iso: excelSerialToIsoDate(raw, opts?.is1904) };
+    return {
+      iso: excelSerialToIsoDate(raw, opts?.is1904),
+      extractedTime: excelFractionToTime(raw),
+    };
   }
 
   const trimmed = String(raw).trim();
   if (!trimmed) return { iso: null };
 
-  // Extract optional time if bundled inside date cell (e.g., "15/06/2026 07:30")
   let extractedTime: string | undefined;
   const timeMatch = trimmed.match(/\b(\d{1,2}[:hH]\d{2}(?:\s*-\s*\d{1,2}[:hH]\d{2})?)\b/);
   if (timeMatch) {
     extractedTime = timeMatch[1].replace(/[hH]/g, ":");
   }
 
-  // Pure numeric Excel serial string
+  // Pure numeric Excel serial string (with optional time fraction)
   if (/^\d{5}(?:\.\d+)?$/.test(trimmed)) {
     const num = Number(trimmed);
     const iso = excelSerialToIsoDate(num, opts?.is1904);
-    if (iso) return { iso, extractedTime };
+    if (iso) return { iso, extractedTime: extractedTime ?? excelFractionToTime(num) };
   }
 
   // ISO YYYY-MM-DD or YYYY/MM/DD
@@ -244,7 +342,7 @@ export function parseFlexibleDate(
     return { iso, extractedTime };
   }
 
-  // DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY (Vietnamese standard — never swap day/month!)
+  // DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY (Vietnamese standard — NEVER swap day/month!)
   const dmyMatch = trimmed.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2}|\d{2})\b/);
   if (dmyMatch) {
     const day = Number(dmyMatch[1]);
@@ -255,9 +353,12 @@ export function parseFlexibleDate(
     return { iso, extractedTime };
   }
 
-  // Fallback for Excel date cell with pure number
   if (opts?.isExcelDateCell && /^\d+(\.\d+)?$/.test(trimmed)) {
-    return { iso: excelSerialToIsoDate(Number(trimmed), opts.is1904), extractedTime };
+    const num = Number(trimmed);
+    return {
+      iso: excelSerialToIsoDate(num, opts.is1904),
+      extractedTime: extractedTime ?? excelFractionToTime(num),
+    };
   }
 
   return { iso: null, extractedTime };
@@ -352,7 +453,6 @@ function decodeXmlEntities(s: string): string {
 
 function readZipEntries(buf: Buffer): Map<string, Buffer> {
   const entries = new Map<string, Buffer>();
-  // Locate End of Central Directory (EOCD) signature 0x06054b50
   let eocdOffset = -1;
   const minOffset = Math.max(0, buf.length - 65557);
   for (let i = buf.length - 22; i >= minOffset; i--) {
@@ -411,10 +511,9 @@ function readZipEntries(buf: Buffer): Map<string, Buffer> {
     const compressed = buf.subarray(dataStart, dataEnd);
     let content: Buffer;
     if (method === 0) {
-      if (compSize !== uncompSize) throw new Error("Sai kích thước XLSX.");
       content = Buffer.from(compressed);
     } else if (method === 8) {
-      content = inflateRawSync(compressed, { maxOutputLength: Math.max(1, uncompSize) });
+      content = inflateRawSync(compressed);
     } else {
       continue;
     }
@@ -471,7 +570,6 @@ function parseDateStyleIndices(stylesXml: string): Set<number> {
   while ((m = numFmtRe.exec(stylesXml)) !== null) {
     const id = Number(extractAttr(m[1], "numFmtId"));
     const code = (extractAttr(m[1], "formatCode") ?? "").toLowerCase();
-    // Strip quoted literal text from format code
     const stripped = code.replace(/"[^"]*"/g, "").replace(/\[[^\]]*\]/g, "");
     if (/[ymd]/.test(stripped) && !/^[0#.,%\s]+$/.test(stripped)) {
       customDateFmtIds.add(id);
@@ -514,7 +612,6 @@ export function parseXlsxSheets(buffer: Buffer): ParsedSheet[] {
   const stylesXml = entries.get("xl/styles.xml")?.toString("utf8");
   const dateStyles = stylesXml ? parseDateStyleIndices(stylesXml) : new Set<number>();
 
-  // Map relationship ID -> target worksheet path
   const relsXml = entries.get("xl/_rels/workbook.xml.rels")?.toString("utf8") ?? "";
   const relMap = new Map<string, string>();
   const relRe = /<Relationship\b([^>]*)\/?>/g;
@@ -547,7 +644,7 @@ export function parseXlsxSheets(buffer: Buffer): ParsedSheet[] {
     let maxRow = -1;
     let maxCol = -1;
 
-    const cellRe = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    const cellRe = /<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/g;
     let cm: RegExpExecArray | null;
     while ((cm = cellRe.exec(sheetXml)) !== null) {
       const attrs = cm[1];
@@ -579,11 +676,11 @@ export function parseXlsxSheets(buffer: Buffer): ParsedSheet[] {
           } else if (cellType === "str" || cellType === "e") {
             value = rawVal;
           } else {
-            // Numeric value: convert if styled as Excel date
             const num = Number(rawVal);
             if (Number.isFinite(num) && dateStyles.has(styleIdx)) {
               const iso = excelSerialToIsoDate(num, is1904);
-              value = iso ? iso + (num % 1 ? " " + excelTime(num % 1) : "") : rawVal;
+              const fracTime = excelFractionToTime(num);
+              value = iso ? (fracTime ? `${iso} ${fracTime}` : iso) : rawVal;
             } else {
               value = rawVal;
             }
@@ -600,17 +697,18 @@ export function parseXlsxSheets(buffer: Buffer): ParsedSheet[] {
       }
     }
 
-    // Resolve <mergeCells>: copy top-left cell value across merged region
+    // Resolve <mergeCells>: propagate top-left cell value across merged region
     const mergeRe = /<mergeCell\b[^>]*ref="([A-Z]+\d+):([A-Z]+\d+)"[^>]*\/?>/gi;
     let mm: RegExpExecArray | null;
     while ((mm = mergeRe.exec(sheetXml)) !== null) {
       const start = parseCellRef(mm[1]);
       const end = parseCellRef(mm[2]);
-      if (!start || !end || end.col > 80) continue;
+      if (!start || !end) continue;
       const topVal = grid.get(start.row)?.get(start.col);
       if (!topVal) continue;
-      // Only propagate bounded merges (avoid huge title banner merges > 20 rows)
-      if (end.row - start.row > 20 || end.col - start.col > 15) continue;
+      // Skip giant full-width document title banners (wide horizontal merge in top rows)
+      if (end.col - start.col >= 5 && start.row === end.row) continue;
+      if (end.row - start.row > 40 || end.col - start.col > 15) continue;
       for (let r = start.row; r <= Math.min(end.row, MAX_ROWS_PER_SHEET - 1); r++) {
         if (!grid.has(r)) grid.set(r, new Map());
         const rowMap = grid.get(r)!;
@@ -642,13 +740,9 @@ export function parseXlsxSheets(buffer: Buffer): ParsedSheet[] {
   return sheets;
 }
 
-/**
- * Parse HTML table or SpreadsheetML XML disguised as .xls (very common in VN university portals).
- */
 export function parseHtmlOrXmlXls(text: string): ParsedSheet[] {
   const sheets: ParsedSheet[] = [];
 
-  // SpreadsheetML (<Worksheet ss:Name="...">)
   if (/<Worksheet\b/i.test(text)) {
     const wsRe = /<Worksheet\b[^>]*ss:Name="([^"]*)"[^>]*>([\s\S]*?)<\/Worksheet>/gi;
     let wm: RegExpExecArray | null;
@@ -676,7 +770,6 @@ export function parseHtmlOrXmlXls(text: string): ParsedSheet[] {
     if (sheets.length > 0) return sheets;
   }
 
-  // HTML <table>
   if (/<table\b/i.test(text)) {
     const rows: string[][] = [];
     const trRe = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
@@ -702,41 +795,62 @@ export function parseHtmlOrXmlXls(text: string): ParsedSheet[] {
 }
 
 /* ============================================================================
- * HEADER DETECTION & STRUCTURED ROW EXTRACTION
+ * MULTI-TIER HEADER DETECTION (CLASS CODE PRIMARY KEY)
  * ============================================================================ */
 
 type ScheduleField =
+  | "classCode"
   | "courseCode"
   | "name"
-  | "classCode"
   | "date"
-  | "shift"
+  | "examSession"
   | "examTime"
   | "room"
   | "examFormat"
   | "note";
 
 const SCHEDULE_HEADER_PATTERNS: Record<ScheduleField, string[]> = {
+  classCode: [
+    "ma lop hoc phan",
+    "ma lop hp",
+    "ma lhp",
+    "ma lop thi",
+    "ma lop",
+    "lop hoc phan",
+    "lop hp",
+    "lhp",
+    "ma nhom lop",
+    "nhom lop",
+    "nhom thi",
+    "lop",
+    "nhom",
+    "to thi",
+    "class code",
+    "class id",
+    "section code",
+    "course section",
+    "crn",
+    "class",
+    "section",
+    "group",
+  ],
   courseCode: [
-    "ma mon",
     "ma mon hoc",
-    "ma hp",
+    "ma mon",
     "ma hoc phan",
+    "ma hp",
     "ma mh",
     "course code",
     "subject code",
     "course id",
     "subject id",
-    "code",
   ],
   name: [
-    "ten",
-    "ten mh",
-    "ten mon thi",
-    "ten mon",
     "ten mon hoc",
-    "ten hp",
+    "ten mon",
     "ten hoc phan",
+    "ten hp",
+    "ten lop hoc phan",
     "mon thi",
     "mon hoc",
     "hoc phan",
@@ -748,60 +862,35 @@ const SCHEDULE_HEADER_PATTERNS: Record<ScheduleField, string[]> = {
     "subject",
     "event",
     "title",
-    "exam",
-  ],
-  classCode: [
-    "ma lop",
-    "ma lop hp",
-    "lop hp",
-    "lop hoc phan",
-    "lop",
-    "ma lop hoc phan",
-    "ma lhp",
-    "ma lop hp ly thuyet",
-    "ma lop hoc",
-    "ma lop hoc phan lhp",
-    "malophocphan",
-    "malophp",
-    "ma lop thi",
-    "lop thi",
-    "ma lop mh",
-    "malop",
-    "class code",
-    "class id",
-    "class",
-    "section",
-    "section code",
   ],
   date: [
     "ngay thi",
+    "ngay kiem tra",
     "ngay",
     "han nop",
     "han",
-    "thoi gian thi",
     "ngay dien ra",
     "exam date",
     "date",
     "deadline",
     "due date",
   ],
-  shift: ["ca", "ca thi", "kip thi", "buoi thi"],
+  examSession: ["ca thi", "ca", "tiet thi", "tiet", "tiet bat dau", "buoi thi", "buoi", "session", "slot"],
   examTime: [
     "gio thi",
-    "gio",
-
-    "khung gio",
-    "tiet",
     "gio bat dau",
+    "gio",
+    "khung gio",
+    "thoi gian thi",
+    "thoi gian",
     "exam time",
-    "time",
     "start time",
-    "session",
-    "slot",
+    "time",
   ],
   room: [
     "phong thi",
     "phong",
+    "dia diem thi",
     "dia diem",
     "giang duong",
     "room",
@@ -823,66 +912,113 @@ const SCHEDULE_HEADER_PATTERNS: Record<ScheduleField, string[]> = {
 
 function matchHeaderField(cell: string): ScheduleField | null {
   const f = foldVi(cell);
-  if (!f || f.length > 48) return null;
-  if (isPiiHeader(cell)) return null;
+  if (!f || f.length > 56) return null;
+  if (isIgnoredColumnHeader(cell)) return null;
 
-  // Exact match first (prevents "ma lop" matching "ma")
-  for (const field of Object.keys(SCHEDULE_HEADER_PATTERNS) as ScheduleField[]) {
-    if (SCHEDULE_HEADER_PATTERNS[field].includes(f)) return field;
-  }
-  // Substring match with priority order (courseCode & classCode before name)
-  const priority: ScheduleField[] = [
+  // 1. Exact match (classCode checked BEFORE courseCode!)
+  const order: ScheduleField[] = [
     "classCode",
     "courseCode",
-    "shift",
     "date",
     "examTime",
+    "examSession",
     "room",
     "examFormat",
-    "note",
     "name",
+    "note",
   ];
-  for (const field of priority) {
+  for (const field of order) {
+    if (SCHEDULE_HEADER_PATTERNS[field].includes(f)) return field;
+  }
+
+  // 2. Guard: if cell mentions "lop" / "lhp" / "class" / "section" together with "ma" -> ALWAYS classCode, NEVER courseCode!
+  if (/\b(lop|lhp|class|section)\b/.test(f) && /\b(ma|code|id|hp|hoc phan|thi)\b/.test(f)) {
+    return "classCode";
+  }
+
+  // 3. Substring match in priority order (classCode before courseCode)
+  for (const field of order) {
     for (const pat of SCHEDULE_HEADER_PATTERNS[field]) {
-      if (pat.length >= 4 && (" " + f + " ").includes(" " + pat + " ")) return field;
+      if (pat.length >= 4 && f.includes(pat)) return field;
     }
   }
   return null;
 }
 
+/**
+ * Detect single-row OR 2-tier merged header rows in the first 25 rows of a sheet.
+ */
 function findHeaderRow(rows: string[][]): {
-  headerIndex: number;
+  headerStartIndex: number;
+  dataStartIndex: number;
   mapping: Partial<Record<ScheduleField, number>>;
   score: number;
 } {
-  let best = { headerIndex: -1, mapping: {} as Partial<Record<ScheduleField, number>>, score: 0 };
-  const limit = Math.min(rows.length, 40);
-  for (let r = 0; r < limit; r++) {
+  let best = {
+    headerStartIndex: -1,
+    dataStartIndex: -1,
+    mapping: {} as Partial<Record<ScheduleField, number>>,
+    score: 0,
+  };
+  const limit = Math.min(rows.length, 25);
+
+  const scoreRowSet = (r1: number, r2: number | null) => {
     const mapping: Partial<Record<ScheduleField, number>> = {};
     let score = 0;
-    for (let c = 0; c < rows[r].length; c++) {
-      const field = matchHeaderField(rows[r][c]);
-      if (field === "classCode" && mapping.classCode !== undefined &&
-          /^ma ?lop/.test(foldVi(rows[r][c])) && !/^ma ?lop/.test(foldVi(rows[r][mapping.classCode]))) {
-        mapping.classCode = c;
+    const maxCols = Math.max(rows[r1]?.length ?? 0, r2 !== null ? rows[r2]?.length ?? 0 : 0);
+
+    for (let c = 0; c < maxCols; c++) {
+      const c1 = (rows[r1]?.[c] ?? "").trim();
+      const c2 = r2 !== null ? (rows[r2]?.[c] ?? "").trim() : "";
+
+      // Try sub-header cell first (in 2-tier headers, bottom row has specific column names like "Ngày thi" / "Ca thi")
+      let field: ScheduleField | null = null;
+      if (c2 && c2 !== c1) {
+        field = matchHeaderField(c2) ?? matchHeaderField(`${c1} ${c2}`);
       }
+      if (!field && c1) {
+        field = matchHeaderField(c1);
+      }
+
       if (field && mapping[field] === undefined) {
         mapping[field] = c;
-        score += field === "courseCode" || field === "date" || field === "name" ? 2 : 1;
+        score +=
+          field === "classCode"
+            ? 3
+            : field === "date" || field === "name" || field === "courseCode"
+              ? 2
+              : 1;
       }
     }
-    // A second header line may supply subcolumns under a merged heading.
-    if (score && rows[r + 1] && !rows[r + 1].some(v => /\d/.test(v))) {
-      rows[r + 1].forEach((v, c) => {
-        const field = matchHeaderField(v) || matchHeaderField([rows[r][c], v].join(" "));
-        if (field && mapping[field] === undefined && !Object.values(mapping).includes(c)) {
-          mapping[field] = c;
-          score++;
-        }
-      });
+    return { mapping, score };
+  };
+
+  for (let r = 0; r < limit; r++) {
+    const single = scoreRowSet(r, null);
+    if (single.score > best.score) {
+      best = {
+        headerStartIndex: r,
+        dataStartIndex: r + 1,
+        mapping: single.mapping,
+        score: single.score,
+      };
     }
-    if (score > best.score) {
-      best = { headerIndex: r, mapping, score };
+
+    // Check 2-tier header (r + r+1) only if r+1 looks like a header row (doesn't contain dates)
+    if (r + 1 < limit) {
+      const nextHasDate = rows[r + 1].some((cell) => parseFlexibleDate(cell).iso !== null);
+      if (!nextHasDate) {
+        const twoTier = scoreRowSet(r, r + 1);
+        // Prefer 2-tier only if it strictly increases recognized columns
+        if (twoTier.score > best.score) {
+          best = {
+            headerStartIndex: r,
+            dataStartIndex: r + 2,
+            mapping: twoTier.mapping,
+            score: twoTier.score,
+          };
+        }
+      }
     }
   }
   return best;
@@ -891,16 +1027,16 @@ function findHeaderRow(rows: string[][]): {
 function buildSanitizedTablePreview(sheets: ParsedSheet[]): string {
   const lines: string[] = [];
   for (const sheet of sheets.slice(0, 5)) {
-    lines.push(`=== Sheet ===`);
+    lines.push(`=== Sheet: ${sheet.name} ===`);
     const piiCols = new Set<number>();
     if (sheet.rows.length > 0) {
-      for (let r = 0; r < Math.min(40, sheet.rows.length); r++) {
+      for (let r = 0; r < Math.min(8, sheet.rows.length); r++) {
         sheet.rows[r].forEach((cell, idx) => {
           if (isPiiHeader(cell)) piiCols.add(idx);
         });
       }
     }
-    for (const row of sheet.rows.slice(0, 80)) {
+    for (const row of sheet.rows.slice(0, 90)) {
       const filtered = row
         .filter((_, idx) => !piiCols.has(idx))
         .map((c) => stripPiiFromText(c).slice(0, 80));
@@ -912,14 +1048,6 @@ function buildSanitizedTablePreview(sheets: ParsedSheet[]): string {
   return lines.join("\n").slice(0, 14000);
 }
 
-function excelTime(fraction: number) {
-  return new Date(Math.round(fraction * 1440) * 60000).toISOString().slice(11, 16);
-}
-
-function isFooter(row: string[]) {
-  return /^(?:tong cong|noi nhan|nguoi lap|ky ten|truong phong|hieu truong|kt hieu truong|phong dao tao|tp hcm ngay|thanh pho ho chi minh ngay)(?: |$)/.test(foldVi(row.find(v => v.trim()) ?? ""));
-}
-
 export function extractScheduleFromSheets(
   sheets: ParsedSheet[],
   fileKind: "xlsx" | "xls" | "csv"
@@ -927,75 +1055,80 @@ export function extractScheduleFromSheets(
   const items: RawScheduleRow[] = [];
   const invalidRows: DocumentParseResult<RawScheduleRow>["invalidRows"] = [];
   let rowsScanned = 0;
+  let anyClassCodeCol = false;
   let anyCourseCodeCol = false;
   let recognizedSheets = 0;
 
   for (const sheet of sheets) {
     if (sheet.rows.length === 0) continue;
-    const { headerIndex, mapping, score } = findHeaderRow(sheet.rows);
-    if (headerIndex < 0 || score < 3 || (mapping.date === undefined && mapping.name === undefined)) {
+    const { headerStartIndex, dataStartIndex, mapping, score } = findHeaderRow(sheet.rows);
+    if (headerStartIndex < 0 || score < 3 || (mapping.date === undefined && mapping.name === undefined)) {
       continue;
     }
     recognizedSheets++;
-    const hasCodeCol = mapping.courseCode !== undefined || mapping.classCode !== undefined;
-    const eventTable = mapping.name !== undefined &&
-      /^(?:ten su kien|su kien|event|event name)$/.test(foldVi(sheet.rows[headerIndex][mapping.name]));
-    const examTable = ((hasCodeCol || mapping.shift !== undefined) && !eventTable) ||
-      sheet.rows.slice(0, headerIndex + 1).some(row => row.some(v => /\b(thi|mon hoc|hoc phan|ten mon|ten mh|exam)\b/.test(foldVi(v))));
+    const hasClassCol = mapping.classCode !== undefined;
+    const hasCodeCol = mapping.courseCode !== undefined;
+    if (hasClassCol) anyClassCodeCol = true;
     if (hasCodeCol) anyCourseCodeCol = true;
 
-    for (let r = headerIndex + 1; r < sheet.rows.length; r++) {
+    for (let r = dataStartIndex; r < sheet.rows.length; r++) {
       const row = sheet.rows[r];
-      if (isFooter(row)) break;
-      if (!row.some((c) => c.trim().length > 0)) continue;
-      rowsScanned++;
+      if (isFooterOrSignatureRow(row)) continue;
 
+      const classCodeRaw =
+        mapping.classCode !== undefined ? (row[mapping.classCode] ?? "").trim() : "";
       const courseCodeRaw =
         mapping.courseCode !== undefined ? (row[mapping.courseCode] ?? "").trim() : "";
       const nameRaw = mapping.name !== undefined ? (row[mapping.name] ?? "").trim() : "";
-      const classCodeRaw =
-        mapping.classCode !== undefined ? (row[mapping.classCode] ?? "").trim() : "";
       const dateRaw = mapping.date !== undefined ? (row[mapping.date] ?? "").trim() : "";
+      const sessionRaw =
+        mapping.examSession !== undefined ? (row[mapping.examSession] ?? "").trim() : "";
       const timeRaw = mapping.examTime !== undefined ? (row[mapping.examTime] ?? "").trim() : "";
       const roomRaw = mapping.room !== undefined ? (row[mapping.room] ?? "").trim() : "";
       const formatRaw =
         mapping.examFormat !== undefined ? (row[mapping.examFormat] ?? "").trim() : "";
       const noteRaw = mapping.note !== undefined ? (row[mapping.note] ?? "").trim() : "";
 
-      // Skip repeated header rows inside merged/paginated sheets
+      // Skip repeated header rows inside paginated sheets
       if (
+        (classCodeRaw && matchHeaderField(classCodeRaw) === "classCode") ||
         (courseCodeRaw && matchHeaderField(courseCodeRaw) === "courseCode") ||
         (dateRaw && matchHeaderField(dateRaw) === "date")
       ) {
         continue;
       }
 
-      // Skip summary/footer rows with no date & no course code
-      if (!courseCodeRaw && !classCodeRaw && !dateRaw) continue;
+      // Skip empty/noise rows outside table
+      if (!classCodeRaw && !courseCodeRaw && !dateRaw && !nameRaw) continue;
+      rowsScanned++;
 
       const parsedDate = parseFlexibleDate(dateRaw);
-      const shift = mapping.shift === undefined ? "" : row[mapping.shift]?.trim();
-      const clock = /^0[.,]\d+$/.test(timeRaw) ? excelTime(Number(timeRaw.replace(",", "."))) : timeRaw;
-      const examTime = [clock || parsedDate.extractedTime, shift && (/^ca/i.test(shift) ? shift : "Ca " + shift)].filter(Boolean).join(" · ");
-      const classCode = normalizeClassCode(classCodeRaw || (mapping.classCode === undefined &&
-        isClassCode(normalizeClassCode(courseCodeRaw)) ? courseCodeRaw : ""));
+      const timeParts = [sessionRaw, timeRaw || parsedDate.extractedTime].filter(Boolean);
+      const combinedTime =
+        timeParts.length === 2 && timeParts[0] !== timeParts[1]
+          ? `${timeParts[0]} · ${timeParts[1]}`
+          : timeParts[0] || undefined;
 
       if (!parsedDate.iso) {
-        // Only record as invalid row if it actually looks like a data row (has name or code or non-empty date)
-        if (dateRaw || courseCodeRaw || classCodeRaw) {
-          invalidRows.push({
-            rowNumber: r + 1,
-            sheetName: sheet.name,
-            reason: dateRaw
-              ? `Ngày không hợp lệ: "${dateRaw}"`
-              : "Thiếu ngày thi / ngày sự kiện",
-            rawText: [courseCodeRaw, nameRaw, dateRaw].filter(Boolean).join(" — "),
-          });
-        }
+        // Ignore non-table trailing notes that have no date AND no class/course code
+        if (!classCodeRaw && !courseCodeRaw && !dateRaw) continue;
+        invalidRows.push({
+          rowNumber: r + 1,
+          sheetName: sheet.name,
+          reason: dateRaw
+            ? `Ngày không hợp lệ: "${dateRaw}"`
+            : "Thiếu ngày thi / ngày sự kiện",
+          rawText: [classCodeRaw, courseCodeRaw, nameRaw, dateRaw].filter(Boolean).join(" — "),
+        });
         continue;
       }
 
-      const displayName = nameRaw || (courseCodeRaw ? `Thi môn ${formatCourseCodeDisplay(courseCodeRaw)}` : "");
+      const normClass = formatClassCodeDisplay(classCodeRaw);
+      const displayCode = courseCodeRaw ? formatCourseCodeDisplay(courseCodeRaw) : undefined;
+      const displayName =
+        nameRaw ||
+        (displayCode ? `Thi môn ${displayCode}` : normClass ? `Thi lớp ${normClass}` : "");
+
       if (!displayName) {
         invalidRows.push({
           rowNumber: r + 1,
@@ -1006,25 +1139,24 @@ export function extractScheduleFromSheets(
         continue;
       }
 
-      const embeddedCode = nameRaw.split(/[\s,;()]+/).some(v =>
-        isClassCode(normalizeClassCode(v)) || /^[A-Z]{2,6}\d{3,5}$/i.test(v));
-      const missingCodeInExamTable = !isClassCode(classCode) &&
-        (examTable || embeddedCode || !!courseCodeRaw || !!classCodeRaw || !!formatRaw || !!shift || /\b(thi|exam)\b/.test(foldVi(nameRaw)));
+      const hasExamSignals = Boolean(roomRaw || combinedTime || formatRaw || displayCode);
+      const missingClassInExamTable = hasClassCol && !normClass && hasExamSignals;
 
       items.push({
-        courseCode: courseCodeRaw ? formatCourseCodeDisplay(courseCodeRaw) : undefined,
+        classCode: normClass || undefined,
+        courseCode: displayCode || undefined,
         name: displayName.slice(0, 120),
-        classCode: classCode || undefined,
         date: parsedDate.iso,
         rawDate: dateRaw,
-        examTime: examTime?.slice(0, 40),
+        examSession: sessionRaw ? sessionRaw.slice(0, 32) : undefined,
+        examTime: combinedTime?.slice(0, 48),
         room: roomRaw ? roomRaw.slice(0, 40) : undefined,
         examFormat: formatRaw ? formatRaw.slice(0, 40) : undefined,
         note: noteRaw ? stripPiiFromText(noteRaw).slice(0, 140) : undefined,
-        kind: classCode || missingCodeInExamTable ? "exam" : "event",
-        needsConfirmation: missingCodeInExamTable || !nameRaw,
-        confirmReason: !nameRaw ? "Thiếu tên môn. Hãy kiểm tra trước khi lưu." : missingCodeInExamTable
-          ? "Cần xác nhận mã lớp học phần chưa rõ"
+        kind: normClass || displayCode || missingClassInExamTable ? "exam" : "event",
+        needsConfirmation: missingClassInExamTable,
+        confirmReason: missingClassInExamTable
+          ? "Thiếu mã lớp học phần trong bảng lịch thi (không tự suy đoán)"
           : undefined,
         sheetName: sheet.name,
         rowNumber: r + 1,
@@ -1039,10 +1171,11 @@ export function extractScheduleFromSheets(
       invalidRows,
       needsAi: true,
       aiReason:
-        "Không nhận diện được cấu trúc cột lịch thi chuẩn trong tệp bảng tính. Cần Gemini AI hỗ trợ đọc cấu trúc phức tạp.",
+        "Không nhận diện được cấu trúc cột lịch thi chuẩn (Mã lớp / Ngày thi / Tên môn) trong tệp bảng tính. Cần Gemini AI hỗ trợ.",
       fileKind,
       sheetsScanned: sheets.length,
       rowsScanned,
+      hasClassCodeColumn: anyClassCodeCol,
       hasCourseCodeColumn: anyCourseCodeCol,
       sanitizedPreviewForAi: buildSanitizedTablePreview(sheets),
     };
@@ -1056,10 +1189,14 @@ export function extractScheduleFromSheets(
     fileKind,
     sheetsScanned: sheets.length,
     rowsScanned,
+    hasClassCodeColumn: anyClassCodeCol,
     hasCourseCodeColumn: anyCourseCodeCol,
   };
 }
 
+/**
+ * Extract enrolled Class Codes (PRIMARY KEY) + optional Course Code & Name from File B.
+ */
 export function extractCoursesFromSheets(
   sheets: ParsedSheet[],
   fileKind: "xlsx" | "xls" | "csv"
@@ -1069,38 +1206,67 @@ export function extractCoursesFromSheets(
   const seen = new Set<string>();
   let rowsScanned = 0;
   let recognizedSheets = 0;
+  let anyClassCol = false;
+  let anyCourseCol = false;
 
   for (const sheet of sheets) {
     if (sheet.rows.length === 0) continue;
-    const { headerIndex, mapping } = findHeaderRow(sheet.rows);
+    const { headerStartIndex, dataStartIndex, mapping } = findHeaderRow(sheet.rows);
 
-    const column = mapping.classCode ?? mapping.courseCode;
-    const start = column === undefined ? 0 : headerIndex + 1;
-    if (column !== undefined) recognizedSheets++;
-    for (const row of sheet.rows.slice(start)) {
-      if (isFooter(row)) break;
-      rowsScanned++;
-      const cells = column === undefined ? row : [row[column] || ""];
-      for (const cell of cells) {
-        const classCode = normalizeClassCode(cell);
-        if (!isClassCode(classCode) || seen.has(classCode)) continue;
-        seen.add(classCode);
-        const code = mapping.courseCode === undefined ? "" : row[mapping.courseCode];
-        items.push({ classCode, courseCode: code ? formatCourseCodeDisplay(code) : "" });
+    if (headerStartIndex >= 0 && (mapping.classCode !== undefined || mapping.courseCode !== undefined)) {
+      recognizedSheets++;
+      if (mapping.classCode !== undefined) anyClassCol = true;
+      if (mapping.courseCode !== undefined) anyCourseCol = true;
+
+      for (let r = dataStartIndex; r < sheet.rows.length; r++) {
+        const row = sheet.rows[r];
+        if (isFooterOrSignatureRow(row)) continue;
+        rowsScanned++;
+
+        const classRaw =
+          mapping.classCode !== undefined ? (row[mapping.classCode] ?? "").trim() : "";
+        const courseRaw =
+          mapping.courseCode !== undefined ? (row[mapping.courseCode] ?? "").trim() : "";
+        const nameRaw = mapping.name !== undefined ? (row[mapping.name] ?? "").trim() : "";
+
+        if (
+          (classRaw && matchHeaderField(classRaw) === "classCode") ||
+          (courseRaw && matchHeaderField(courseRaw) === "courseCode")
+        ) {
+          continue;
+        }
+
+        const normClass = formatClassCodeDisplay(classRaw);
+        const normCourse = courseRaw ? formatCourseCodeDisplay(courseRaw) : "";
+        if (!normClass && !normCourse) continue;
+
+        const dedupKey = `${normClass}::${normCourse}`;
+        if (seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
+
+        items.push({
+          classCode: normClass || undefined,
+          courseCode: normCourse || undefined,
+          name: nameRaw ? nameRaw.slice(0, 120) : undefined,
+          sourceLabel: `${sheet.name} · Dòng ${r + 1}`,
+        });
       }
     }
   }
 
-  if (items.length === 0) {
+  if (recognizedSheets === 0 || items.length === 0) {
     return {
       ok: false,
       items: [],
       invalidRows,
-      needsAi: recognizedSheets === 0,
-      aiReason: "Chưa đọc được mã lớp. Hãy nhập mã lớp thủ công.",
+      needsAi: true,
+      aiReason:
+        "Không tìm thấy cột Mã lớp học phần chuẩn trong tệp danh sách lớp. Có thể dùng Gemini AI để trích xuất.",
       fileKind,
       sheetsScanned: sheets.length,
       rowsScanned,
+      hasClassCodeColumn: anyClassCol,
+      hasCourseCodeColumn: anyCourseCol,
       sanitizedPreviewForAi: buildSanitizedTablePreview(sheets),
     };
   }
@@ -1113,40 +1279,100 @@ export function extractCoursesFromSheets(
     fileKind,
     sheetsScanned: sheets.length,
     rowsScanned,
+    hasClassCodeColumn: anyClassCol,
+    hasCourseCodeColumn: anyCourseCol,
   };
 }
 
+/**
+ * Parse manually typed or pasted enrolled CLASS CODES (Primary Key).
+ * Preserves full suffixes and distinguishing characters!
+ * Supported formats:
+ * - "149201, 145001, 251IT3080-01" (single token -> classCode!)
+ * - "IT3080-01 | IT3080 | Mạng máy tính"
+ * - "149201 | Mạng máy tính"
+ * - "IT3080 (149201)" or "IT3080 - 149201"
+ */
 export function parseManualCoursesText(rawText: string): RawCourseRow[] {
-  const rows = parseCsvMatrix(rawText);
-  if (findHeaderRow(rows).mapping.classCode !== undefined) {
-    return extractCoursesFromSheets([{ name: "B", rows }], "csv").items;
-  }
-  const codes = rawText.normalize("NFKC").replace(/[^\S\r\n]*([.\/_])[^\S\r\n]*/g, "$1")
-    .split(/[\s,;|()]+/).map(normalizeClassCode).filter(isClassCode);
-  return [...new Set(codes)].map(classCode => ({ courseCode: "", classCode }));
-}
+  const items: RawCourseRow[] = [];
+  const seen = new Set<string>();
+  const lines = rawText
+    .split(/[\r\n;]+/)
+    .flatMap((line) =>
+      line.includes(",") && !line.includes("|") && !line.includes("\t") ? line.split(",") : [line]
+    )
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-// Headerless clipboard lines: classify only unambiguous class/name/date
-// or named public events. Other prose goes through the existing review path.
-function clipboardSchedule(rows: string[][]): string[][] | undefined {
-  const result: string[][] = [["Mã lớp", "Tên sự kiện", "Ngày", "Giờ", "Ca", "Phòng"]];
-  for (const cells of rows) {
-    if (isFooter(cells)) break;
-    const line = cells.join(" ").normalize("NFKC").trim();
-    const date = line.match(/\b(?:\d{1,2}[./-]\d{1,2}[./-]20\d{2}|20\d{2}-\d{2}-\d{2})\b/);
-    if (!date || line.length > 400) return;
-    const time = line.match(/\b\d{1,2}[:hH]\d{2}\b/);
-    const shift = line.match(/\bca\s*\d+\b/i);
-    const room = line.match(/\b(?:phòng|phong|room)\s*:?\s*([\w.-]+)/i);
-    const tokens = line.replace(date[0], " ").replace(time?.[0] || "", " ")
-      .replace(shift?.[0] || "", " ").replace(room?.[0] || "", " ").trim().split(/[\s|;]+/);
-    const codes = tokens.filter(v => isClassCode(normalizeClassCode(v)));
-    const name = tokens.filter(v => !codes.includes(v)).join(" ").replace(/^[-– ]+|[-– ]+$/g, "");
-    if (!name || codes.length > 1 || /\b\d{8,}\b/.test(name)) return;
-    if (!codes.length && !/^(hoi thao|seminar|nghi le|su kien|workshop|hoi nghi|le khai giang)\b/.test(foldVi(name))) return;
-    result.push([codes[0] || "", name, date[0], time?.[0] || "", shift?.[0] || "", room?.[1] || ""]);
+  for (const line of lines) {
+    let classCode = "";
+    let courseCode: string | undefined;
+    let name: string | undefined;
+
+    if (line.includes("|") || line.includes("\t")) {
+      const parts = line
+        .split(/[|\t]/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      classCode = parts[0] ?? "";
+      if (parts.length === 2) {
+        if (/\s/.test(parts[1])) name = parts[1];
+        else courseCode = parts[1];
+      } else if (parts.length >= 3) {
+        courseCode = parts[1];
+        name = parts[2];
+      }
+    } else {
+      const parenMatch = line.match(/^([A-Za-z0-9._-]{2,24})\s*\(([^)]+)\)(?:\s*[-–:]\s*(.+))?$/);
+      if (parenMatch) {
+        courseCode = parenMatch[1];
+        classCode = parenMatch[2].trim();
+        name = parenMatch[3]?.trim();
+      } else {
+        const sepParts = line
+          .split(/\s+[-–:]\s+/)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (sepParts.length >= 2) {
+          // If second part has NO spaces (looks like a class code, e.g. "IT3080 - 149201")
+          if (sepParts.length === 2 && !/\s/.test(sepParts[1]) && sepParts[1].length <= 24) {
+            courseCode = sepParts[0];
+            classCode = sepParts[1];
+          } else if (sepParts.length === 2) {
+            classCode = sepParts[0];
+            name = sepParts[1];
+          } else {
+            classCode = sepParts[0];
+            courseCode = !/\s/.test(sepParts[1]) ? sepParts[1] : undefined;
+            name = !/\s/.test(sepParts[1]) ? sepParts[2] : sepParts[1];
+          }
+        } else {
+          // Single token or space-separated (first token is ALWAYS classCode!)
+          const tokens = line.split(/\s+/);
+          classCode = tokens[0] ?? "";
+          if (tokens.length > 1) {
+            name = tokens.slice(1).join(" ");
+          }
+        }
+      }
+    }
+
+    const normClass = formatClassCodeDisplay(classCode);
+    const normCourse = courseCode ? formatCourseCodeDisplay(courseCode) : undefined;
+    if (!normClass || normClass.length < 2) continue;
+
+    const dedup = `${normClass}::${normCourse ?? ""}`;
+    if (seen.has(dedup)) continue;
+    seen.add(dedup);
+    items.push({
+      classCode: normClass,
+      courseCode: normCourse,
+      name: name?.slice(0, 120),
+      sourceLabel: "Nhập tay",
+    });
   }
-  return result.length > 1 ? result : undefined;
+
+  return items;
 }
 
 export function parseDocumentDeterministic<T extends "schedule" | "courses">(
@@ -1177,8 +1403,8 @@ export function parseDocumentDeterministic<T extends "schedule" | "courses">(
       needsAi: true,
       aiReason:
         fileKind === "pdf"
-          ? "Tệp PDF cần Gemini AI để đọc bảng biểu và trích xuất lịch."
-          : "Ảnh chụp lịch cần Gemini AI để nhận diện văn bản và bảng biểu.",
+          ? "Tệp PDF cần Gemini AI để đọc bảng biểu và trích xuất mã lớp / lịch thi."
+          : "Ảnh chụp cần Gemini AI để nhận diện mã lớp / lịch thi.",
       fileKind,
       sheetsScanned: 0,
       rowsScanned: 0,
@@ -1191,11 +1417,8 @@ export function parseDocumentDeterministic<T extends "schedule" | "courses">(
       sheets = parseXlsxSheets(buffer);
     } else if (fileKind === "csv") {
       const text = buffer.toString("utf8");
-      const rows = parseCsvMatrix(text);
-      const plain = kind === "schedule" && findHeaderRow(rows).score < 3 ? clipboardSchedule(rows) : undefined;
-      sheets = [{ name: filename, rows: plain ?? rows }];
+      sheets = [{ name: filename, rows: parseCsvMatrix(text) }];
     } else if (fileKind === "xls") {
-      // Check if HTML or SpreadsheetML disguised as .xls
       const headText = buffer.subarray(0, 4096).toString("utf8");
       if (/<(?:table|html|workbook|worksheet|\?xml)/i.test(headText)) {
         sheets = parseHtmlOrXmlXls(buffer.toString("utf8"));

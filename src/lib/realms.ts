@@ -315,6 +315,8 @@ export interface UserPreferences {
   enrolledCoursesText?: string;
   smartCalendarCache?: Record<string, SmartCalendarCacheEntry>;
   smartCalendarRateWindow?: SmartCalendarRateWindow;
+  gpaProfile?: import("./uitGpaEngine").UitGpaProfile;
+  aiAdvisorRateWindow?: SmartCalendarRateWindow;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {

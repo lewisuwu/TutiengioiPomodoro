@@ -58,6 +58,7 @@ export async function PATCH(request: Request) {
       ? { ...currentPrefs, ...body.preferences,
           smartCalendarCache: currentPrefs.smartCalendarCache,
           smartCalendarRateWindow: currentPrefs.smartCalendarRateWindow,
+          aiAdvisorRateWindow: currentPrefs.aiAdvisorRateWindow,
           cancelCount:currentPrefs.cancelCount, mortalMinutesDone:currentPrefs.mortalMinutesDone }
       : currentPrefs;
 

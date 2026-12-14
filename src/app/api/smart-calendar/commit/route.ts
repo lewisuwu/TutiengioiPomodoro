@@ -4,10 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { parsePreferences } from "@/lib/realms";
 import {
   buildValidIsoDate,
+  formatClassCodeDisplay,
   formatCourseCodeDisplay,
-  normalizeClassCode,
-  parseManualCoursesText,
-  isClassCode,
 } from "@/lib/smartCalendarParser";
 import { mergeExamDeadlines, type PlannedCalendarItem } from "@/lib/smartCalendarMatcher";
 
@@ -23,29 +21,32 @@ function sanitizeIncomingItem(raw: unknown, idx: number): PlannedCalendarItem | 
   const [y, m, d] = date.split("-").map(Number);
   if (buildValidIsoDate(y, m, d) !== date) return null;
 
+  const classCode =
+    typeof obj.classCode === "string" && obj.classCode.trim()
+      ? formatClassCodeDisplay(obj.classCode)
+      : undefined;
   const courseCode =
     typeof obj.courseCode === "string" && obj.courseCode.trim()
       ? formatCourseCodeDisplay(obj.courseCode)
       : undefined;
-  const classCode =
-    typeof obj.classCode === "string" && obj.classCode.trim()
-      ? normalizeClassCode(obj.classCode)
-      : undefined;
 
   return {
     tempId: `cfm_${idx}`,
-    courseCode,
     classCode,
+    courseCode,
     name,
     date,
-    examTime: typeof obj.examTime === "string" && obj.examTime.trim() ? obj.examTime.trim().slice(0, 40) : undefined,
+    examTime:
+      typeof obj.examTime === "string" && obj.examTime.trim()
+        ? obj.examTime.trim().slice(0, 48)
+        : undefined,
     room: typeof obj.room === "string" && obj.room.trim() ? obj.room.trim().slice(0, 40) : undefined,
     examFormat:
       typeof obj.examFormat === "string" && obj.examFormat.trim()
         ? obj.examFormat.trim().slice(0, 40)
         : undefined,
     note: typeof obj.note === "string" && obj.note.trim() ? obj.note.trim().slice(0, 140) : undefined,
-    kind: classCode || courseCode || obj.kind === "exam" ? "exam" : "event",
+    kind: classCode || courseCode ? "exam" : "event",
     source: obj.source === "ai" ? "ai" : "import",
   };
 }
@@ -57,13 +58,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
     }
 
-    if (Number(request.headers.get("content-length")) > 512 * 1024) {
-      return NextResponse.json({ error: "Yêu cầu quá lớn." }, { status: 413 });
-    }
     const body = (await request.json()) as {
       items?: unknown[];
       enrolledCoursesText?: string;
-      unmatchedCount?: number;
+      matchedClassCount?: number;
+      unmatchedClassCount?: number;
+      unmatchedScheduleCount?: number;
       invalidCount?: number;
       usedAi?: boolean;
       modelUsed?: string;
@@ -77,18 +77,17 @@ export async function POST(request: Request) {
       );
     }
 
-    const enrolledText = typeof body.enrolledCoursesText === "string" ? body.enrolledCoursesText : "";
-    const enrolled = new Set(parseManualCoursesText(enrolledText).map(c => c.classCode));
-    if (body.items.length > 300 || enrolledText.length > 12000) {
-      return NextResponse.json({ error: "Tối đa 300 lịch mỗi lần xác nhận." }, { status: 413 });
-    }
     const sanitized: PlannedCalendarItem[] = [];
-    for (const [index, raw] of body.items.entries()) {
-      const item = sanitizeIncomingItem(raw, index);
-      if (!item || (item.kind === "exam" && (!item.classCode || !isClassCode(item.classCode) || !enrolled.has(item.classCode)))) {
-        return NextResponse.json({ error: "Kiểm tra tên, ngày và mã lớp. Mọi lịch thi phải khớp mã lớp trong B." }, { status: 400 });
-      }
-      sanitized.push(item);
+    for (let i = 0; i < Math.min(body.items.length, 300); i++) {
+      const item = sanitizeIncomingItem(body.items[i], i);
+      if (item) sanitized.push(item);
+    }
+
+    if (sanitized.length === 0) {
+      return NextResponse.json(
+        { error: "Tất cả các mục được gửi lên đều thiếu tên hoặc sai ngày." },
+        { status: 400 }
+      );
     }
 
     const prefs = parsePreferences(user.preferences);
@@ -98,31 +97,48 @@ export async function POST(request: Request) {
       incoming: sanitized,
     });
 
+    const summary = {
+      createdCount,
+      updatedCount,
+      duplicateCount,
+      matchedClassCount: Number(body.matchedClassCount ?? 0),
+      unmatchedClassCount: Number(body.unmatchedClassCount ?? 0),
+      unmatchedScheduleCount: Number(body.unmatchedScheduleCount ?? 0),
+      invalidCount: Number(body.invalidCount ?? 0),
+      usedAi: Boolean(body.usedAi),
+      modelUsed: typeof body.modelUsed === "string" ? body.modelUsed : undefined,
+      cacheHit: Boolean(body.cacheHit),
+    };
+
+    // Never report green success if 0 items created and 0 updated!
+    if (createdCount === 0 && updatedCount === 0) {
+      return NextResponse.json({
+        ok: true,
+        status: "no_changes",
+        deadlines: merged,
+        summary,
+      });
+    }
+
     const nextPrefs = {
       ...prefs,
       examDeadlines: merged,
-      enrolledCoursesText: [...enrolled].join("\n") || prefs.enrolledCoursesText,
+      enrolledCoursesText:
+        typeof body.enrolledCoursesText === "string" && body.enrolledCoursesText.trim()
+          ? body.enrolledCoursesText.slice(0, 12000)
+          : prefs.enrolledCoursesText,
     };
 
-    const saved = await prisma.user.updateMany({
-      where: { id: user.id, preferences: user.preferences },
+    await prisma.user.update({
+      where: { id: user.id },
       data: { preferences: JSON.stringify(nextPrefs) },
     });
-    if (!saved.count) return NextResponse.json({ error: "Dữ liệu vừa thay đổi. Vui lòng dò lại." }, { status: 409 });
 
     return NextResponse.json({
       ok: true,
+      status: "committed",
       deadlines: merged,
-      summary: {
-        createdCount,
-        updatedCount,
-        duplicateCount,
-        unmatchedCount: Number(body.unmatchedCount ?? 0),
-        invalidCount: Number(body.invalidCount ?? 0),
-        usedAi: Boolean(body.usedAi),
-        modelUsed: typeof body.modelUsed === "string" ? body.modelUsed : undefined,
-        cacheHit: Boolean(body.cacheHit),
-      },
+      summary,
     });
   } catch (err) {
     console.error("POST /api/smart-calendar/commit error:", err);
