@@ -120,11 +120,16 @@ export function drawRealmBackdropCinema(
   const url = `/images/realms/realm-${Math.max(1, Math.min(10, majorIndex))}.webp`;
   const asset = getCachedAsset(url);
   const ready = asset.ready && asset.img.naturalWidth > 0;
-  if (!ready || t < .38) {
-    ctx.fillStyle = fallback;
-    ctx.fillRect(-36, -36, width + 72, height + 72);
-    if (!ready) return;
-  }
+  // Paint the entire logical viewport even if decode fails or the camera shakes.
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#080b19";
+  ctx.fillRect(-48, -48, width + 96, height + 96);
+  ctx.fillStyle = fallback;
+  ctx.fillRect(-48, -48, width + 96, height + 96);
+  ctx.restore();
+  if (!ready) return;
 
   const iw = asset.img.naturalWidth;
   const ih = asset.img.naturalHeight;

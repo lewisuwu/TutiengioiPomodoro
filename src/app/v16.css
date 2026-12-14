@@ -853,3 +853,46 @@ html[data-v15-quality="low"] .app-shell .v15-atmosphere {
 button:not(:disabled), a, label, select, input, summary, [role="button"] {
   touch-action: manipulation;
 }
+
+
+/* V16.2 Classic breakthrough presentation hotfix. Only scoped to this dialog. */
+dialog.tribulation-backdrop { inset: 0; width: 100vw; height: 100dvh; }
+dialog.tribulation-backdrop .breakthrough-vfx-canvas {
+  position: absolute; inset: 0; display: block; width: 100%; height: 100%;
+  max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  pointer-events: none;
+}
+/* Classic unmounts the animated canvas once its result appears. Keep a static
+   realm painting in that state: no background animation loop or extra canvas. */
+dialog.tribulation-backdrop.realm-stage-1 { --classic-result-art: url("/images/realms/realm-1.webp"); }
+dialog.tribulation-backdrop.realm-stage-2 { --classic-result-art: url("/images/realms/realm-2.webp"); }
+dialog.tribulation-backdrop.realm-stage-3 { --classic-result-art: url("/images/realms/realm-3.webp"); }
+dialog.tribulation-backdrop.realm-stage-4 { --classic-result-art: url("/images/realms/realm-4.webp"); }
+dialog.tribulation-backdrop.realm-stage-5 { --classic-result-art: url("/images/realms/realm-5.webp"); }
+dialog.tribulation-backdrop.realm-stage-6 { --classic-result-art: url("/images/realms/realm-6.webp"); }
+dialog.tribulation-backdrop.realm-stage-7 { --classic-result-art: url("/images/realms/realm-7.webp"); }
+dialog.tribulation-backdrop.realm-stage-8 { --classic-result-art: url("/images/realms/realm-8.webp"); }
+dialog.tribulation-backdrop.realm-stage-9 { --classic-result-art: url("/images/realms/realm-9.webp"); }
+dialog.tribulation-backdrop.realm-stage-10 { --classic-result-art: url("/images/realms/realm-10.webp"); }
+dialog.tribulation-backdrop.realm-stage:not(:has(.breakthrough-vfx-canvas)) {
+  background: linear-gradient(180deg, rgba(6,9,24,.44), rgba(6,9,24,.20) 45%, rgba(6,9,24,.72)), var(--classic-result-art) center / cover no-repeat, #080b19;
+}
+dialog.tribulation-backdrop.realm-stage .tribulation-card.is-realm-stage-card {
+  box-sizing: border-box; width: min(100%, 620px); max-width: 620px;
+  max-height: min(55dvh, 430px); padding: clamp(12px, 2.4vh, 24px) clamp(14px, 3vw, 28px);
+  margin-inline: auto; overflow-y: auto; flex-shrink: 1;
+  transition: opacity .18s ease, transform .18s ease;
+}
+dialog.tribulation-backdrop.realm-stage .tribulation-card.is-realm-stage-card .row-wrap {
+  display: grid; grid-template-columns: auto auto; justify-content: center;
+}
+dialog.tribulation-backdrop.realm-stage .tribulation-card.is-realm-stage-card #btn-breakthrough-done-ok {
+  grid-column: 1 / -1; justify-self: center; margin-inline: auto;
+}
+@media (max-width: 600px) {
+  dialog.tribulation-backdrop.realm-stage .tribulation-card.is-realm-stage-card { max-height: 52dvh; }
+  dialog.tribulation-backdrop.realm-stage .tribulation-card.is-realm-stage-card #btn-breakthrough-done-ok { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.tribulation-backdrop.realm-stage .tribulation-card.is-realm-stage-card { transition: none; }
+}

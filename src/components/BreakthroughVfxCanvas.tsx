@@ -950,15 +950,35 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
     const tier = Math.max(1,Math.min(10,targetMajorIndex));
     const power = .48 + tier * .052;
     const realmColor = getRealmBreakthroughTheme(tier).accentHex;
-    let budget = ({low:480000,medium:920000,high:1500000,ultra:2200000} as Record<string,number>)[document.documentElement.dataset.v15Quality||"high"]||1500000;
-    let slowFrames = 0;
+    // Keep one CSS-coordinate system for the full viewport. 720p is the
+    // maximum cinematic raster at 16:9; portrait uses the transposed limit.
+    const lowQuality = document.documentElement.dataset.v15Quality === "low";
     const resize = () => {
-      width = window.innerWidth || canvas.clientWidth || 1024;
-      height = window.innerHeight || canvas.clientHeight || 768;
-      dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(budget / (width * height)));
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const rect = canvas.getBoundingClientRect();
+      const nextWidth = Math.max(1, rect.width || window.innerWidth);
+      const nextHeight = Math.max(1, rect.height || window.innerHeight);
+      const portrait = nextHeight > nextWidth;
+      const capW = portrait ? 720 : 1280;
+      const capH = portrait ? 1280 : 720;
+      const qualityScale = lowQuality ? .7 : 1;
+      dpr = Math.min(2, capW * qualityScale / nextWidth, capH * qualityScale / nextHeight);
+      const pixelW = Math.max(1, Math.round(nextWidth * dpr));
+      const pixelH = Math.max(1, Math.round(nextHeight * dpr));
+      const geometryChanged = width !== nextWidth || height !== nextHeight;
+      width = nextWidth;
+      height = nextHeight;
+      if (canvas.width !== pixelW || canvas.height !== pixelH) {
+        canvas.width = pixelW;
+        canvas.height = pixelH;
+      }
+      ctx.setTransform(pixelW / width, 0, 0, pixelH / height, 0, 0);
+      if (geometryChanged && realmScene) {
+        realmScene = createRealmSceneState(targetMajorIndex, targetRealmLevel, width, height);
+      }
+      if (geometryChanged && shatter) {
+        shatter = buildShatterSystem(width, height, width / 2, height / 2, phase === "fail" ? "crimson" : "celestial");
+      }
+      if (geometryChanged) { bolts.length = 0; motes.length = 0; shockwaves.length = 0; }
     };
 
     resize();
@@ -1054,13 +1074,6 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       const elapsed = now - prevMs;
       const behindCard = coveredRef.current;
       if (elapsed < (behindCard ? 40 : lite || calm ? 31 : 15)) return;
-      if (elapsed > 26 && !lite && !calm && !behindCard) slowFrames++;
-      else slowFrames = Math.max(0, slowFrames - 1);
-      if (slowFrames >= 10 && width * height * dpr * dpr > 1100000) {
-        budget = 1050000;
-        resize();
-        slowFrames = 0;
-      }
       const dt = Math.min(0.05, Math.max(0.001, (now - prevMs) / 1000));
       prevMs = now;
       const t = calm && phase === "success" ? 2.85 : (now - startMs) / 1000;
@@ -1089,7 +1102,7 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         shakeY = Math.cos(t * 84) * baseAmp * 0.6 + (Math.random() - 0.5) * baseAmp * 1.1;
       }
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
       ctx.clearRect(0, 0, width, height);
       ctx.save();
       if (!calm) ctx.translate(shakeX * 0.45, shakeY * 0.45);
