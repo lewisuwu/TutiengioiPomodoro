@@ -51,6 +51,7 @@ function load(frame: Frame, retry = false, priority: "high" | "low" = "low"): As
     asset.ready = true;
   }
   asset.decoded = decode().catch(async () => {
+    if (priority === "high") console.warn("Đang dùng ảnh nhúng thay PNG lỗi", frame.url);
     image.src = await embedded(frame);
     await decode();
   }).catch(error => {
@@ -144,9 +145,14 @@ export function clearCursor() {
   root.style.removeProperty("--pal-cursor");
   cursorStatus.set("");
 }
+export function appliedArt(owner: string) {
+  if (active?.owner !== owner) return "";
+  return "chibi" + active.frames[0].url.split("/").pop()?.split("-")[0];
+}
 export function selectCursor(owner: string, art: string, size: string, fx: string) {
   if (!matchMedia("(hover:hover) and (pointer:fine)").matches) {
     clearCursor();
+    cursorStatus.set("Đã lưu mẫu. Cần chuột hỗ trợ di con trỏ để hiển thị.");
     return;
   }
   if (active && active.owner !== owner) clearCursor();

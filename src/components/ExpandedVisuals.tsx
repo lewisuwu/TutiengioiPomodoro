@@ -20,6 +20,25 @@ import { PointerPicker, applyPointer } from "./Figures";
 import { CompanionSprite } from "./CompanionSprite";
 import { gallery, accessible } from "./gallery";
 import { warm, cursorStatus } from "./cursor16";
+function CursorSample({art, px}: {art:string; px:number}) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const asset = warm(art, String(px));
+    let live = true;
+    const show = () => {
+      if (live) node.style.backgroundImage = 'url("' + asset.image.src + '")';
+    };
+    if (asset.ready) show();
+    else void asset.decoded.then(show, () => {
+      if (live) node.textContent = "Lỗi ảnh";
+    });
+    return () => { live = false; node.style.backgroundImage = ""; node.textContent = ""; };
+  }, [art, px]);
+  return <i ref={ref} aria-hidden style={{width:px,height:px}} />;
+}
+
 const Cinema = dynamic(() => import("./Cinema16").then((m) => m.Cinema16), {
   ssr: false,
 });
@@ -177,6 +196,15 @@ export function ExpandedVisuals({
     [error, warn] = useState(""),
     [chosenDay, day] = useState(""),
     [noteID, write] = useState("");
+  useEffect(() => {
+    const sync = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail.owner !== user.id) return;
+      chooseSize(Number(detail.size));
+    };
+    window.addEventListener("cursor-applied", sync);
+    return () => window.removeEventListener("cursor-applied", sync);
+  }, [user.id]);
   const [ceremony, show] = useState<{
       heading: string;
       desc: string;
@@ -933,7 +961,7 @@ export function ExpandedVisuals({
                     </div>
                   </div>
                 </div>
-                {pointerMessage && <p role="status">{pointerMessage}</p>}
+                <div role="status" style={{minHeight:"1.6em"}}>{pointerMessage}</div>
                 <div className="size16">
                   <small>Thử kích thước thật · Nhấn để dùng</small>
                   {[48, 64, 80].map((n) => (
@@ -961,19 +989,7 @@ export function ExpandedVisuals({
                         applyPointer(user.id, friend.art, minutes, master);
                       }}
                     >
-                      <i
-                        aria-hidden
-                        style={{
-                          width: n,
-                          height: n,
-                          backgroundImage:
-                            "url(/cursors/" +
-                            friend.art.slice(5) +
-                            "-" +
-                            n +
-                            "-0.png)",
-                        }}
-                      />
+                      <CursorSample art={friend.art} px={n} />
                       {n} px
                     </button>
                   ))}
@@ -1008,7 +1024,7 @@ export function ExpandedVisuals({
                   Vầng kim quang · 1 giờ
                 </button>
                 <PointerPicker
-                  key={size}
+                  key={user.id}
                   owner={user.id}
                   minutes={minutes}
                   master={master}

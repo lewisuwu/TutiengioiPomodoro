@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { hashPassword, setAuthCookie, verifyPassword } from "@/lib/auth";
+import { setAuthCookie, verifyPassword } from "@/lib/auth";
 import { recordUserJoinedOnce } from "@/lib/joinDedup";
 import { ensureWorldSeeded } from "@/lib/seedData";
 import { buildUserSessionPayload } from "@/lib/userProfile";
@@ -38,16 +38,7 @@ export async function POST(request: Request) {
       );
     }
 
-    let valid = await verifyPassword(password, user.passwordHash);
-    // Auto-sync Thiên Đạo Lewis password to 1234 if DB still holds an older hash
-    if (!valid && username === "lewis" && password === "1234") {
-      const newHash = await hashPassword("1234");
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { passwordHash: newHash },
-      });
-      valid = true;
-    }
+    const valid = await verifyPassword(password, user.passwordHash);
     if (!valid) {
       return NextResponse.json(
         { error: "Tên đăng nhập hoặc mật khẩu không chính xác." },
@@ -57,7 +48,8 @@ export async function POST(request: Request) {
 
     const isThienDao = user.username.toLowerCase() === "lewis";
 
-    const [, , payload] = await Promise.all([
+    const payload = await buildUserSessionPayload(user);
+    await Promise.all([
       setAuthCookie(user.id),
       recordUserJoinedOnce({
         userId: user.id,
@@ -67,7 +59,6 @@ export async function POST(request: Request) {
           : `Đạo hữu ${user.daoHieu} vừa vào tu luyện!`,
         cooldownMs: 25_000,
       }),
-      buildUserSessionPayload(user),
     ]);
 
     return NextResponse.json(payload);

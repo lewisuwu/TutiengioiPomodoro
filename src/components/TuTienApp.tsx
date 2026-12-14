@@ -19,7 +19,7 @@ import { WorldPlaza } from "./WorldPlaza";
 import { CultivationCodex } from "./CultivationCodex";
 import { DongPhuSettings } from "./DongPhuSettings";
 import dynamic from "next/dynamic";
-const BreakthroughModal=dynamic(()=>import("./BreakthroughModal").then(m=>m.BreakthroughModal),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở trận pháp…</div>});
+const BreakthroughModal=dynamic(()=>import("./AscensionModal").then(m=>m.BreakthroughModal),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở trận pháp…</div>});
 import { ThienDaoPanel } from "./ThienDaoPanel";
 import { ThienDaoAuraCanvas } from "./ThienDaoAuraCanvas";
 import { audioEngine, DAOHUU_SUBTITLES, DEFAULT_TRACKS, extractYouTubeId } from "@/lib/audio";
@@ -221,15 +221,25 @@ export function TuTienApp() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Apply active theme to <html> safely (iframe-safe)
-  useEffect(() => {
-    try {
-      const theme = user?.preferences.theme || "ink";
-      document.documentElement.setAttribute("data-theme", theme);
-    } catch {
-      // ignore restricted DOM access
-    }
-  }, [user?.preferences.theme]);
+  React.useLayoutEffect(() => {
+    const root = document.documentElement;
+    const next = user?.preferences.theme ?? "ink";
+    if (root.dataset.theme === next) return;
+    const scene = document.querySelector<HTMLElement>(".app-shell[data-land=altar] .xianxia-bg-scene");
+    const fade = scene && root.dataset.theme && root.dataset.motion !== "off" &&
+      !document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const old = fade ? getComputedStyle(scene).backgroundImage : "";
+    root.dataset.theme = next;
+    if (!scene || !old || old === "none" || old === getComputedStyle(scene).backgroundImage) return;
+    const overlay = document.createElement("span");
+    overlay.setAttribute("aria-hidden","true");
+    overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;background:center/cover no-repeat";
+    overlay.style.backgroundImage = old;
+    scene.appendChild(overlay);
+    const animation = overlay.animate([{opacity:1},{opacity:0}],{duration:190,easing:"ease-out"});
+    animation.onfinish = () => overlay.remove();
+    return () => { animation.cancel(); overlay.remove(); };
+  }, [user?.preferences.theme, tab]);
 
   const worldFetchInFlightRef = React.useRef(false);
   const meFetchInFlightRef = React.useRef(false);

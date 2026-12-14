@@ -853,3 +853,43 @@ html[data-v15-quality="low"] .app-shell .v15-atmosphere {
 button:not(:disabled), a, label, select, input, summary, [role="button"] {
   touch-action: manipulation;
 }
+
+/* Palette accents stay outside the Classic dialog. */
+[data-theme=ink]{--rim:#bb9656}
+[data-theme=night]{--rim:#acb3da}
+[data-theme=jade]{--rim:#b598ed}
+[data-theme=crimson]{--rim:#e08c69}
+[data-theme=lotus]{--rim:#bf7691}
+[data-theme=frost]{--rim:#8bcaef}
+[data-theme=bamboo]{--rim:#7acdac}
+[data-theme=sun]{--rim:#d7a64c}
+.app-shell[data-land] :is(.status-command-card,.exp-ribbon-box,.top-bar,.tools16){
+  border-color:var(--rim,#c9a86d);
+  min-width:0;
+}
+.app-shell[data-land] .status-command-card > *{min-width:0;overflow-wrap:anywhere}
+.app-shell[data-land] .tools16{flex-wrap:wrap}
+@media(prefers-reduced-motion:no-preference){
+  html:not([data-motion=off]) .app-shell[data-land] :is(.status-command-card,.exp-ribbon-box,.top-bar,.tools16){
+    transition:color .16s ease-out,background-color .18s ease-out,border-color .18s ease-out;
+  }
+}
+@media(max-width:850px){
+  .app-shell[data-land] .status-command-card .exp-ribbon-box{width:100%;grid-column:1}
+}
+dialog.realm-stage .ascension-film {
+ position:absolute; inset:0; width:100%; height:100%; object-fit:contain;
+ z-index:6; pointer-events:none; background:#030410;
+}
+dialog.realm-stage:has(.ascension-film) :is(.realm-stage-banner,.oracle16,.realm-preview-switcher){visibility:hidden}
+dialog.realm-stage :is(.v15-skip,.realm-restore-card-btn){z-index:30}
+dialog.realm-stage .tribulation-card.is-realm-stage-card.is-revealed{
+ width:min(94%,640px); margin-inline:auto; border:1px solid var(--realm-card-border);
+ border-radius:22px; background:var(--realm-card-bg);box-shadow:0 0 38px var(--realm-card-glow)
+}
+dialog.realm-stage .is-realm-stage-card .row-wrap{max-width:340px;margin-inline:auto;flex-wrap:wrap}
+dialog.realm-stage #btn-breakthrough-done-ok{min-width:min(100%,270px)}
+dialog.realm-stage .is-realm-stage-card .btn-secondary{
+  background:#1d3850!important;color:#f2f8ff!important;border:1px solid #506579!important
+}
+dialog.realm-stage .is-realm-stage-card .btn-secondary:hover{background:#29506a!important}
