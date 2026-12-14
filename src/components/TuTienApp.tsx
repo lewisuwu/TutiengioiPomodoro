@@ -1160,6 +1160,8 @@ export function TuTienApp() {
                                 
                                 aria-pressed={active}
                                 className={`theme-popover-item ${active ? "is-active" : ""}`}
+                                onPointerEnter={() => { const image = new Image(); image.src = opt.background; }}
+                                onFocus={() => { const image = new Image(); image.src = opt.background; }}
                                 onClick={() => handleSelectTheme(opt.id)}
                               >
                                 <span

@@ -1,6 +1,6 @@
 import {gallery,accessible} from "./gallery";
 import {CompanionSprite} from "./CompanionSprite";
-import {appliedArt,warm,preloadGallery,selectCursor,clearCursor,cursorStatus} from "./cursor16";
+import {warm,preloadGallery,selectCursor,clearCursor,cursorStatus} from "./cursor16";
 import {useState,useSyncExternalStore,useEffect} from "react";
 
 const pair=(shape:string)=>shape+'<g transform="translate(160 0) scale(-1 1)">'+shape+'</g>';
@@ -124,7 +124,9 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
 }
 export function PointerPicker({owner,minutes,master}:{owner:string;minutes:number;master:boolean}){
  const [scale,setScale]=useState(()=>readPointerPref("cursor-size."+owner,"64"));
- const [chosen,choose]=useState(()=>{const id=readPointerPref("pointer."+owner,"default");return id.startsWith("chibi")?appliedArt(owner)||"default":id});
+ // `art` is the stable companion identity. Never derive the selected card from
+ // the sorted gallery position: unlock sorting changes positions at runtime.
+ const [chosen,choose]=useState(()=>readPointerPref("pointer."+owner,"default"));
  useEffect(()=>{
    const sync = (event:Event)=>{
      const detail=(event as CustomEvent).detail;
@@ -144,10 +146,14 @@ export function PointerPicker({owner,minutes,master}:{owner:string;minutes:numbe
  }}><summary>Con trỏ bạn đồng hành · {gallery.filter(c=>master||minutes>=c.at).length}/{gallery.length}</summary>
  <div style={{minHeight:"1.6em"}} role="status" aria-live="polite">{status}</div>
  <p>Chọn một bạn đã mở để đồng hóa trực tiếp thành con trỏ chuột. Khung con trỏ 48–80 px · nhún và thả tim ngay khi nhấn chuột trái.</p>
- <div className="pointer-list">{gallery.map(c=>{
+ <div className="pointer-list" role="list">{gallery.map(c=>{
    const ready=master||minutes>=c.at;
-   return <button type="button" key={c.art} onPointerEnter={()=>ready&&warm(c.art,readPointerPref("cursor-size."+owner,"64"))} onFocus={()=>ready&&warm(c.art,readPointerPref("cursor-size."+owner,"64"))} disabled={!ready} aria-pressed={chosen===c.art&&ready} onClick={()=>{
+   return <button type="button" role="listitem" data-companion-id={c.art} key={c.art} onPointerEnter={()=>ready&&warm(c.art,readPointerPref("cursor-size."+owner,"64"))} onFocus={()=>ready&&warm(c.art,readPointerPref("cursor-size."+owner,"64"))} disabled={!ready} aria-pressed={chosen===c.art&&ready} onClick={(event)=>{
+     // Card, canvas portrait and decorative layers must resolve to this card's
+     // immutable id, not event target/index from a neighbouring card.
+     event.stopPropagation();
      if(!ready)return;
+     choose(c.art);
      try{localStorage.setItem("pointer."+owner,c.art)}catch{cursorStatus.set("Không lưu được lựa chọn trên thiết bị này.")}
      applyPointer(owner,c.art,minutes,master);
    }}><CompanionSprite id={Number(c.art.slice(5))}/>{c.name}<small>{ready?(chosen===c.art?"Đang dùng":"Chọn"):"🔒 "+c.at/60+" giờ"}</small></button>

@@ -850,6 +850,44 @@ html[data-v15-quality="low"] .app-shell .v15-atmosphere {
   color: #ff6493;
   font: 700 18px/1 sans-serif;
 }
+/* The live companion is the cursor itself. This appears after legacy rules
+   so a 25px click-feedback icon can never shrink the 48/64/80px figure. */
+.cursor-feedback.cursor-feedback-live {
+  width: 0;
+  height: 0;
+  overflow: visible;
+  contain: layout style;
+  transition: none !important;
+}
+.cursor-feedback.cursor-feedback-live > img {
+  width: var(--pal-size, 64px);
+  height: var(--pal-size, 64px);
+  max-width: none;
+  left: 0;
+  top: 0;
+  object-fit: contain;
+  pointer-events: none;
+  transition: none !important;
+}
+.cursor-feedback.cursor-feedback-live > i {
+  left: calc(var(--pal-size, 64px) * .70);
+  top: -8px;
+  pointer-events: none;
+}
+
+/* Theme scenery: each palette has a separate illustration and readable veil.
+   It intentionally overrides per-tab land art only for the backdrop layer,
+   leaving the current tab content/state untouched. */
+[data-theme=ink] .app-shell[data-land]{--theme-scene:url('/images/realms/realm-1.webp');--theme-veil:linear-gradient(180deg,#f4ead1a3,#e6d5b1cc 48%,#d9c29ad9)}
+[data-theme=night] .app-shell[data-land]{--theme-scene:url('/images/realms/realm-8.webp');--theme-veil:linear-gradient(180deg,#06101ab8,#071320bd 50%,#06101ae8)}
+[data-theme=jade] .app-shell[data-land]{--theme-scene:url('/images/realms/realm-9.webp');--theme-veil:linear-gradient(180deg,#100b22bd,#160f29c2 48%,#090719e8)}
+[data-theme=crimson] .app-shell[data-land]{--theme-scene:url('/images/realms/realm-3.webp');--theme-veil:linear-gradient(180deg,#17070cc2,#260b12bd 48%,#100408e8)}
+[data-theme=lotus] .app-shell[data-land]{--theme-scene:url('/images/realms/realm-6.webp');--theme-veil:linear-gradient(180deg,#fff1f0a6,#f4dfe5bc 48%,#ebcfd8d2)}
+[data-theme=frost] .app-shell[data-land]{--theme-scene:url('/images/realms/realm-4.webp');--theme-veil:linear-gradient(180deg,#07182a9d,#0b2542bc 50%,#061426de)}
+[data-theme=bamboo] .app-shell[data-land]{--theme-scene:url('/images/realms/realm-7.webp');--theme-veil:linear-gradient(180deg,#041a15b4,#07271fc0 48%,#03130ee3)}
+[data-theme=sun] .app-shell[data-land]{--theme-scene:url('/images/realms/realm-5.webp');--theme-veil:linear-gradient(180deg,#fff0c298,#f4d59eb8 50%,#d8a35acb)}
+[data-theme] .app-shell[data-land] .xianxia-bg-scene{background-image:var(--theme-scene)!important;background-position:center;background-size:cover}
+[data-theme] .app-shell[data-land] .xianxia-bg-veil{background:var(--theme-veil)!important}
 button:not(:disabled), a, label, select, input, summary, [role="button"] {
   touch-action: manipulation;
 }

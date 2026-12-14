@@ -32,6 +32,11 @@ test("V15 gallery unlock thresholds and reserved account", () => {
   });
   assert(!accessible("chibi27", 99999, true));
 });
+test("companion cards retain stable art identities after unlock sorting", () => {
+  const ids = gallery.map(({ art }) => art);
+  assert.equal(new Set(ids).size, 27);
+  for (let id = 0; id < 27; id++) assert(ids.includes(`chibi${id}`));
+});
 for (const { art } of gallery)
   for (const size of [48, 64, 80]) {
     test(art + " " + size + " px · 4 frames", async () => {
