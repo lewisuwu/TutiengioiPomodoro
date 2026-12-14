@@ -86,6 +86,15 @@ let sprite: HTMLImageElement | undefined;
 let heart: HTMLElement | undefined;
 let animation: Animation | undefined;
 let raf = 0;
+let pointerX = -200;
+let pointerY = -200;
+function moveSprite(event: PointerEvent) {
+  if (event.pointerType !== "mouse" || !effects) return;
+  pointerX = event.clientX;
+  pointerY = event.clientY;
+  const point = active?.frames[0].point ?? 0;
+  effects.style.transform = `translate3d(${pointerX - point}px,${pointerY - point}px,0)`;
+}
 function effect(event: PointerEvent) {
   if (!active || event.pointerType !== "mouse" || event.button !== 0 ||
       document.documentElement.dataset.motion === "off" ||
@@ -93,14 +102,12 @@ function effect(event: PointerEvent) {
   const {frames, fx} = active;
   const asset = cache.get(frames[1].url);
   if (!asset?.ready && fx === "off") return;
-  const target = event.target instanceof Element ? event.target : null;
-  const host = target?.closest("dialog[open]") ?? document.body;
   if (!effects || !sprite || !heart) return;
-  if (effects.parentElement !== host) host.append(effects);
-  effects.style.transform = `translate3d(${event.clientX}px,${event.clientY}px,0)`;
+  const point = frames[0].point;
+  effects.style.transform = `translate3d(${event.clientX - point}px,${event.clientY - point}px,0)`;
   animation?.cancel();
   cancelAnimationFrame(raf);
-  sprite.hidden = !asset?.ready;
+  sprite.hidden = false;
   if (asset?.ready) sprite.src = asset.image.src;
   heart.hidden = fx === "off";
   heart.textContent = fx;
@@ -115,20 +122,37 @@ function effect(event: PointerEvent) {
       last = frame;
     }
     if (frame) raf = requestAnimationFrame(step);
-    else if (sprite) sprite.hidden = true;
+    else if (sprite) {
+      const idle = cache.get(frames[0].url);
+      if (idle?.ready) sprite.src = idle.image.src;
+    }
   };
   raf = requestAnimationFrame(step);
-  animation = effects.animate([{opacity: 1}, {opacity: 0}], {duration: 320, fill: "both"});
+  animation = sprite.animate(
+    [
+      {transform:"translateY(0) scale(1)"},
+      {transform:"translateY(5px) scale(.9)",offset:.28},
+      {transform:"translateY(-3px) scale(1.06)",offset:.62},
+      {transform:"translateY(0) scale(1)"},
+    ],
+    {duration:240,easing:"cubic-bezier(.2,.8,.25,1)"}
+  );
+  if (fx !== "off") heart.animate(
+    [{opacity:0,transform:"translateY(5px) scale(.55)"},{opacity:1,offset:.22},{opacity:0,transform:"translateY(-24px) scale(1.18)"}],
+    {duration:360,easing:"ease-out"}
+  );
 }
 function mountEffects() {
   if (effects) return;
   effects = document.createElement("div");
-  effects.className = "cursor-feedback";
+  effects.className = "cursor-feedback cursor-feedback-live";
   effects.setAttribute("aria-hidden", "true");
   sprite = document.createElement("img");
   sprite.alt = "";
   heart = document.createElement("i");
   effects.append(sprite, heart);
+  document.body.append(effects);
+  window.addEventListener("pointermove", moveSprite, {passive: true, capture: true});
   window.addEventListener("pointerdown", effect, {passive: true, capture: true});
 }
 export function clearCursor() {
@@ -138,11 +162,13 @@ export function clearCursor() {
   cancelAnimationFrame(raf);
   animation?.cancel();
   window.removeEventListener("pointerdown", effect, true);
+  window.removeEventListener("pointermove", moveSprite, true);
   effects?.remove();
   effects = sprite = heart = undefined;
   const root = document.documentElement;
   root.classList.remove("pal-cursor");
   root.style.removeProperty("--pal-cursor");
+  root.style.removeProperty("--pal-size");
   cursorStatus.set("");
 }
 export function appliedArt(owner: string) {
@@ -163,10 +189,15 @@ export function selectCursor(owner: string, art: string, size: string, fx: strin
     if (ticket !== revision) return;
     const point = frames[0].point;
     root.style.setProperty("--pal-cursor", `url("${asset.image.src}") ${point} ${point}`);
+    root.style.setProperty("--pal-size", `${point * 2}px`);
     root.classList.add("pal-cursor");
     active = {owner, frames, fx};
     window.dispatchEvent(new CustomEvent("cursor-applied", {detail:{owner,art,size}}));
     mountEffects();
+    if (sprite) {
+      sprite.src = asset.image.src;
+      sprite.hidden = false;
+    }
     cursorStatus.set("");
     for (const frame of frames.slice(1)) load(frame);
   }

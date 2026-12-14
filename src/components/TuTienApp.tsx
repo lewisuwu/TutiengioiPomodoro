@@ -123,6 +123,7 @@ export function TuTienApp() {
   const [gateReady, setGateReady] = useState(false);
   const [gateClosing, setGateClosing] = useState(false);
   const [bootProgress, setBootProgress] = useState(18);
+  const gateUnmountTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const [miniTimerOpen, setMiniTimerOpen] = useState(false);
   const [pipOpen, setPipOpen] = useState(false);
   const pipToggleHandlerRef = React.useRef<() => void>(() => {});
@@ -281,7 +282,13 @@ export function TuTienApp() {
     setBootProgress(100);
 
     setGateClosing(true);
-    setBooting(false);
+    // Keep the overlay mounted while both physical door leaves visibly part.
+    // Previously it was unmounted in the same render, so it appeared to vanish.
+    gateUnmountTimerRef.current = setTimeout(() => setBooting(false), 1450);
+  }, []);
+
+  useEffect(() => () => {
+    if (gateUnmountTimerRef.current) clearTimeout(gateUnmountTimerRef.current);
   }, []);
 
   const pendingPatchRef = React.useRef<Record<string, unknown>>({});

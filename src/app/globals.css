@@ -1911,7 +1911,7 @@ button {
   overflow: hidden;
   z-index: 2;
   will-change: transform;
-  transition: transform 4s cubic-bezier(0.22, 0.72, 0.32, 1);
+  transition: transform 1.35s cubic-bezier(0.2, 0.76, 0.24, 1);
   display: flex;
   align-items: center;
 }
@@ -5819,11 +5819,70 @@ html.magic-pointer body select{cursor:pointer!important}
 
 @media(hover:hover) and (pointer:fine){
 html.pal-cursor,html.pal-cursor body,html.pal-cursor dialog,html.pal-cursor ::backdrop,
-html.pal-cursor :is(button,a,summary,label,select,[role="button"],input[type=checkbox],input[type=radio],input[type=range]){cursor:var(--pal-cursor),auto!important}
+html.pal-cursor :is(button,a,summary,label,select,[role="button"],input[type=checkbox],input[type=radio],input[type=range]){cursor:none!important}
+html.pal-cursor,html.pal-cursor body,html.pal-cursor dialog{cursor:none!important}
 html.pal-cursor :is(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true]){cursor:text!important}
 html.pal-cursor :disabled{cursor:not-allowed!important}
 }
 .cursor-pal,.pal-love{position:fixed;z-index:2147483647;pointer-events:none;transform-origin:50% 85%;filter:drop-shadow(0 2px 4px #14203880)}
+.cursor-feedback-live{position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;will-change:transform;transition:none!important;animation:none!important;overflow:visible}
+.cursor-feedback-live>img{position:absolute;width:var(--pal-size,64px);height:var(--pal-size,64px);left:0;top:0;object-fit:contain;max-width:none;pointer-events:none;transform-origin:50% 50%}
+.cursor-feedback-live>i{position:absolute;left:calc(var(--pal-size,64px) * .68);top:-8px;font-style:normal;color:#ff9fc7;font-size:19px;text-shadow:0 0 7px #fff;pointer-events:none}
+
+/* Bát cảnh are different art directions, not recolours. Shared contrast guard
+   keeps copy readable over every illustration. */
+[data-theme] [data-land] :is(.surface,.status-command-card,.companion-panel){color:var(--text-primary)}
+[data-theme] [data-land] :is(.surface,.status-command-card)::before{pointer-events:none}
+
+/* Thủy mặc: rice-paper scroll, square seals and fine ink rules. */
+[data-theme=ink] [data-land] .surface{border-radius:2px;background:
+  linear-gradient(90deg,transparent 0 22px,#9b2c221c 22px 23px,transparent 23px),
+  repeating-linear-gradient(0deg,#fffaf0ed 0 31px,#d7c6a8ed 32px)}
+[data-theme=ink] [data-land] :is(.surface,.status-command-card){border:1px solid #76532f70;box-shadow:4px 6px 0 #6a4a2b18,0 12px 28px #39261222}
+[data-theme=ink] [data-land] .btn{border-radius:2px 9px}
+
+/* Tinh hải: floating observatory panes with constellation pinpoints. */
+[data-theme=night] [data-land] .surface{border-radius:22px 5px;background:
+  radial-gradient(circle at 12% 16%,#fff 0 1px,transparent 2px),
+  radial-gradient(circle at 82% 27%,#71ffe5 0 1px,transparent 2px),
+  linear-gradient(145deg,#101a28f2,#09111de8);background-size:73px 71px,97px 89px,auto}
+[data-theme=night] [data-land] :is(.surface,.status-command-card){border-color:#68dfca55;box-shadow:inset 0 0 28px #5edbc514,0 16px 38px #0008}
+[data-theme=night] [data-land] h2{letter-spacing:.07em}
+
+/* Tử Tiêu: Daoist octagonal jade plates and violet cloud glow. */
+[data-theme=jade] [data-land] .surface{border-radius:0;clip-path:polygon(14px 0,calc(100% - 14px) 0,100% 14px,100% calc(100% - 14px),calc(100% - 14px) 100%,14px 100%,0 calc(100% - 14px),0 14px);background:radial-gradient(circle at 84% 0,#7654c92b,transparent 34%),linear-gradient(135deg,#1f1936f5,#100c21f2)}
+[data-theme=jade] [data-land] :is(.surface,.status-command-card){border-color:#b79bff75;box-shadow:inset 0 0 0 1px #e8d9ff17,0 0 26px #805de32b}
+[data-theme=jade] [data-land] h2::before{content:"◇ ";color:#d4bfff}
+
+/* Huyết nguyệt: black lacquer, brass corners and cinnabar slashes. */
+[data-theme=crimson] [data-land] .surface{border-radius:3px;background:linear-gradient(118deg,transparent 0 73%,#b82e2928 73% 74%,transparent 74%),linear-gradient(#241015f4,#10080bf2)}
+[data-theme=crimson] [data-land] :is(.surface,.status-command-card){border:2px solid #96382f;box-shadow:inset 0 0 0 3px #12080a,inset 0 0 0 4px #c8874a66,0 15px 34px #0009}
+[data-theme=crimson] [data-land] .btn{border-radius:1px;transform:skewX(-2deg)}
+
+/* Bạch ngọc: silk panels with lotus medallions and generous whitespace. */
+[data-theme=lotus] [data-land] .surface{border-radius:28px;background:radial-gradient(circle at 100% 0,#d26c8d20 0 70px,transparent 72px),linear-gradient(145deg,#fffaf9fa,#f7e8edfa)}
+[data-theme=lotus] [data-land] :is(.surface,.status-command-card){border:1px solid #a85b775c;box-shadow:0 14px 34px #70405724}
+[data-theme=lotus] [data-land] h2{color:#64223d}
+
+/* Hàn băng: cut crystal geometry, hard highlights, no blur behind text. */
+[data-theme=frost] [data-land] .surface{border-radius:0 18px 0 18px;background:linear-gradient(135deg,#bcecff13 0 12%,transparent 12% 82%,#dff8ff10 82%),linear-gradient(145deg,#16344df7,#091a2cf7)}
+[data-theme=frost] [data-land] :is(.surface,.status-command-card){border:1px solid #9fe4ff8a;box-shadow:inset 0 0 0 1px #e8fbff1c,0 14px 30px #00101f9c}
+[data-theme=frost] [data-land] .btn{clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+
+/* Trúc lâm: vertical bamboo slips and leaf-like asymmetric corners. */
+[data-theme=bamboo] [data-land] .surface{border-radius:3px 30px 3px 30px;background:repeating-linear-gradient(90deg,#0a332cf2 0 34px,#174a3df2 35px,#0a332cf2 37px)}
+[data-theme=bamboo] [data-land] :is(.surface,.status-command-card){border:1px solid #90c56d75;box-shadow:inset 7px 0 #d5b76d24,0 14px 32px #00130d8c}
+[data-theme=bamboo] [data-land] h2::before{content:"❧ ";color:#b9d989}
+
+/* Kim Ô: palace plaques, stepped corners and sunrise bands. */
+[data-theme=sun] [data-land] .surface{border-radius:4px;background:linear-gradient(180deg,#f8e6bcfa 0 8px,#a94c1c 8px 11px,#fff4d9fa 11px)}
+[data-theme=sun] [data-land] :is(.surface,.status-command-card){border:3px double #8e4a1e;box-shadow:7px 7px 0 #6c361c20,0 15px 32px #5d351c29}
+[data-theme=sun] [data-land] h2{color:#5a2b12;text-transform:uppercase;letter-spacing:.06em}
+
+/* Never trade legibility for scenery. */
+[data-theme] [data-land] :is(.surface,.status-command-card,.top-bar) :is(p,small,label,span,strong,h1,h2,h3){text-shadow:none}
+[data-theme] [data-land] :is(.surface,.status-command-card) :is(p,small,label,span){color:var(--text-secondary)}
+[data-theme] [data-land] :is(.surface,.status-command-card) :is(h1,h2,h3,strong,.list-item-title){color:var(--text-primary)}
 .cursor-pal{width:44px;height:44px;margin:-22px 0 0 -22px}
 .pal-love{font:700 18px/1 sans-serif;color:#ff6493;text-shadow:0 0 3px white}
 .cursor-collection{margin-top:18px}
