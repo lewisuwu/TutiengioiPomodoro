@@ -1,7 +1,8 @@
 # V16 Release Candidate · Danh mục cập nhật
+
 Chỉ áp dụng trên Tu-Tien-V15-Expanded-Vercel-Full.zip nguyên bản, đối chiếu SHA-256 trong SOURCE-AUDIT.md. Giải nén tại thư mục chứa package.json của nhánh thử nghiệm. Không xóa hoặc đổi tên tệp. Áp SQL bổ sung theo V16-DEPLOYMENT-GUIDE.md trước khi chạy ứng dụng.
 
-Full có 483 tệp. Patch có 384 tệp, gồm 30 sửa và 354 mới. Còn 99 tệp giống hệt V15, chỉ có ở Full. Đối chiếu nội dung từng byte và đường dẫn. Loại thư mục cài đặt, dữ liệu build, cache, bí mật môi trường và Git. Ảnh chụp cùng gói báo cáo tải riêng không phải phụ thuộc ứng dụng.
+Full có 484 tệp. Patch có 385 tệp, gồm 30 sửa và 355 mới. Còn 99 tệp giống hệt V15, chỉ có ở Full. Đối chiếu nội dung từng byte và đường dẫn. Loại thư mục cài đặt, dữ liệu build, cache, bí mật môi trường và Git. Ảnh chụp cùng gói báo cáo tải riêng không phải phụ thuộc ứng dụng.
 
 | Loại | Đường dẫn tương đối |
 |---|---|
@@ -352,6 +353,7 @@ Full có 483 tệp. Patch có 384 tệp, gồm 30 sửa và 354 mới. Còn 99 t
 | Mới | `public/images/realms/tortoise.webp` |
 | Mới | `scripts/cursors.cjs` |
 | Sửa | `scripts/generate-companion-cursors.cjs` |
+| Mới | `scripts/reset-lewis-password.mjs` |
 | Sửa | `src/app/api/auth/login/route.ts` |
 | Sửa | `src/app/api/auth/me/route.ts` |
 | Sửa | `src/app/api/auth/register/route.ts` |

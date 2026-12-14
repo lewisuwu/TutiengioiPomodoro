@@ -7,7 +7,8 @@
     "build": "prisma generate && next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "account:reset-lewis": "node scripts/reset-lewis-password.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

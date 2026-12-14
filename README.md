@@ -57,3 +57,27 @@ npm run dev
 
 Mở http://localhost:3000 trong trình duyệt. Lần đầu cần mạng để tải các gói và phông chữ. Giữ riêng tệp .env và dữ liệu của bạn.
 
+## Đặt lại mật khẩu Thiên Đạo Lewis
+
+Lệnh dưới đây chỉ cập nhật tài khoản `Lewis` đã có trong database đang được
+`DATABASE_URL` trỏ tới. Lệnh không tạo tài khoản mới và không sửa cảnh giới,
+EXP, linh thạch hay dữ liệu học tập.
+
+PowerShell:
+
+```powershell
+$env:LEWIS_NEW_PASSWORD = "1234"
+npm run account:reset-lewis
+Remove-Item Env:LEWIS_NEW_PASSWORD
+```
+
+Bash:
+
+```sh
+LEWIS_NEW_PASSWORD='1234' npm run account:reset-lewis
+```
+
+Sau khi lệnh báo thành công, đăng nhập bằng username `Lewis` và mật khẩu mới.
+Chỉ chạy trên đúng database đã sao lưu. Không đưa mật khẩu vào Git hoặc tệp
+`.env` được chia sẻ.
+

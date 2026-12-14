@@ -14,6 +14,8 @@
 - Tài khoản quản trị hiện hữu giữ công cụ cũ và có Kim Long trong Thiên kiếp. Không cấp quyền theo đạo hiệu.
 
 ## Fixed · Đã sửa
+- Bổ sung lệnh quản trị đặt lại mật khẩu cho đúng tài khoản Lewis đã tồn tại,
+  không tạo nick mới và không sửa tiến trình. Mật khẩu không được nhúng vào mã.
 - 48 và 80 px bị hai fallback CSS liên tiếp. Tách PNG và chỉ ghép fallback một lần.
 - Loại bỏ chờ cổng vào khi tải xong và chờ bắt buộc 5,6 giây sau POST đột phá. Giữ phát lại cổng chủ động.
 - Không hủy phiên hiện tại khi gửi start trùng. Khóa dòng và kiểm tra trạng thái khi nhận thưởng, chặn ghi đè đột phá đồng thời. Bảo vệ các bộ đếm khi sửa tùy chọn.

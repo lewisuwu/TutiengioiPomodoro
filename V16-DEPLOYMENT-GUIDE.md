@@ -53,3 +53,18 @@ Dùng Node 24.x như máy thử, Next.js, lệnh npm run build và đường d�
 Chỉ khi QA qua và có quyền triển khai thật, lưu snapshot mới, dừng ghi trong lúc nâng cấp, chạy SQL bổ sung một lần trên đúng DB và phát hành mã đã duyệt. Không dùng Promote một bản đang trỏ vào DB thử. Kiểm tra lại dữ liệu và log đã che thông tin riêng.
 
 Nếu cần quay lui, tiếp tục hoặc kết thúc các phiên đang tạm dừng trước vì V15 không hiểu pausedAt. Chuyển về bản phát hành V15 đã kiểm tra, vẫn giữ ba cột nullable và tắt db push cũ. Không xóa cột. Việc quay lại mã V15 cũng mang lại các rủi ro xác thực cũ, nên cô lập truy cập trước. Nếu thật sự cần khôi phục dữ liệu, phục hồi snapshot vào DB riêng, đối chiếu các phiên phát sinh sau snapshot rồi mới chuyển kết nối. Không ghi đè DB đang hoạt động.
+
+## 5. Đặt lại mật khẩu Lewis theo yêu cầu
+
+Sau khi đã sao lưu và xác nhận `DATABASE_URL` đang trỏ tới đúng database, có
+thể đặt mật khẩu mới bằng lệnh quản trị cục bộ. Lệnh chỉ tìm tài khoản người
+dùng có username `Lewis`, không tạo tài khoản mới và không sửa tiến trình.
+
+```powershell
+$env:LEWIS_NEW_PASSWORD = "1234"
+npm run account:reset-lewis
+Remove-Item Env:LEWIS_NEW_PASSWORD
+```
+
+Khi lệnh báo thành công, đăng nhập lại bằng `Lewis` / `1234`. Đổi sang mật khẩu
+mạnh hơn sau khi xác nhận truy cập. Không lưu biến này trong Git hoặc Vercel.
