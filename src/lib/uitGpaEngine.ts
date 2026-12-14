@@ -85,6 +85,26 @@ export const DEFAULT_UIT_WEIGHTS: CourseComponentWeights = {
 export type CourseScoreStatus = "official" | "projected" | "pending";
 export type CourseConfidence = "high" | "medium" | "low";
 export type OfficialComponentGroup = "qt" | "gk" | "th" | "ck";
+export type CourseAssessmentType =
+  | "centralized_exam"
+  | "non_centralized_exam"
+  | "oral"
+  | "project"
+  | "report"
+  | "practice"
+  | "other"
+  | "unknown";
+
+export const ASSESSMENT_TYPE_LABELS: Record<CourseAssessmentType, string> = {
+  centralized_exam: "Thi tập trung",
+  non_centralized_exam: "Thi không tập trung",
+  oral: "Vấn đáp",
+  project: "Đồ án",
+  report: "Báo cáo",
+  practice: "Thực hành",
+  other: "Hình thức khác",
+  unknown: "Chưa rõ",
+};
 
 export interface ComponentSubItem {
   id: string;
@@ -126,6 +146,8 @@ export interface UitCourseRecord {
   name: string;
   credits: number; // 1..12
   hasPracticeCredits?: boolean; // Requires TH weight > 0 when true
+  assessmentType?: CourseAssessmentType; // V1.1: centralized/non-centralized/oral/project/report/practice/other/unknown
+  assessmentDeadline?: string; // V1.1: confirmed YYYY-MM-DD deadline for project/report/oral (no fake exam date)
   status: CourseScoreStatus;
   locked: boolean; // Locked courses cannot be modified by Target Optimizer or AI Apply
   excludedFromGpa?: boolean; // GDTC, GDQP-AN, chứng chỉ
@@ -1754,3 +1776,179 @@ export function verifyAiProposedPlan(params: {
     verifiedGpa10: summary.gpa10,
   };
 }
+
+/* ============================================================================
+ * V1.1 ADD-ONLY MULTI-IMAGE / BATCH IMPORT CLASSIFICATION & IDEMPOTENT MERGE
+ * ============================================================================ */
+
+export interface ImportCandidateRow {
+  semester: string;
+  courseCode: string;
+  classCode?: string;
+  name: string;
+  credits: number;
+  qt: number | null;
+  gk: number | null;
+  th: number | null;
+  da: number | null;
+  ck: number | null;
+  total10: number | null;
+  letterGrade?: string;
+  specialGrade?: UitSpecialGrade | null;
+  assessmentType?: CourseAssessmentType;
+  assessmentDeadline?: string;
+  weights?: Partial<CourseComponentWeights>;
+  status: CourseScoreStatus;
+  excludedFromGpa?: boolean;
+  matchedCalendar?: boolean;
+  sourceImage?: string;
+}
+
+export type AddOnlyRowAction = "new" | "existing_skip" | "needs_review" | "batch_duplicate_skip";
+
+export interface ClassifiedImportRow {
+  row: ImportCandidateRow;
+  action: AddOnlyRowAction;
+  reason: string;
+  matchedExistingId?: string;
+}
+
+export interface AddOnlyClassificationResult {
+  items: ClassifiedImportRow[];
+  newRows: ClassifiedImportRow[];
+  existingSkipped: ClassifiedImportRow[];
+  needsReview: ClassifiedImportRow[];
+  batchDuplicates: ClassifiedImportRow[];
+}
+
+function normSem(s?: string): string {
+  return (s ?? "").trim().toUpperCase().replace(/\s+/g, " ");
+}
+
+function matchesCourseIdentity(
+  existing: { semester: string; courseCode: string; classCode?: string },
+  incoming: { semester: string; courseCode: string; classCode?: string }
+): { matched: boolean; exact: boolean } {
+  const eSem = normSem(existing.semester);
+  const iSem = normSem(incoming.semester);
+  const eCode = normalizeCourseCodeKey(existing.courseCode);
+  const iCode = normalizeCourseCodeKey(incoming.courseCode);
+  if (!eCode || !iCode || eCode !== iCode || eSem !== iSem) {
+    return { matched: false, exact: false };
+  }
+  const eCls = normalizeCourseCodeKey(existing.classCode ?? "");
+  const iCls = normalizeCourseCodeKey(incoming.classCode ?? "");
+  if (eCls && iCls) {
+    return { matched: eCls === iCls, exact: eCls === iCls };
+  }
+  // If either lacks classCode, treat same (semester, courseCode) as existing to prevent duplicate creation
+  return { matched: true, exact: false };
+}
+
+/**
+ * Classify a batch of imported rows against existing courses under V1.1 ADD-ONLY rules:
+ * - Missing courseCode -> `needs_review`
+ * - Matches an existing course -> `existing_skip` (NEVER overwrites scores/weights/credits/name)
+ * - Duplicates another new row in the same batch -> `batch_duplicate_skip`
+ * - Otherwise -> `new`
+ */
+export function classifyAddOnlyImportBatch(
+  existingCourses: UitCourseRecord[],
+  incomingRows: ImportCandidateRow[]
+): AddOnlyClassificationResult {
+  const items: ClassifiedImportRow[] = [];
+  const acceptedNew: ImportCandidateRow[] = [];
+
+  for (const row of incomingRows) {
+    const codeKey = normalizeCourseCodeKey(row.courseCode);
+    const semKey = normSem(row.semester);
+    if (!codeKey || !semKey) {
+      items.push({
+        row,
+        action: "needs_review",
+        reason: !codeKey ? "Thiếu mã môn học — cần xác nhận thủ công." : "Thiếu học kỳ — cần xác nhận thủ công.",
+      });
+      continue;
+    }
+
+    const existingMatch = existingCourses.find((ex) => matchesCourseIdentity(ex, row).matched);
+    if (existingMatch) {
+      items.push({
+        row,
+        action: "existing_skip",
+        matchedExistingId: existingMatch.id,
+        reason: `Đã tồn tại (${existingMatch.courseCode}${existingMatch.classCode ? ` · ${existingMatch.classCode}` : ""}) — giữ nguyên điểm & dữ liệu cũ.`,
+      });
+      continue;
+    }
+
+    const batchDup = acceptedNew.find((prev) => matchesCourseIdentity(prev, row).matched);
+    if (batchDup) {
+      items.push({
+        row,
+        action: "batch_duplicate_skip",
+        reason: `Trùng trong cùng batch import (${batchDup.sourceImage || "ảnh trước"}).`,
+      });
+      continue;
+    }
+
+    acceptedNew.push(row);
+    items.push({
+      row,
+      action: "new",
+      reason: "Môn mới — sẽ thêm với các ô điểm để trống (null).",
+    });
+  }
+
+  return {
+    items,
+    newRows: items.filter((x) => x.action === "new"),
+    existingSkipped: items.filter((x) => x.action === "existing_skip"),
+    needsReview: items.filter((x) => x.action === "needs_review"),
+    batchDuplicates: items.filter((x) => x.action === "batch_duplicate_skip"),
+  };
+}
+
+/**
+ * Apply V1.1 ADD-ONLY import idempotently:
+ * - Never modifies or deletes any existing course.
+ * - New courses always have all score cells set to `null` (and `manualFinal10: null`, `status: "pending"`),
+ *   even if the source image contained scores.
+ */
+export function applyAddOnlyImport(
+  existingCourses: UitCourseRecord[],
+  incomingRows: ImportCandidateRow[],
+  idFactory?: (index: number) => string
+): {
+  nextCourses: UitCourseRecord[];
+  addedCourses: UitCourseRecord[];
+  classification: AddOnlyClassificationResult;
+} {
+  const classification = classifyAddOnlyImportBatch(existingCourses, incomingRows);
+  const addedCourses: UitCourseRecord[] = classification.newRows.map(({ row }, idx) => ({
+    id: idFactory ? idFactory(idx) : `imp_${Date.now()}_${idx}`,
+    semester: row.semester.trim() || "HK hiện tại",
+    courseCode: normalizeCourseCodeKey(row.courseCode),
+    classCode: row.classCode?.trim().toUpperCase() || undefined,
+    name: row.name.trim().slice(0, 120) || `Học phần ${normalizeCourseCodeKey(row.courseCode)}`,
+    credits: Math.max(1, Math.min(12, Math.round(Number(row.credits) || 3))),
+    assessmentType: row.assessmentType ?? "unknown",
+    assessmentDeadline: row.assessmentDeadline,
+    status: "pending",
+    locked: false,
+    excludedFromGpa: Boolean(row.excludedFromGpa),
+    specialGrade: null,
+    weights: { ...UNCONFIGURED_UIT_WEIGHTS },
+    weightMeta: { status: "unconfigured" },
+    scores: { qt: null, gk: null, th: null, da: null, ck: null },
+    manualFinal10: null,
+    confidence: "medium",
+  }));
+
+  return {
+    nextCourses: [...existingCourses, ...addedCourses],
+    addedCourses,
+    classification,
+  };
+}
+

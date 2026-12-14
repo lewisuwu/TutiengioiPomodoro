@@ -283,12 +283,20 @@ export function generateDeterministicStudyPlan(params: {
     };
   }
 
-  // Score priority for each subject: target gap, credits, remaining weight ratio W, exam proximity, confidence, Pomodoro stats
+  // Score priority for each subject: target gap, credits, remaining weight ratio W, confirmed exam/project deadline, confidence, Pomodoro stats
   const ranked = fallbackCourses
     .map((c) => {
       const ev = evaluateCourse(c);
-      const daysToExam =
+      const calDays =
         examByKey.get(normCode(c.classCode)) ?? examByKey.get(normCode(c.courseCode)) ?? null;
+      const confirmedAssessmentDays =
+        c.assessmentDeadline && /^\d{4}-\d{2}-\d{2}$/.test(c.assessmentDeadline)
+          ? Math.max(0, daysBetweenIso(todayVn, c.assessmentDeadline))
+          : null;
+      const daysToExam =
+        calDays !== null && confirmedAssessmentDays !== null
+          ? Math.min(calDays, confirmedAssessmentDays)
+          : calDays ?? confirmedAssessmentDays;
       const target10 = c.targetScore10 ?? c.manualFinal10 ?? 8.0;
       const currentRef = ev.score10 ?? ev.currentPace10 ?? 5.5;
       const gap = Math.max(0, target10 - currentRef);

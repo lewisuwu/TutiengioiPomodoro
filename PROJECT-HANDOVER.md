@@ -50,3 +50,12 @@
 - **Gói xuất bản**:
   - `Thien-Co-Cac-UIT-Audit-Upload-Only.zip` (chỉ chứa 10 file thay đổi).
   - `Thien-Co-Cac-UIT-Audit-Full.zip` (toàn bộ mã nguồn dự án, loại trừ `node_modules/`, `.next/`, `.git/`).
+
+## 5. Addendum V1.1 (`UIT_GPA_CONTEXT_V1.1.md` — Mục 8)
+- **8.1. Hình thức đánh giá riêng từng học phần**: Bổ sung `assessmentType` (`centralized_exam`, `non_centralized_exam`, `oral`, `project`, `report`, `practice`, `other`, `unknown`) và `assessmentDeadline` (hạn nộp đồ án/báo cáo/vấn đáp) trong `src/lib/uitGpaEngine.ts` và `src/components/AcademyHall.tsx`. Study Planner (`src/lib/studyPlannerEngine.ts`) ưu tiên `assessmentDeadline` đã xác nhận, giữ môn không thi tập trung trong lịch và không tạo ngày thi giả (`daysToExam = null`).
+- **8.2. Gợi ý điểm cần đạt ngay trong ô trống**: Bảng điểm Excel trong `AcademyHall.tsx` có bộ chọn phương án (`An toàn` / `Cân bằng` / `Bứt phá`), hiển thị gợi ý `placeholder` + dòng phụ (`Cần: X.X` hoặc `Tổ hợp: X.X`) ngay trong từng ô trống có trọng số dương (không tự ghi vào input/điểm chính thức), hiển thị `N/A` cho thành phần tỷ trọng `0%`, tính lại tức thì bằng engine (0 gọi Gemini).
+- **8.3. Multi-image import mặc định ADD-ONLY**: Hỗ trợ chọn nhiều tệp/ảnh, dán `Ctrl+V`/`Cmd+V` liên tiếp, kéo thả vào hàng đợi ảnh có preview & nút xóa; `/api/gpa/import` xử lý batch nhiều ảnh/tệp và phân loại server-side bằng `classifyAddOnlyImportBatch` + `applyAddOnlyImport`. Mặc định chỉ thêm môn mới với các ô điểm `null`, giữ nguyên 100% môn cũ (kể cả điểm `0`), không xóa môn cũ, idempotent khi import lại.
+- **8.4. Kết quả kiểm thử V1.1**:
+  - `npx tsc --noEmit`: **Pass (0 lỗi)**.
+  - `node --import tsx --test tests/academy.test.ts`: **10/10 pass** (gồm đủ 7 QA Fixtures + Study Planner + 2 bộ regression V1.1 mục 8.4).
+  - `npx next build --webpack`: **Pass (exit 0)**.

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  applyAddOnlyImport,
   computeFullGpaReport,
   computeMissingComponentTargets,
   computeRequiredFinalScore,
@@ -12,6 +13,7 @@ import {
   round1,
   UNCONFIGURED_UIT_WEIGHTS,
   verifyAiProposedPlan,
+  type ImportCandidateRow,
   type UitCourseRecord,
 } from "../src/lib/uitGpaEngine";
 import {
@@ -329,4 +331,132 @@ test("Study Planner avoids official classes, sleep hours, and respects freeHours
     freeHoursPerDay: 3,
   });
   assert.equal(val.valid, true);
+});
+
+test("V1.1 Section 8.4: Non-centralized final project course in GPA & Study Planner (no fake exam date)", () => {
+  const projectCourse = makeCourse({
+    id: "p1",
+    courseCode: "SE104",
+    name: "Nhập môn CNPM",
+    credits: 4,
+    assessmentType: "project",
+    // No assessmentDeadline and no examDeadlines -> must NOT fabricate a fake exam date
+    weights: { qt: 20, gk: 0, th: 30, da: 0, ck: 50 },
+    scores: { qt: 9.0, gk: null, th: 8.5, da: null, ck: null },
+  });
+
+  const opt = optimizeGpaTarget({ courses: [projectCourse], targetGpa4: 3.5, scope: "dtbc" });
+  assert.equal(opt.feasible, true);
+  // Missing components must ONLY include positive-weight missing cells (CK), NOT 0%-weight GK or DA
+  const balancedProp = opt.plans.find((p) => p.id === "balanced")!.proposals[0];
+  assert.equal(balancedProp.missingComponents.length, 1);
+  assert.equal(balancedProp.missingComponents[0].key, "ck");
+
+  const plan = generateDeterministicStudyPlan({
+    courses: [projectCourse],
+    examDeadlines: [], // Not in centralized exam schedule
+    todayVn: "2026-12-14",
+    mode: "balanced",
+    freeHoursPerDay: 2,
+    preferredWindows: ["evening"],
+    sleepStart: "23:00",
+    sleepEnd: "06:30",
+    blockedSlots: [],
+  });
+  assert.ok(plan.sessions.length > 0, "Non-centralized course must still be scheduled in Study Planner");
+  assert.equal(plan.sessions[0].daysToExam, null, "Must not fabricate a fake exam date");
+});
+
+test("V1.1 Section 8.4: Multi-image ADD-ONLY import (A:6 -> B:+2/3old -> C:+1/diffScore -> re-import C idempotent)", () => {
+  const mkRow = (
+    courseCode: string,
+    overrides: Partial<ImportCandidateRow> = {}
+  ): ImportCandidateRow => ({
+    semester: overrides.semester ?? "HK1 2025-2026",
+    courseCode,
+    classCode: overrides.classCode,
+    name: overrides.name ?? `Môn ${courseCode}`,
+    credits: overrides.credits ?? 3,
+    qt: overrides.qt ?? null,
+    gk: overrides.gk ?? null,
+    th: overrides.th ?? null,
+    da: overrides.da ?? null,
+    ck: overrides.ck ?? null,
+    total10: overrides.total10 ?? null,
+    status: overrides.status ?? "pending",
+    sourceImage: overrides.sourceImage ?? "img.png",
+  });
+
+  // Image A: 6 courses (even if image has scores, ADD-ONLY leaves new scores null)
+  const imgA: ImportCandidateRow[] = [
+    mkRow("IT001", { total10: 9.0, sourceImage: "A.png" }),
+    mkRow("IT002", { total10: 8.0, sourceImage: "A.png" }),
+    mkRow("MA006", { sourceImage: "A.png" }),
+    mkRow("MA003", { sourceImage: "A.png" }),
+    mkRow("SS006", { sourceImage: "A.png" }),
+    mkRow("SS007", { sourceImage: "A.png" }),
+  ];
+  const stepA = applyAddOnlyImport([], imgA, (i) => `a_${i}`);
+  assert.equal(stepA.nextCourses.length, 6);
+  assert.equal(stepA.addedCourses.length, 6);
+  for (const c of stepA.nextCourses) {
+    assert.equal(c.manualFinal10, null);
+    assert.equal(c.scores.ck, null);
+  }
+
+  // User enters real score 0 on IT001 and 8.5 on IT002
+  const afterUserEdit = stepA.nextCourses.map((c) =>
+    c.courseCode === "IT001"
+      ? { ...c, scores: { ...c.scores, qt: 0 }, manualFinal10: 0, status: "official" as const, locked: true }
+      : c.courseCode === "IT002"
+        ? { ...c, manualFinal10: 8.5, status: "official" as const, locked: true }
+        : c
+  );
+
+  // Image B: 2 new courses + 3 existing courses (with different/empty scores) -> total 8, old unchanged, new null
+  const imgB: ImportCandidateRow[] = [
+    mkRow("IT001", { total10: 9.5, sourceImage: "B.png" }),
+    mkRow("IT002", { total10: null, sourceImage: "B.png" }),
+    mkRow("MA006", { sourceImage: "B.png" }),
+    mkRow("CS005", { total10: 9.0, sourceImage: "B.png" }),
+    mkRow("SE104", { sourceImage: "B.png" }),
+  ];
+  const stepB = applyAddOnlyImport(afterUserEdit, imgB, (i) => `b_${i}`);
+  assert.equal(stepB.nextCourses.length, 8);
+  assert.equal(stepB.addedCourses.length, 2);
+  assert.equal(stepB.classification.existingSkipped.length, 3);
+  // Real score 0 and 8.5 preserved; missing old courses (MA003, SS006, SS007) not deleted
+  const it001 = stepB.nextCourses.find((c) => c.courseCode === "IT001")!;
+  const it002 = stepB.nextCourses.find((c) => c.courseCode === "IT002")!;
+  assert.equal(it001.manualFinal10, 0);
+  assert.equal(it001.scores.qt, 0);
+  assert.equal(it002.manualFinal10, 8.5);
+  assert.equal(stepB.nextCourses.find((c) => c.courseCode === "CS005")!.manualFinal10, null);
+
+  // Image C: different score on existing + 1 new course with score + duplicate in same batch -> total 9
+  const imgC: ImportCandidateRow[] = [
+    mkRow("IT002", { total10: 6.0, sourceImage: "C.png" }),
+    mkRow("PH002", { total10: 8.5, sourceImage: "C.png" }),
+    mkRow("PH002", { total10: 8.5, sourceImage: "C_dup.png" }), // duplicate in same batch
+  ];
+  const stepC = applyAddOnlyImport(stepB.nextCourses, imgC, (i) => `c_${i}`);
+  assert.equal(stepC.nextCourses.length, 9);
+  assert.equal(stepC.addedCourses.length, 1);
+  assert.equal(stepC.classification.batchDuplicates.length, 1);
+  assert.equal(stepC.nextCourses.find((c) => c.courseCode === "PH002")!.manualFinal10, null);
+  assert.equal(stepC.nextCourses.find((c) => c.courseCode === "IT002")!.manualFinal10, 8.5);
+
+  // Re-import C -> idempotent (0 added, no changes)
+  const stepC2 = applyAddOnlyImport(stepC.nextCourses, imgC, (i) => `c2_${i}`);
+  assert.equal(stepC2.addedCourses.length, 0);
+  assert.equal(stepC2.nextCourses.length, 9);
+
+  // Same courseCode in a DIFFERENT semester is NOT merged with old semester
+  const diffSem = applyAddOnlyImport(
+    stepC.nextCourses,
+    [mkRow("IT001", { semester: "HK2 2025-2026", sourceImage: "D.png" })],
+    (i) => `d_${i}`
+  );
+  assert.equal(diffSem.addedCourses.length, 1);
+  assert.equal(diffSem.nextCourses.length, 10);
 });
