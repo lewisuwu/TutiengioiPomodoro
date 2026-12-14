@@ -956,7 +956,7 @@ button:not(:disabled), a, label, select, input, summary, [role="button"] {
   color:var(--accent-primary)!important;
   border-color:var(--accent-primary)!important;
 }
-/* Dark-scenery cards (.daily-vow and .dao-view controls) ALWAYS use light high-contrast copy */
+/* Dark-scenery cards (.daily-vow, .dao-view controls, thiendao hero, pointer-list) ALWAYS use light high-contrast copy */
 [data-theme] .app-shell[data-land] .daily-vow,
 [data-theme] .app-shell[data-land] .daily-vow :is(h1,h2,h3,h4,strong,b,p,span,small,button){
   color:#f5ecd8!important;
@@ -964,17 +964,58 @@ button:not(:disabled), a, label, select, input, summary, [role="button"] {
 [data-theme] .app-shell[data-land] .daily-vow :is(small,.daily-vow-sub){
   color:#cfe0e8!important;
 }
-[data-theme] .app-shell[data-land] .dao-view :is(.zen-enter-btn,.zen-enter-btn *,.dao-picker,.dao-picker *){
+[data-theme] .app-shell[data-land] .altar-panel :is(.zen-enter-btn,.zen-enter-btn *,.zen-toggle-btn,.zen-toggle-btn *,.dao-picker,.dao-picker *,.spirit-perch,.spirit-perch *){
   color:#f6eedb!important;
 }
-[data-theme] .app-shell[data-land] .dao-view .mode-btn:not(.active){
+[data-theme] .app-shell[data-land] .altar-panel .mode-btn:not(.active){
   color:#f0e6d2!important;
+}
+[data-theme] .app-shell[data-land="thiendao"] .tab-stage-panel > .stack-lg > section:first-child,
+[data-theme] .app-shell[data-land="thiendao"] .tab-stage-panel > .stack-lg > section:first-child :is(h1,h2,h3,strong){
+  color:#ffe9b5!important;
+}
+[data-theme] .app-shell[data-land="thiendao"] .tab-stage-panel > .stack-lg > section:first-child :is(p,small,label,span){
+  color:#e4edf2!important;
+}
+[data-theme] .app-shell[data-land="thiendao"] .tab-stage-panel > .stack-lg > section:first-child .tag{
+  background:rgba(8,24,38,.86)!important;
+  color:#ffe9b5!important;
+  border:1px solid rgba(224,192,120,.65)!important;
+}
+[data-theme] .app-shell[data-land] .pointer-list button{
+  color:#fff0cb!important;
+}
+[data-theme] .app-shell[data-land] .pointer-list button :is(small,span,strong){
+  color:#ffe397!important;
+}
+[data-theme] .app-shell[data-land] .surface select{
+  background:var(--bg-surface-alt);
+  color:var(--text-primary);
+  border:1px solid var(--border-strong);
+  border-radius:6px;
+  padding:4px 8px;
 }
 [data-theme] .app-shell[data-land] :is(.companion-tab,.preset-chip){
   transition:none!important;
 }
+/* High-contrast gold buttons across all 8 themes (dark ink on luminous gold > 9:1) */
+[data-theme] .app-shell[data-land] .btn-gold{
+  background:linear-gradient(180deg,#f0ca75 0%,#cfa042 100%)!important;
+  color:#1c1204!important;
+  font-weight:700;
+}
+[data-theme] .app-shell[data-land] .btn-gold:hover:not(:disabled){
+  background:linear-gradient(180deg,#f7d788 0%,#dba94a 100%)!important;
+  color:#140c02!important;
+}
 
 /* High-contrast Dark Theme Surfaces (Tinh Hải, Tử Tiêu, Huyết Nguyệt, Hàn Băng, Trúc Lâm) */
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]){
+  color-scheme:dark;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]){
+  color-scheme:light;
+}
 :is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .top-bar :is(.brand-title,.brand-sub){
   color:#f5edd9!important;
 }
@@ -1014,9 +1055,11 @@ button:not(:disabled), a, label, select, input, summary, [role="button"] {
   background:rgba(5,16,26,.9)!important;
   color:#ffedc0!important;
 }
-/* Ensure primary gold/bright buttons on dark themes have readable dark ink text where needed */
-[data-theme=night] .app-shell[data-land] :is(.btn-primary,.nav-tab.active){
+/* Night theme bright-gold active chip & primary button (outside dark-jade altar controls) use dark ink for >9:1 contrast */
+[data-theme=night] .app-shell[data-land] .preset-chip.active,
+[data-theme=night] .app-shell[data-land] :not(.altar-controls) > .btn-primary{
   color:#1a1204!important;
+  font-weight:700;
 }
 /* Instant palette snap (0ms) on theme switch so light<->dark never flashes low-contrast; backdrop crossfades 160ms. */
 .app-shell[data-land] :is(.status-command-card,.exp-ribbon-box,.top-bar,.tools16,.nav-tab,.theme-quick-btn){

@@ -17,7 +17,7 @@
   --accent-primary: #9c2b21; /* Imperial cinnabar seal */
   --accent-primary-hover: #7f2018;
   --accent-secondary: #246151; /* Deep mountain jade */
-  --accent-gold: #9a7028;
+  --accent-gold: #7e5818;
   --border-subtle: rgba(132, 96, 42, 0.24);
   --border-strong: rgba(132, 96, 42, 0.44);
   --gold-line: rgba(164, 122, 52, 0.52);
@@ -123,7 +123,7 @@
   --shadow-soft: 0 18px 46px rgba(5, 3, 14, 0.62), 0 0 28px rgba(142, 114, 220, 0.12);
   --shadow-card: 0 6px 20px rgba(5, 3, 14, 0.4);
   --ring-track: rgba(188, 162, 245, 0.18);
-  --btn-primary-bg: linear-gradient(180deg, #9b7ee8 0%, #6b4fc0 100%);
+  --btn-primary-bg: linear-gradient(180deg, #6c4dc2 0%, #4c3399 100%);
   --btn-gold-bg: linear-gradient(180deg, #e2ba6a 0%, #b38632 100%);
   --btn-jade-bg: linear-gradient(180deg, #4db6a0 0%, #2d7d6c 100%);
   --hero-image: url("/images/night-peaks.jpg");
@@ -174,7 +174,7 @@
   --shadow-soft: 0 18px 46px rgba(4, 1, 2, 0.62), 0 0 28px rgba(196, 58, 51, 0.12);
   --shadow-card: 0 6px 20px rgba(4, 1, 2, 0.4);
   --ring-track: rgba(220, 160, 96, 0.18);
-  --btn-primary-bg: linear-gradient(180deg, #d6443d 0%, #9b2621 100%);
+  --btn-primary-bg: linear-gradient(180deg, #b52f29 0%, #821d18 100%);
   --btn-gold-bg: linear-gradient(180deg, #e0af60 0%, #ad792b 100%);
   --btn-jade-bg: linear-gradient(180deg, #c99447 0%, #946624 100%);
   --hero-image: url("/images/night-peaks.jpg");
