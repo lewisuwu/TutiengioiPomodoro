@@ -1092,7 +1092,27 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
       ctx.save();
-      if (!calm) ctx.translate(shakeX * 0.45, shakeY * 0.45);
+      const cameraEnabled =
+        !calm &&
+        document.documentElement.dataset.motion !== "off" &&
+        document.documentElement.dataset.camera !== "off";
+      if (cameraEnabled) {
+        const camZoom =
+          phase === "lightning"
+            ? 1 + 0.045 * Math.min(1, t / 4.8)
+            : phase === "success"
+              ? 1 + 0.035 * Math.sin(Math.min(1, t / 3.2) * Math.PI * 0.5)
+              : 1;
+        const camDriftX =
+          phase === "success" ? Math.sin(t * 0.65) * 8 : Math.sin(t * 1.1) * 4;
+        const camDriftY =
+          phase === "success" ? Math.cos(t * 0.55) * 5 : Math.cos(t * 0.9) * 3;
+        ctx.translate(midX + shakeX * 0.48 + camDriftX, midY + shakeY * 0.48 + camDriftY);
+        ctx.scale(camZoom, camZoom);
+        ctx.translate(-midX, -midY);
+      } else if (!calm) {
+        ctx.translate(shakeX * 0.45, shakeY * 0.45);
+      }
 
       // =====================================================================
       // PHASE 1: CỬU THIÊN LÔI KIẾP — 3-ACT HEAVENLY LIGHTNING TRIBULATION!
@@ -1123,6 +1143,26 @@ export const BreakthroughVfxCanvas = React.memo(function BreakthroughVfxCanvas({
         ctx.save();ctx.translate(midX,arrayY);ctx.strokeStyle=realmColor;ctx.globalAlpha=.28+chargeRatio*.32;
         ctx.lineWidth=1.5;ctx.rotate(calm?0:t*.13);ctx.setLineDash([8,12]);ctx.beginPath();ctx.arc(0,0,arrayR*1.22,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
         for(let i=0;i<8+tier;i++){const a=i*Math.PI*2/(8+tier);ctx.save();ctx.rotate(a);ctx.strokeRect(arrayR*1.17,-3,6,6);ctx.restore()}
+        // Residual ionized electric arcs (điện dư) crackling between Dao array nodes after volleys
+        if (!calm && (skyFlash > 0.14 || t > 1.2) && Math.random() < 0.42 + chargeRatio * 0.35) {
+          ctx.globalCompositeOperation = "lighter";
+          const a1 = Math.random() * Math.PI * 2;
+          const a2 = a1 + 0.45 + Math.random() * 0.7;
+          ctx.strokeStyle = Math.random() < 0.5 ? realmColor : "#e9d5ff";
+          ctx.globalAlpha = 0.45 + skyFlash * 0.45;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          const steps = 6;
+          for (let s = 0; s <= steps; s++) {
+            const ang = a1 + ((a2 - a1) * s) / steps;
+            const rr = arrayR * (1.16 + (Math.random() - 0.5) * 0.16);
+            const px = Math.cos(ang) * rr;
+            const py = Math.sin(ang) * rr;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
         ctx.restore();
 
         // Horizontal cloud-to-cloud sheet lightning tearing across the upper storm sky

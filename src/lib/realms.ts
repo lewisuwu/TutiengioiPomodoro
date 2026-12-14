@@ -266,6 +266,13 @@ export interface CustomSoundItem {
   url: string;
 }
 
+export interface ExamDeadlineItem {
+  id: string;
+  name: string;
+  date: string; // YYYY-MM-DD
+  done: boolean;
+}
+
 export interface UserPreferences {
   theme: "ink" | "night" | "jade" | "crimson" | "lotus" | "frost" | "bamboo" | "sun";
   defaultFocusMinutes: number;
@@ -280,6 +287,8 @@ export interface UserPreferences {
   autoDriveBackup: boolean;
   cancelCount: number;
   mortalMinutesDone: number;
+  examDeadlines?: ExamDeadlineItem[];
+  selectedCompanion?: string;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {

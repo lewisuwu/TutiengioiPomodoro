@@ -4,9 +4,11 @@ import { Planner } from "./Planner";
 import { Journal } from "./Journal";
 import { Guardian } from "./Guardian";
 import { Garden, DailyVow } from "./DaoGarden";
+import { ExamCountdownBar } from "./ExamCountdownBar";
+import { ProgressStatsPanel } from "./ProgressStatsPanel";
 import {sessionMeta} from "@/lib/study16";
 import {tone16} from "@/lib/sound16";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { audioEngine, extractYouTubeId } from "@/lib/audio";
 import { pipTimer } from "@/lib/pipTimer";
 import { calculateFocusExp, getVietnamDateKey } from "@/lib/realms";
@@ -19,6 +21,7 @@ import type {
   UserProfile,
 } from "@/lib/types";
 import {
+  BarChart3,
   CheckCircle2,
   ChevronDown,
   Crown,
@@ -106,8 +109,32 @@ export function PomodoroAltar({
   );
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sideTab, setSideTab] = useState<"journal" | "tasks" | "fellows" | "leaderboard">("tasks");
+  const [sideTab, setSideTab] = useState<"journal" | "stats" | "tasks" | "fellows" | "leaderboard">("tasks");
   const [taskPickerOpen, setTaskPickerOpen] = useState(false);
+
+  const handlePersistCompanion = useCallback(
+    (selectedCompanion: string) => {
+      void onUpdatePreferences({ selectedCompanion });
+    },
+    [onUpdatePreferences]
+  );
+
+  const handlePersistDeadlines = useCallback(
+    (examDeadlines: Array<{ id: string; name: string; date: string; done: boolean }>) => {
+      void onUpdatePreferences({ examDeadlines });
+    },
+    [onUpdatePreferences]
+  );
+
+  const handlePlannerSave = useCallback(
+    (added: TaskItem[]) => {
+      setTasks((old) => [
+        ...added,
+        ...old.filter((t) => !added.some((a) => a.id === t.id)),
+      ]);
+    },
+    [setTasks]
+  );
 
   // Track Vietnam date key so daily Thiên Đạo quote auto-clears right at 00:00 new day
   const [todayVnKey, setTodayVnKey] = useState<string>(() => getVietnamDateKey());
@@ -619,7 +646,16 @@ export function PomodoroAltar({
         {/* Left: Sculpted Celestial Pomodoro Altar */}
         <section className={`surface altar-panel ${zenMode ? "is-zen-altar" : ""}`}>
           <Garden key={user.id} user={user} progress={clampedProgress} running={isRunning && mode === "FOCUS"} />
-          <Guardian master={!!user.isThienDao} key={user.id} owner={user.id} running={isRunning && !activeSession?.pausedAt && remainingSeconds>0} rest={!!activeSession&&activeSession.mode!=="FOCUS"} minutes={user.totalFocusMinutes} />
+          <Guardian
+            master={!!user.isThienDao}
+            key={user.id}
+            owner={user.id}
+            running={isRunning && !activeSession?.pausedAt && remainingSeconds > 0}
+            rest={!!activeSession && activeSession.mode !== "FOCUS"}
+            minutes={user.totalFocusMinutes}
+            savedChoice={user.preferences.selectedCompanion}
+            onPersistChoice={handlePersistCompanion}
+          />
           <div className="altar-topbar">
             <div className="mode-switch">
               <button
@@ -1204,6 +1240,13 @@ export function PomodoroAltar({
             </div>
           </div>
 
+          <ExamCountdownBar
+            userId={user.id}
+            today={todayVnKey}
+            savedDeadlines={user.preferences.examDeadlines}
+            onPersistDeadlines={handlePersistDeadlines}
+          />
+
           {showSoundDrawer && (
             <div
               className="stack-md"
@@ -1447,7 +1490,18 @@ export function PomodoroAltar({
                 <span>Nhiệm Vụ</span>
                 <span className="companion-tab-count font-mono">{todoTasks.length}</span>
               </button>
-              <button type="button" role="tab" aria-selected={sideTab==="journal"} className={`companion-tab ${sideTab==="journal"?"active":""}`} onClick={()=>setSideTab("journal")}>Nhật ký</button>
+              <button type="button" role="tab" aria-selected={sideTab==="journal"} className={`companion-tab ${sideTab==="journal"?"active":""}`} onClick={()=>setSideTab("journal")} id="side-tab-journal">Nhật ký</button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sideTab === "stats"}
+                className={`companion-tab ${sideTab === "stats" ? "active" : ""}`}
+                onClick={() => setSideTab("stats")}
+                id="side-tab-stats"
+              >
+                <BarChart3 size={15} />
+                <span>Thống kê</span>
+              </button>
               <button
                 type="button"
                 role="tab"
@@ -1476,6 +1530,14 @@ export function PomodoroAltar({
 
             <div key={sideTab} className="companion-body">
               {sideTab==="journal" && <Journal today={todayVnKey} revision={[user.totalFocusMinutes,...tasks.map(t=>t.id+t.status)].join("|")}/>}
+              {sideTab === "stats" && (
+                <ProgressStatsPanel
+                  userId={user.id}
+                  today={todayVnKey}
+                  revision={`${user.totalFocusMinutes}|${user.totalCompletedSessions}`}
+                  compact
+                />
+              )}
               {sideTab === "tasks" && (
                 <div className="stack-md">
                   <div className="companion-subhead">
@@ -1487,7 +1549,7 @@ export function PomodoroAltar({
                     </div>
                   </div>
 
-                  <Planner today={todayVnKey} tasks={tasks} onSave={added=>setTasks(old=>[...added,...old.filter(t=>!added.some(a=>a.id===t.id))])}/>
+                  <Planner today={todayVnKey} tasks={tasks} onSave={handlePlannerSave}/>
                   <form onSubmit={handleAddTask} className="task-add-bar">
                     <input
                       id="input-new-task"

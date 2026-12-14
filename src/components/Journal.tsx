@@ -1,4 +1,4 @@
-import {useEffect,useState} from "react";
+import React,{useEffect,useState} from "react";
 
 type Entry={part:number,time:string,title:string,minutes:number,kind:string};
 const labels=["Buổi sáng","Buổi chiều & tối","Chưa hoàn thành"];
@@ -11,7 +11,7 @@ function download(day:string,rows:Entry[]){
   a.download="Nhat-ky-"+day+".csv";a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 }
-export function Journal({today,revision}:{today:string;revision:string}){
+export const Journal=React.memo(function Journal({today,revision}:{today:string;revision:string}){
   const [picked,pick]=useState("");
   const day=picked||today;
   const [version,reload]=useState(0);
@@ -45,4 +45,4 @@ export function Journal({today,revision}:{today:string;revision:string}){
       <small>Buổi sáng trước 12 giờ. Việc tồn gồm cả việc từ ngày trước. Việc cũ thiếu giờ hoàn thành chỉ hiện qua các phiên đã lưu.</small>
     </>}
   </section>
-}
+});

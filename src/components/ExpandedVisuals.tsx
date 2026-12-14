@@ -20,6 +20,113 @@ import { PointerPicker, applyPointer } from "./Figures";
 import { CompanionSprite } from "./CompanionSprite";
 import { gallery, accessible } from "./gallery";
 import { warm, cursorStatus } from "./cursor16";
+import {
+  SPIRIT_BEASTS,
+  getSpiritBeast,
+  isSpiritBeastArt,
+  isSpiritBeastUnlocked,
+} from "@/lib/spiritBeasts";
+import { SpiritBeastMotion } from "./SpiritBeastMotion";
+import { ProgressStatsPanel } from "./ProgressStatsPanel";
+import type { ExamDeadlineItem } from "@/lib/realms";
+
+const NOTE_PROMPTS = [
+  "Đã học được gì?",
+  "Điểm chưa hiểu",
+  "Mục tiêu tiếp theo",
+] as const;
+
+/**
+ * Isolated lag-free knowledge journal editor: keeps instant local state per keystroke
+ * and debounces syncing back to parent state / localStorage so typing is 0ms smooth.
+ */
+const KnowledgeJournalEditor = React.memo(function KnowledgeJournalEditor({
+  noteId,
+  initialValues,
+  onCommit,
+}: {
+  noteId: string;
+  initialValues: string[];
+  onCommit: (noteId: string, values: string[]) => void;
+}) {
+  const [vals, setVals] = useState<[string, string, string]>(() => [
+    initialValues[0] || "",
+    initialValues[1] || "",
+    initialValues[2] || "",
+  ]);
+  const latestRef = useRef<[string, string, string]>(vals);
+  const dirtyRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noteIdRef = useRef(noteId);
+
+  // Flush any pending draft if noteId changes or component unmounts
+  useEffect(() => {
+    noteIdRef.current = noteId;
+    const next: [string, string, string] = [
+      initialValues[0] || "",
+      initialValues[1] || "",
+      initialValues[2] || "",
+    ];
+    setVals(next);
+    latestRef.current = next;
+    dirtyRef.current = false;
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (dirtyRef.current) {
+        dirtyRef.current = false;
+        onCommit(noteIdRef.current, [...latestRef.current]);
+      }
+    };
+  }, [noteId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function handleChange(index: number, value: string) {
+    const next: [string, string, string] = [...latestRef.current] as [string, string, string];
+    next[index] = value;
+    latestRef.current = next;
+    dirtyRef.current = true;
+    setVals(next);
+
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      if (dirtyRef.current) {
+        dirtyRef.current = false;
+        onCommit(noteIdRef.current, [...latestRef.current]);
+      }
+    }, 320);
+  }
+
+  function flushNow() {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (dirtyRef.current) {
+      dirtyRef.current = false;
+      onCommit(noteIdRef.current, [...latestRef.current]);
+    }
+  }
+
+  return (
+    <>
+      {NOTE_PROMPTS.map((label, i) => (
+        <label key={label}>
+          {label}
+          <textarea
+            maxLength={2500}
+            value={vals[i]}
+            onChange={(e) => handleChange(i, e.target.value)}
+            onBlur={flushNow}
+          />
+        </label>
+      ))}
+    </>
+  );
+});
+
 function CursorSample({art, px}: {art:string; px:number}) {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -143,10 +250,12 @@ function Relic({ n, rank }: { n: number; rank: number }) {
 export function ExpandedVisuals({
   user,
   session,
+  onUpdatePreferences,
   onPreview,
 }: {
   user: UserProfile;
   session: FocusSessionItem | null;
+  onUpdatePreferences?: (partial: Record<string, unknown>, immediate?: boolean) => Promise<void>;
   onPreview: (major: number, outcome: "success" | "fail") => void;
 }) {
   const key = "v16." + user.id,
@@ -169,10 +278,21 @@ export function ExpandedVisuals({
       {} as Partial<typeof defaults> & { ambient?: string },
     );
     const saved = load(key, {} as Partial<typeof defaults>);
+    const serverTasks = Array.isArray(user.preferences.examDeadlines)
+      ? user.preferences.examDeadlines
+      : [];
+    const localTasks = Array.isArray(saved.tasks) ? saved.tasks : [];
+    const mergedTaskMap: Record<string, ExamDeadlineItem> = {};
+    for (const t of localTasks) mergedTaskMap[t.id] = t;
+    for (const t of serverTasks) mergedTaskMap[t.id] = t;
+    const mergedTasks: ExamDeadlineItem[] = Object.values(mergedTaskMap).sort((a, b) =>
+      a.date.localeCompare(b.date)
+    );
     return {
       ...defaults,
       ...old,
       ...saved,
+      tasks: mergedTasks,
       goal: load("tienlo:goal:" + user.id, 60),
       mix: { ...mixDefault, land: old.ambient || "off", ...saved.mix },
     };
@@ -185,9 +305,22 @@ export function ExpandedVisuals({
   const shot = canPresent && scenic;
   const pointerMessage = useSyncExternalStore(cursorStatus.subscribe, cursorStatus.read, cursorStatus.empty);
   const [size, chooseSize] = useState(() => load("cursor-size." + user.id, 64));
+  const [beastArt, pickBeast] = useState(() => {
+    const pref = user.preferences.selectedCompanion;
+    if (pref && isSpiritBeastArt(pref)) return pref;
+    try {
+      const saved = localStorage.getItem("guardian.v1." + user.id);
+      if (saved && isSpiritBeastArt(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return SPIRIT_BEASTS[0].id;
+  });
+  const [beastMood, setBeastMood] = useState<"focus" | "burst">("focus");
   const [art, pick] = useState(() => {
       try {
-        return localStorage.getItem("guardian.v1." + user.id) || "chibi0";
+        const stored = localStorage.getItem("guardian.v1." + user.id);
+        return stored && stored.startsWith("chibi") ? stored : "chibi0";
       } catch {
         return "chibi0";
       }
@@ -214,17 +347,50 @@ export function ExpandedVisuals({
   const ref = useRef<HTMLDialogElement>(null);
   const [visible, display] = useState(false);
 
+  const selectedBeast = getSpiritBeast(beastArt) ?? SPIRIT_BEASTS[0];
+  const beastReady = isSpiritBeastUnlocked(selectedBeast.id, minutes, master);
   const friend = gallery.find((x) => x.art === art) ?? gallery[0];
   const ready = accessible(friend.art, minutes, master);
-  const update = (partial: Partial<typeof defaults>) =>
-    set((prev) => ({ ...prev, ...partial }));
+  const update = React.useCallback(
+    (partial: Partial<typeof defaults>) =>
+      set((prev) => ({ ...prev, ...partial })),
+    []
+  );
+  const updateDeadlines = React.useCallback(
+    (nextTasks: ExamDeadlineItem[]) => {
+      const sorted = [...nextTasks].sort((a, b) => a.date.localeCompare(b.date));
+      set((prev) => ({ ...prev, tasks: sorted }));
+      window.dispatchEvent(
+        new CustomEvent("deadlines16", { detail: { owner: user.id, tasks: sorted } })
+      );
+      void onUpdatePreferences?.({ examDeadlines: sorted });
+    },
+    [user.id, onUpdatePreferences]
+  );
+  const commitJournalNote = React.useCallback((id: string, values: string[]) => {
+    set((prev) => ({ ...prev, notes: { ...prev.notes, [id]: values } }));
+  }, []);
   const today = getVietnamDateKey(new Date(clock)),
     stats = useMemo(() => totals(data?.rows || [], today), [data, today]);
   useEffect(() => {
     const sync = () =>
       set((prev) => ({ ...prev, goal: load("tienlo:goal:" + user.id, 60) }));
+    const syncDeadlines = (e: Event) => {
+      const detail = (e as CustomEvent<{ owner?: string; tasks?: ExamDeadlineItem[] }>).detail;
+      if (detail?.owner && detail.owner !== user.id) return;
+      if (Array.isArray(detail?.tasks)) {
+        set((prev) => {
+          if (JSON.stringify(prev.tasks) === JSON.stringify(detail.tasks)) return prev;
+          return { ...prev, tasks: detail.tasks! };
+        });
+      }
+    };
     window.addEventListener("goal16", sync);
-    return () => window.removeEventListener("goal16", sync);
+    window.addEventListener("deadlines16", syncDeadlines);
+    return () => {
+      window.removeEventListener("goal16", sync);
+      window.removeEventListener("deadlines16", syncDeadlines);
+    };
   }, [user.id]);
   const [month, selectMonth] = useState(today.slice(0, 7));
   const running =
@@ -317,13 +483,29 @@ export function ExpandedVisuals({
     const id = setInterval(() => setClock(Date.now()), session ? 1000 : 30000);
     return () => clearInterval(id);
   }, [session]);
+  const latestPRef = useRef(p);
+  latestPRef.current = p;
   useEffect(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(p));
-    } catch {
-      queueMicrotask(() => warn("Không thể lưu tùy chọn trên máy này."));
-    }
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(key, JSON.stringify(latestPRef.current));
+      } catch {
+        queueMicrotask(() => warn("Không thể lưu tùy chọn trên máy này."));
+      }
+    }, 280);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [p, key]);
+  useEffect(() => {
+    return () => {
+      try {
+        localStorage.setItem(key, JSON.stringify(latestPRef.current));
+      } catch {
+        // ignore
+      }
+    };
+  }, [key]);
   useEffect(() => audio16(p.mix), [p.mix]);
   useEffect(() => {
     const ab = new AbortController();
@@ -385,7 +567,7 @@ export function ExpandedVisuals({
     };
     window.addEventListener("session16", complete);
     return () => window.removeEventListener("session16", complete);
-  }, [p, user.id, nameOf]);
+  }, [p.ceremony, user.id, nameOf]);
   useEffect(() => {
     if (!ceremony) return;
     tone16("ui", 880);
@@ -941,6 +1123,92 @@ export function ExpandedVisuals({
             )}
             {panel === 3 && (
               <>
+                <h3>✦ Linh Thú Tiên Giới ({SPIRIT_BEASTS.length} Thần Thú Chuyển Động)</h3>
+                <div className="preview16 spirit-preview-stage">
+                  <SpiritBeastMotion
+                    art={selectedBeast.id}
+                    size="preview"
+                    mood={beastMood}
+                    interactive
+                  />
+                  <div className="spirit-preview-meta">
+                    <div className="spirit-preview-head">
+                      <h3>{selectedBeast.name}</h3>
+                      <span className="spirit-beast-pill">
+                        {selectedBeast.rarity} · {selectedBeast.element}
+                      </span>
+                    </div>
+                    <p className="spirit-preview-lore">{selectedBeast.lore}</p>
+                    <p>
+                      {beastReady
+                        ? "✦ Đã kết duyên"
+                        : `${minutes} / ${selectedBeast.at} phút`}{" "}
+                      · Đồng hành {stats.friends[selectedBeast.id] || 0} phút
+                    </p>
+                    <progress
+                      value={
+                        master
+                          ? 1
+                          : Math.min(1, minutes / Math.max(1, selectedBeast.at))
+                      }
+                      max={1}
+                    />
+                    <div className="spirit-preview-actions">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBeastMood((m) => (m === "focus" ? "burst" : "focus"))
+                        }
+                      >
+                        {beastMood === "burst" ? "Tư thế Hộ Pháp" : "✦ Bùng Nổ Linh Khí"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!beastReady}
+                        onClick={() => {
+                          try {
+                            localStorage.setItem(
+                              "guardian.v1." + user.id,
+                              selectedBeast.id,
+                            );
+                          } catch {
+                            // ignore
+                          }
+                          window.dispatchEvent(new Event("guardian16"));
+                          void onUpdatePreferences?.({
+                            selectedCompanion: selectedBeast.id,
+                          });
+                          tone16("ui", 660);
+                          ref.current?.close();
+                        }}
+                      >
+                        Triệu Hồi Đồng Hành
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="friends16 beast-grid16">
+                  {SPIRIT_BEASTS.map((b) => {
+                    const unlocked = isSpiritBeastUnlocked(b.id, minutes, master);
+                    return (
+                      <button
+                        type="button"
+                        key={b.id}
+                        className="beast-card16"
+                        aria-pressed={selectedBeast.id === b.id}
+                        onClick={() => pickBeast(b.id)}
+                      >
+                        <SpiritBeastMotion art={b.id} size="card" />
+                        <strong>{b.name}</strong>
+                        <small>
+                          {unlocked ? b.motionLabel : `🔒 ${b.at}p`}
+                        </small>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <h3>Dị Giới Đồng Hành & Pháp Khí Con Trỏ</h3>
                 <div className="preview16">
                   <CompanionSprite id={Number(friend.art.slice(5))} />
                   <div>
@@ -966,6 +1234,9 @@ export function ExpandedVisuals({
                             friend.art,
                           );
                           window.dispatchEvent(new Event("guardian16"));
+                          void onUpdatePreferences?.({
+                            selectedCompanion: friend.art,
+                          });
                           tone16("ui", 660);
                           ref.current?.close();
                         }}
@@ -1116,14 +1387,21 @@ export function ExpandedVisuals({
                   <p>Phiên đang chạy · {nameOf(session.subjectCode)}</p>
                 )}
                 {data ? (
-                  <div className="stats16">
-                    {stats.periods.map((n, i) => (
-                      <div key={i}>
-                        {["Hôm nay", "Tuần này", "Tháng này", "Năm nay"][i]}
-                        <strong>{n} phút</strong>
-                      </div>
-                    ))}
-                  </div>
+                  <>
+                    <div className="stats16">
+                      {stats.periods.map((n, i) => (
+                        <div key={i}>
+                          {["Hôm nay", "Tuần này", "Tháng này", "Năm nay"][i]}
+                          <strong>{n} phút</strong>
+                        </div>
+                      ))}
+                    </div>
+                    <ProgressStatsPanel
+                      userId={user.id}
+                      today={today}
+                      externalRows={data.rows}
+                    />
+                  </>
                 ) : (
                   <p>Chưa có dữ liệu từ máy chủ.</p>
                 )}
@@ -1193,12 +1471,10 @@ export function ExpandedVisuals({
                       name = String(form.get("name")).trim(),
                       date = String(form.get("date"));
                     if (name && date) {
-                      update({
-                        tasks: [
-                          ...p.tasks,
-                          { id: crypto.randomUUID(), name, date, done: false },
-                        ].sort((a, b) => a.date.localeCompare(b.date)),
-                      });
+                      updateDeadlines([
+                        ...p.tasks,
+                        { id: crypto.randomUUID(), name, date, done: false },
+                      ]);
                       e.currentTarget.reset();
                     }
                   }}
@@ -1222,11 +1498,11 @@ export function ExpandedVisuals({
                           type="checkbox"
                           checked={t.done}
                           onChange={() =>
-                            update({
-                              tasks: p.tasks.map((x) =>
+                            updateDeadlines(
+                              p.tasks.map((x) =>
                                 x === t ? { ...x, done: !t.done } : x,
                               ),
-                            })
+                            )
                           }
                         />{" "}
                         {t.name}
@@ -1243,7 +1519,7 @@ export function ExpandedVisuals({
                       </small>
                       <button
                         onClick={() =>
-                          update({ tasks: p.tasks.filter((x) => x !== t) })
+                          updateDeadlines(p.tasks.filter((x) => x !== t))
                         }
                       >
                         Xóa
@@ -1313,26 +1589,11 @@ export function ExpandedVisuals({
                     <p>
                       {note.date} · {nameOf(note.code)} · {note.minutes} phút
                     </p>
-                    {[
-                      "Đã học được gì?",
-                      "Điểm chưa hiểu",
-                      "Mục tiêu tiếp theo",
-                    ].map((n, i) => (
-                      <label key={n}>
-                        {n}
-                        <textarea
-                          maxLength={2500}
-                          value={p.notes[note.id]?.[i] || ""}
-                          onChange={(e) => {
-                            const values = [...(p.notes[note.id] || [])];
-                            values[i] = e.target.value;
-                            update({
-                              notes: { ...p.notes, [note.id]: values },
-                            });
-                          }}
-                        />
-                      </label>
-                    ))}
+                    <KnowledgeJournalEditor
+                      noteId={note.id}
+                      initialValues={p.notes[note.id] || []}
+                      onCommit={commitJournalNote}
+                    />
                   </>
                 ) : (
                   <p>Hoàn thành một phiên tập trung để ghi chú.</p>

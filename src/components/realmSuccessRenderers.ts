@@ -88,6 +88,8 @@ export interface RealmMeteor {
 
 export interface RealmSceneState {
   majorIndex: number;
+  subStage: number; // 0 = Sơ Kỳ, 1 = Trung Kỳ, 2 = Hậu Kỳ, 3 = Đại Viên Mãn / Đại Cảnh Giới
+  grandeur: number; // escalates with majorIndex & subStage
   subSeed: number;
   stars: RealmStar[];
   petals: RealmLeafPetal[];
@@ -146,6 +148,19 @@ function easeInOutCubic(x: number): number {
   return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
 }
 
+export function computeRealmSubStage(majorIndex: number, realmLevel: number): number {
+  if (majorIndex <= 1) {
+    if (realmLevel >= 12) return 3;
+    if (realmLevel >= 8) return 2;
+    if (realmLevel >= 4) return 1;
+    return 0;
+  }
+  if (majorIndex >= 10) return 3;
+  // Realms 2..9 each have 4 sub-stages (Sơ Kỳ, Trung Kỳ, Hậu Kỳ, Đại Viên Mãn)
+  const local = Math.max(0, (realmLevel - 14) % 4);
+  return Math.min(3, local);
+}
+
 export function createRealmSceneState(
   majorIndex: number,
   targetRealmLevel: number,
@@ -153,6 +168,8 @@ export function createRealmSceneState(
   height: number
 ): RealmSceneState {
   const clampedMajor = Math.max(1, Math.min(10, Math.round(majorIndex || 1)));
+  const subStage = computeRealmSubStage(clampedMajor, targetRealmLevel || 1);
+  const grandeur = 0.78 + clampedMajor * 0.055 + subStage * 0.065;
   const subSeed = ((targetRealmLevel || 1) * 1.6180339) % 1;
 
   const stars: RealmStar[] = [];
@@ -224,6 +241,8 @@ export function createRealmSceneState(
 
   return {
     majorIndex: clampedMajor,
+    subStage,
+    grandeur,
     subSeed,
     stars,
     petals,
@@ -601,10 +620,196 @@ function drawHeavenlySunbeams(
   ctx.restore();
 }
 
+const ANCIENT_DAO_GLYPHS = ["道", "玄", "天", "靈", "破", "劫", "劍", "龍", "鳳", "仙", "乾", "坤"];
+
+/** Draw a 3D foreshortened ancient Xianxia Dao Formation rotating beneath/behind the climax */
+function drawPerspectiveDaoFormation(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  t: number,
+  colorA: string,
+  colorB: string,
+  tierCount: number,
+  alpha: number
+) {
+  if (alpha <= 0.02 || radius < 18) return;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1.42, 0.44);
+  ctx.globalCompositeOperation = "lighter";
+
+  // Soft radiant floor halo
+  const floorGlow = ctx.createRadialGradient(0, 0, radius * 0.08, 0, 0, radius * 1.28);
+  floorGlow.addColorStop(0, "rgba(255, 252, 232, 0.34)");
+  floorGlow.addColorStop(0.45, colorA);
+  floorGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.globalAlpha = alpha * 0.32;
+  ctx.fillStyle = floorGlow;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 1.28, 0, Math.PI * 2);
+  ctx.fill();
+
+  for (let tier = 0; tier < tierCount; tier++) {
+    const r = radius * (0.58 + tier * 0.24);
+    const dir = tier % 2 === 0 ? 1 : -1;
+    ctx.save();
+    ctx.rotate(t * (0.34 - tier * 0.06) * dir);
+    ctx.globalAlpha = alpha * (0.78 - tier * 0.14);
+    ctx.strokeStyle = tier % 2 === 0 ? colorA : colorB;
+    ctx.lineWidth = tier === 0 ? 2.2 : 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Dashed inner seal track
+    ctx.setLineDash([8, 10]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.89, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Inscribed glowing ancient calligraphy runes along outer ring
+    if (tier === tierCount - 1) {
+      const runeCount = 12;
+      ctx.font = `700 ${Math.max(14, Math.round(r * 0.085))}px serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = colorB;
+      for (let i = 0; i < runeCount; i++) {
+        ctx.save();
+        ctx.rotate((i / runeCount) * Math.PI * 2);
+        ctx.fillText(ANCIENT_DAO_GLYPHS[i % ANCIENT_DAO_GLYPHS.length], 0, -r * 0.945);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/** Draw volumetric parallax cloud veil drifting in depth */
+function drawParallaxMist(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  t: number,
+  tintHex: string,
+  alpha: number
+) {
+  if (alpha <= 0.02) return;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < 4; i++) {
+    const dir = i % 2 === 0 ? 1 : -1;
+    const cx = width * (0.15 + i * 0.24) + Math.sin(t * (0.28 + i * 0.06)) * width * 0.08 * dir;
+    const cy = height * (0.78 + (i % 2) * 0.11);
+    const rx = width * (0.26 + (i % 3) * 0.06);
+    const ry = height * 0.13;
+    const grad = ctx.createRadialGradient(cx, cy, rx * 0.05, cx, cy, rx);
+    grad.addColorStop(0, tintHex);
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.globalAlpha = alpha * 0.16;
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Sub-stage distinct flourishing aura (Sơ Kỳ -> Trung Kỳ -> Hậu Kỳ -> Đại Viên Mãn) */
+function drawSubStageFlourish(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  midX: number,
+  stageY: number,
+  t: number,
+  state: RealmSceneState,
+  accentHex: string,
+  secondaryHex: string
+) {
+  const minDim = Math.min(width, height);
+  const enter = easeOutQuint(clamp01(t / 0.9));
+  const tiers = Math.min(3, 1 + Math.floor((state.subStage + (state.majorIndex >= 6 ? 1 : 0)) * 0.75));
+
+  // 1. Perspective Ancient Dao Formation below center stage
+  drawPerspectiveDaoFormation(
+    ctx,
+    midX,
+    height * 0.78,
+    minDim * (0.31 + state.majorIndex * 0.012 + state.subStage * 0.022) * enter,
+    t,
+    accentHex,
+    secondaryHex,
+    tiers,
+    0.72 * enter
+  );
+
+  // 2. Trung Kỳ+ (subStage >= 1): Orbiting elemental Dao pearls
+  if (state.subStage >= 1) {
+    const orbCount = 3 + state.subStage * 2;
+    const rx = minDim * (0.33 + state.subStage * 0.03) * enter;
+    const ry = rx * 0.34;
+    ctx.save();
+    ctx.translate(midX, stageY * 1.04);
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < orbCount; i++) {
+      const a = (i / orbCount) * Math.PI * 2 + t * 1.1;
+      const ox = Math.cos(a) * rx;
+      const oy = Math.sin(a) * ry;
+      const rad = 11 + state.subStage * 2.5;
+      const g = ctx.createRadialGradient(ox, oy, 1, ox, oy, rad);
+      g.addColorStop(0, "#ffffff");
+      g.addColorStop(0.35, i % 2 === 0 ? accentHex : secondaryHex);
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.globalAlpha = 0.74 * enter;
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(ox, oy, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 3. Hậu Kỳ & Đại Viên Mãn (subStage >= 2): Rising sky-piercing light pillars & volumetric sunbeams
+  if (state.subStage >= 2 || state.majorIndex >= 8) {
+    drawHeavenlySunbeams(
+      ctx,
+      midX,
+      -36,
+      height,
+      t,
+      "rgba(255, 252, 226, 0.24)",
+      accentHex,
+      0.26 * enter * (state.subStage === 3 ? 1.35 : 0.9),
+      state.subStage === 3 ? 9 : 5
+    );
+  }
+
+  // 4. Đại Viên Mãn (subStage === 3): Sovereign outer celestial crest ring
+  if (state.subStage >= 3) {
+    drawDaoSealRing(
+      ctx,
+      midX,
+      stageY,
+      minDim * 0.44 * enter,
+      -t * 0.22,
+      "#fef08a",
+      accentHex,
+      0.42 * enter,
+      16
+    );
+  }
+}
+
 /**
  * MASTER 60FPS CINEMA RENDERER FOR ALL 10 REALM BREAKTHROUGH SUCCESS STAGES!
  * Features seamless WebGL Wing-Warped Phoenixes/Cranes, WebGL Articulated Dragons,
- * High-Res Forged Ornate Immortal Swords (5 styles), & Sky-Filling Vạn Kiếm Quy Tông!
+ * High-Res Forged Ornate Immortal Swords (5 styles), 3D Perspective Dao Formations,
+ * Sub-Stage Escalation, & Depth Parallax Cinematography!
  */
 export function renderRealmSuccessStage(
   ctx: CanvasRenderingContext2D,
@@ -634,6 +839,8 @@ export function renderRealmSuccessStage(
         : "in";
 
   drawRealmBackdropCinema(ctx, major, width, height, t, zoomMode, theme.bgMidRgba);
+  drawParallaxMist(ctx, width, height, t, theme.accentHex, easeOutCubic(t / 0.8));
+  drawSubStageFlourish(ctx, width, height, midX, stageY, t, state, theme.accentHex, theme.secondaryHex);
   drawRealmArt(ctx, major, width, height, t);
 
   // =========================================================================

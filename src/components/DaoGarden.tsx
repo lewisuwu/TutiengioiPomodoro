@@ -1,6 +1,6 @@
 "use client";
 
-import { useState,useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -37,7 +37,7 @@ function save(key: string, value: number) {
   } catch {}
 }
 
-export function Garden({
+export const Garden = React.memo(function Garden({
   user,
   progress,
   running,
@@ -112,9 +112,9 @@ export function Garden({
       )}
     </div>
   );
-}
+});
 
-export function DailyVow({
+export const DailyVow = React.memo(function DailyVow({
   user,
   today,
 }: {
@@ -197,4 +197,4 @@ export function DailyVow({
       <small>7 ngày qua · {total} phút bế quan</small>
     </section>
   );
-}
+});

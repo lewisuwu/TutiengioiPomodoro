@@ -5854,7 +5854,7 @@ html.pal-cursor :disabled{cursor:not-allowed!important}
 /* Huyết nguyệt: black lacquer, brass corners and cinnabar slashes. */
 [data-theme=crimson] [data-land] .surface{border-radius:3px;background:linear-gradient(118deg,transparent 0 73%,#b82e2928 73% 74%,transparent 74%),linear-gradient(#241015f4,#10080bf2)}
 [data-theme=crimson] [data-land] :is(.surface,.status-command-card){border:2px solid #96382f;box-shadow:inset 0 0 0 3px #12080a,inset 0 0 0 4px #c8874a66,0 15px 34px #0009}
-[data-theme=crimson] [data-land] .btn{border-radius:1px;transform:skewX(-2deg)}
+[data-theme=crimson] [data-land] .btn{border-radius:4px 10px}
 
 /* Bạch ngọc: silk panels with lotus medallions and generous whitespace. */
 [data-theme=lotus] [data-land] .surface{border-radius:28px;background:radial-gradient(circle at 100% 0,#d26c8d20 0 70px,transparent 72px),linear-gradient(145deg,#fffaf9fa,#f7e8edfa)}
@@ -5862,9 +5862,9 @@ html.pal-cursor :disabled{cursor:not-allowed!important}
 [data-theme=lotus] [data-land] h2{color:#64223d}
 
 /* Hàn băng: cut crystal geometry, hard highlights, no blur behind text. */
-[data-theme=frost] [data-land] .surface{border-radius:0 18px 0 18px;background:linear-gradient(135deg,#bcecff13 0 12%,transparent 12% 82%,#dff8ff10 82%),linear-gradient(145deg,#16344df7,#091a2cf7)}
+[data-theme=frost] [data-land] .surface{border-radius:4px 18px 4px 18px;background:linear-gradient(135deg,#bcecff13 0 12%,transparent 12% 82%,#dff8ff10 82%),linear-gradient(145deg,#16344df7,#091a2cf7)}
 [data-theme=frost] [data-land] :is(.surface,.status-command-card){border:1px solid #9fe4ff8a;box-shadow:inset 0 0 0 1px #e8fbff1c,0 14px 30px #00101f9c}
-[data-theme=frost] [data-land] .btn{clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+[data-theme=frost] [data-land] .btn{border-radius:4px 12px}
 
 /* Trúc lâm: vertical bamboo slips and leaf-like asymmetric corners. */
 [data-theme=bamboo] [data-land] .surface{border-radius:3px 30px 3px 30px;background:repeating-linear-gradient(90deg,#0a332cf2 0 34px,#174a3df2 35px,#0a332cf2 37px)}
