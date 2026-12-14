@@ -11,11 +11,36 @@ import {
   ImagePlus,
   Loader2,
   Plus,
+  RefreshCw,
   Send,
+  ShieldCheck,
   Sparkles,
   Square,
   X,
 } from "lucide-react";
+
+export type AdvisorRoutingMode = "auto" | "economy" | "advanced" | "manual";
+
+interface AdvisorModelInfo {
+  id: string;
+  label: string;
+  shortLabel: string;
+  tier: "lite" | "advanced";
+  isPrimary: boolean;
+  isFallback: boolean;
+  available: boolean;
+  cooldownRemainingMs: number;
+  unavailableReason?: string;
+}
+
+interface AdvisorCheckpoint {
+  taskId: string;
+  requestId: string;
+  conversationId: string;
+  pendingPrompt?: string;
+  status: string;
+  retryAfterMs?: number;
+}
 
 export interface VerifiedAiPlan {
   title: string;
@@ -41,6 +66,9 @@ export interface AdvisorMessage {
   verifiedStudyPlan?: VerifiedAiStudyPlan;
   usedAi?: boolean;
   modelUsed?: string;
+  switched?: boolean;
+  switchReason?: string;
+  recovered?: boolean;
   createdAt: string;
 }
 
@@ -226,6 +254,59 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
     }
   });
 
+  const convKey = `tutien.advisor.conv.${userId}`;
+  const [conversationId, setConversationId] = useState<string>(() => {
+    if (typeof window === "undefined") return `conv_${Date.now().toString(36)}`;
+    try {
+      const existing = localStorage.getItem(convKey);
+      if (existing && existing.trim()) return existing;
+      const fresh = `conv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      localStorage.setItem(convKey, fresh);
+      return fresh;
+    } catch {
+      return `conv_${Date.now().toString(36)}`;
+    }
+  });
+  const [contextVersion, setContextVersion] = useState<number>(1);
+  const [routingMode, setRoutingMode] = useState<AdvisorRoutingMode>("auto");
+  const [manualModelId, setManualModelId] = useState<string>("gemini-3.5-flash-lite");
+  const [availableModels, setAvailableModels] = useState<AdvisorModelInfo[]>([
+    {
+      id: "gemini-3.5-flash-lite",
+      label: "Gemini 3.5 Flash-Lite (Chính)",
+      shortLabel: "3.5 Flash-Lite",
+      tier: "lite",
+      isPrimary: true,
+      isFallback: false,
+      available: true,
+      cooldownRemainingMs: 0,
+    },
+    {
+      id: "gemini-3.1-flash-lite",
+      label: "Gemini 3.1 Flash-Lite (Dự phòng 1)",
+      shortLabel: "3.1 Flash-Lite",
+      tier: "lite",
+      isPrimary: false,
+      isFallback: true,
+      available: true,
+      cooldownRemainingMs: 0,
+    },
+    {
+      id: "gemini-4-hydrogen",
+      label: "Gemini 4 Hydrogen (Nâng cao / Dự phòng 2)",
+      shortLabel: "4 Hydrogen",
+      tier: "advanced",
+      isPrimary: false,
+      isFallback: true,
+      available: true,
+      cooldownRemainingMs: 0,
+    },
+  ]);
+  const [activeModel, setActiveModel] = useState<string>("gemini-3.5-flash-lite");
+  const [lastSwitchReason, setLastSwitchReason] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [pendingCheckpoint, setPendingCheckpoint] = useState<AdvisorCheckpoint | null>(null);
+
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -243,6 +324,47 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const didMountRef = useRef(false);
 
+  // Fetch verified free model list & live cooldown status (non-blocking)
+  useEffect(() => {
+    let active = true;
+    fetch("/api/ai-advisor/models")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.ok) return;
+        if (Array.isArray(data.models) && data.models.length > 0) {
+          setAvailableModels(data.models);
+        }
+        if (data.config?.primaryModel) {
+          setActiveModel(data.config.primaryModel);
+        }
+        if (data.savedState) {
+          if (data.savedState.conversationId) {
+            setConversationId(data.savedState.conversationId);
+            try {
+              localStorage.setItem(convKey, data.savedState.conversationId);
+            } catch {
+              // ignore
+            }
+          }
+          if (typeof data.savedState.contextVersion === "number") {
+            setContextVersion(data.savedState.contextVersion);
+          }
+          if (data.savedState.routingMode) {
+            setRoutingMode(data.savedState.routingMode);
+          }
+          if (data.savedState.manualModelId) {
+            setManualModelId(data.savedState.manualModelId);
+          }
+        }
+      })
+      .catch(() => {
+        // Keep defaults silently
+      });
+    return () => {
+      active = false;
+    };
+  }, [convKey]);
+
   useEffect(() => {
     const toStore = messages.slice(-16).map((m) => ({
       id: m.id,
@@ -250,6 +372,9 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
       content: m.content,
       usedAi: m.usedAi,
       modelUsed: m.modelUsed,
+      switched: m.switched,
+      switchReason: m.switchReason,
+      recovered: m.recovered,
       createdAt: m.createdAt,
     }));
     try {
@@ -308,39 +433,56 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
     abortRef.current?.abort();
     abortRef.current = null;
     setSending(false);
+    setStatusNotice(null);
   }
 
   function handleNewChat() {
     handleStop();
+    const freshConv = `conv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    setConversationId(freshConv);
+    setContextVersion(1);
     setMessages([]);
     setErrorMsg(null);
+    setStatusNotice(null);
+    setLastSwitchReason(null);
+    setPendingCheckpoint(null);
     setPastedImage(null);
     try {
       localStorage.removeItem(storageKey);
+      localStorage.setItem(convKey, freshConv);
     } catch {
       // ignore
     }
   }
 
-  async function sendMessage(overrideText?: string) {
+  async function sendMessage(overrideText?: string, resumeCheckpointId?: string) {
     const text = (overrideText ?? draft).trim();
-    if ((!text && !pastedImage) || sending) return;
+    if ((!text && !pastedImage && !resumeCheckpointId) || sending) return;
 
-    const userTurn: AdvisorMessage = {
-      id: `u_${Date.now()}`,
-      role: "user",
-      content: text || "Phân tích ảnh bảng điểm đính kèm.",
-      imagePreview: pastedImage?.previewUrl,
-      createdAt: new Date().toISOString(),
-    };
+    const requestId = `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+    if (!resumeCheckpointId) {
+      const userTurn: AdvisorMessage = {
+        id: `u_${requestId}`,
+        role: "user",
+        content: text || "Phân tích ảnh bảng điểm đính kèm.",
+        imagePreview: pastedImage?.previewUrl,
+        createdAt: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev, userTurn]);
+      setDraft("");
+    }
 
     const historyForApi = messages.slice(-8).map((m) => ({ role: m.role, content: m.content }));
     const imgToSend = pastedImage;
 
-    setMessages((prev) => [...prev, userTurn]);
-    setDraft("");
     setPastedImage(null);
     setErrorMsg(null);
+    setStatusNotice(
+      resumeCheckpointId
+        ? "Thiên Cơ Luân Chuyển — Đang chuyển sang model dự phòng, tiếp tục xử lý..."
+        : null
+    );
     setSending(true);
 
     const controller = new AbortController();
@@ -358,6 +500,11 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
           scope,
           imageBase64: imgToSend?.base64,
           imageMimeType: imgToSend?.mimeType,
+          conversationId,
+          requestId,
+          routingMode,
+          manualModelId: routingMode === "manual" ? manualModelId : undefined,
+          resumeCheckpointId,
         }),
         signal: controller.signal,
       });
@@ -368,20 +515,47 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
         return;
       }
 
+      if (typeof data.conversationId === "string" && data.conversationId) {
+        setConversationId(data.conversationId);
+      }
+      if (typeof data.contextVersion === "number") {
+        setContextVersion(data.contextVersion);
+      }
+      if (typeof data.modelUsed === "string" && data.modelUsed) {
+        setActiveModel(data.modelUsed);
+      }
+      if (data.switched && data.switchReason) {
+        setLastSwitchReason(String(data.switchReason));
+      }
+      if (data.recovered) {
+        setStatusNotice("Đã khôi phục tác vụ. Ngữ cảnh được bảo toàn.");
+      } else {
+        setStatusNotice(null);
+      }
+
+      if (data.checkpoint && data.checkpoint.status === "paused_quota") {
+        setPendingCheckpoint(data.checkpoint);
+      } else {
+        setPendingCheckpoint(null);
+      }
+
       const aiTurn: AdvisorMessage = {
-        id: `a_${Date.now()}`,
+        id: `a_${requestId}`,
         role: "assistant",
         content: String(data.reply ?? "Không có nội dung phản hồi."),
         verifiedPlan: data.verifiedPlan,
         verifiedStudyPlan: data.verifiedStudyPlan,
         usedAi: Boolean(data.usedAi),
         modelUsed: typeof data.modelUsed === "string" ? data.modelUsed : undefined,
+        switched: Boolean(data.switched),
+        switchReason: typeof data.switchReason === "string" ? data.switchReason : undefined,
+        recovered: Boolean(data.recovered),
         createdAt: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, aiTurn]);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
-        setErrorMsg("Đã dừng phản hồi.");
+        setErrorMsg("Đã dừng phản hồi. Ngữ cảnh hội thoại vẫn được giữ nguyên.");
       } else {
         setErrorMsg("Lỗi kết nối đến Thiên Đạo Quân Sư.");
       }
@@ -397,6 +571,9 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
       window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1600);
     });
   }
+
+  const activeModelSpec = availableModels.find((m) => m.id === activeModel);
+  const fallbackList = availableModels.filter((m) => m.id !== activeModel);
 
   return (
     <div
@@ -425,6 +602,150 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
           Mới
         </button>
       </div>
+
+      {/* Thiên Cơ Luân Chuyển — Model Selector & Shared Context Status Bar */}
+      <div
+        className="advisor-router-bar"
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "6px",
+          padding: "6px 10px",
+          fontSize: "0.75rem",
+          borderBottom: "1px solid var(--border-subtle, rgba(128,128,128,0.2))",
+          background: "var(--bg-subtle, rgba(128,128,128,0.06))",
+        }}
+      >
+        <label style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+          <span style={{ opacity: 0.8 }}>Chế độ:</span>
+          <select
+            aria-label="Chế độ định tuyến model AI"
+            value={routingMode}
+            onChange={(e) => setRoutingMode(e.target.value as AdvisorRoutingMode)}
+            style={{
+              fontSize: "0.75rem",
+              padding: "2px 6px",
+              borderRadius: "6px",
+              border: "1px solid var(--border-subtle, rgba(128,128,128,0.3))",
+              background: "var(--bg-card, transparent)",
+              color: "inherit",
+            }}
+          >
+            <option value="auto">Tự động (mặc định)</option>
+            <option value="economy">Tiết kiệm</option>
+            <option value="advanced">Nâng cao</option>
+            <option value="manual">Thủ công</option>
+          </select>
+        </label>
+
+        {routingMode === "manual" && (
+          <select
+            aria-label="Chọn model thủ công"
+            value={manualModelId}
+            onChange={(e) => {
+              setManualModelId(e.target.value);
+              setActiveModel(e.target.value);
+            }}
+            style={{
+              fontSize: "0.75rem",
+              padding: "2px 6px",
+              borderRadius: "6px",
+              border: "1px solid var(--border-subtle, rgba(128,128,128,0.3))",
+              background: "var(--bg-card, transparent)",
+              color: "inherit",
+            }}
+          >
+            {availableModels.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label} {m.available ? "" : "(Tạm nghỉ)"}
+              </option>
+            ))}
+          </select>
+        )}
+
+        <span
+          title={`Model dự phòng: ${fallbackList.map((f) => f.shortLabel).join(" → ")}`}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "4px",
+            padding: "2px 6px",
+            borderRadius: "999px",
+            border: "1px solid var(--border-subtle, rgba(128,128,128,0.25))",
+          }}
+        >
+          <span
+            style={{
+              width: "6px",
+              height: "6px",
+              borderRadius: "50%",
+              background: activeModelSpec?.available === false ? "#f59e0b" : "#10b981",
+            }}
+          />
+          <span>{activeModelSpec?.shortLabel ?? activeModel}</span>
+        </span>
+
+        <span
+          title={`Conversation ID: ${conversationId}`}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "3px",
+            opacity: 0.8,
+          }}
+        >
+          <ShieldCheck size={12} aria-hidden="true" />
+          <span>Ngữ cảnh bảo toàn · v{contextVersion}</span>
+        </span>
+
+        {lastSwitchReason && (
+          <span style={{ opacity: 0.85, fontStyle: "italic" }}>
+            · Đã chuyển ({lastSwitchReason})
+          </span>
+        )}
+      </div>
+
+      {statusNotice && (
+        <div
+          role="status"
+          style={{
+            padding: "6px 10px",
+            fontSize: "0.78rem",
+            background: "var(--accent-soft, rgba(16,185,129,0.12))",
+            borderBottom: "1px solid var(--border-subtle, rgba(128,128,128,0.2))",
+          }}
+        >
+          {statusNotice}
+        </div>
+      )}
+
+      {pendingCheckpoint && (
+        <div
+          role="status"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            padding: "6px 10px",
+            fontSize: "0.78rem",
+            background: "rgba(245,158,11,0.12)",
+            borderBottom: "1px solid rgba(245,158,11,0.3)",
+          }}
+        >
+          <span>Tạm chờ do hết hạn mức model. Dữ liệu & checkpoint đã được giữ nguyên.</span>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={sending}
+            onClick={() => void sendMessage(pendingCheckpoint.pendingPrompt, pendingCheckpoint.taskId)}
+          >
+            <RefreshCw size={12} />
+            Tiếp tục từ checkpoint
+          </button>
+        </div>
+      )}
 
       <div className="advisor-chat-messages" role="log" aria-live="polite">
         {messages.length === 0 ? (

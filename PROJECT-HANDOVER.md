@@ -79,3 +79,37 @@
 - **File thêm/sửa trong P0 Hotfix**:
   - Thêm mới: `src/lib/geminiClient.ts`
   - Sửa: `src/lib/geminiCalendar.ts`, `src/app/api/gpa/import/route.ts`, `src/app/api/gpa/weights-lookup/route.ts`, `src/app/api/study-planner/generate/route.ts`, `src/app/api/ai-advisor/chat/route.ts`, `tests/academy.test.ts`, `PROJECT-HANDOVER.md`.
+
+## 7. Thiên Cơ Luân Chuyển — Multi-Model Router, Shared Context & Seamless Recovery
+- **GitHub repository**: `https://github.com/lewisuwu/TutiengioiPomodoro`
+- **Baseline commit**: `a947afb` | **Branch**: `main`
+- **Protected files verified untouched**: `prisma/schema.prisma`, `src/components/BreakthroughModal.tsx`, env/secrets, SQL/migrations.
+- **Model IDs đã xác minh (đối chiếu tài liệu chính thức `ai.google.dev/gemini-api/docs/models`)**:
+  1. `gemini-3.5-flash-lite` (Chính — chat, ảnh lịch học/lịch thi/bảng điểm, JSON, Search Grounding)
+  2. `gemini-3.1-flash-lite` (Dự phòng 1 — text, ảnh, PDF, JSON, Search Grounding)
+  3. `gemini-4-hydrogen` (Dự phòng 2 & Tác vụ nâng cao — text, ảnh, PDF, JSON, Search Grounding)
+- **Kiến trúc đã triển khai**:
+  - **Centralized Multi-Model Router (`src/lib/geminiClient.ts`)**: Hỗ trợ đầy đủ `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `GEMINI_ADVANCED_MODEL`, `GEMINI_AUTO_ROUTING` (mặc định `true`), `GEMINI_FREE_ONLY` (mặc định `true`). Tối đa **3 API calls/tác vụ**; phân biệt 429 project-wide vs model-level (RPM/TPM/RPD) và tôn trọng `RetryInfo`/`Retry-After`; fallback 404/503/timeout; không fallback mù quáng cho 400/401/403; tự ưu tiên lại model chính khi hết cooldown.
+  - **Shared Context Engine (`src/lib/sharedContextEngine.ts`)**: Trạng thái hội thoại độc lập với model (`conversationId`, `contextVersion`, `summary`, `messages`, `modelHistory`, `checkpoints`, `processedRequestIds`), phân lớp 6 tầng tối ưu token, nén lịch sử cũ xác định (không tốn thêm AI call), chống trùng lặp bằng `requestId`, lưu bền vững per-`userId` trong `User.preferences.aiAdvisorState` (PostgreSQL, không sửa Prisma schema).
+  - **Mid-Stream Recovery & Checkpoints**: `callGeminiWithTextRecovery` + `mergeSeamlessContinuation` nối tiếp câu trả lời bị cắt (`MAX_TOKENS`) không lặp nội dung; khi tất cả model hết quota, lưu checkpoint (`paused_quota`) và cho phép tiếp tục từ checkpoint trong `AiAdvisorChat.tsx`.
+  - **Model Selector UI (`src/components/AiAdvisorChat.tsx`, `src/app/api/ai-advisor/models/route.ts`)**: Chế độ Tự động / Tiết kiệm / Nâng cao / Thủ công, trạng thái khả dụng, lý do chuyển model, trạng thái ngữ cảnh, thông báo fallback/khôi phục chuẩn và nút hủy tác vụ không reload trang.
+- **File thêm/sửa**:
+  - Thêm mới: `src/lib/sharedContextEngine.ts`, `src/app/api/ai-advisor/models/route.ts`, `tests/gemini-router.test.ts`
+  - Sửa: `src/lib/geminiClient.ts`, `src/lib/geminiCalendar.ts`, `src/lib/realms.ts`, `src/app/api/ai-advisor/chat/route.ts`, `src/components/AiAdvisorChat.tsx`, `tests/academy.test.ts`, `PROJECT-HANDOVER.md`
+- **Kết quả kiểm thử**:
+  - `npx prisma generate`: **Pass**
+  - `npx tsc --noEmit`: **Pass (0 lỗi)**
+  - `node --import tsx --test tests/academy.test.ts tests/gemini-router.test.ts`: **18/18 pass**
+  - `npx next build --webpack`: **Pass (exit 0, 18/18 trang tĩnh + toàn bộ API routes)**
+- **Blocker trung thực**:
+  - Môi trường VM không có `GEMINI_API_KEY` và `DATABASE_URL` production nên **chưa thể chạy live `ListModels` / live `generateContent` smoke test** tới Google AI Studio hay ghi trực tiếp Neon PostgreSQL từ VM (toàn bộ logic failover/recovery/shared context đã được kiểm thử đầy đủ bằng unit test có mock `fetchImpl`).
+- **Biến môi trường Vercel cần bổ sung (giữ nguyên `GEMINI_API_KEY`)**:
+  - `GEMINI_MODEL=gemini-3.5-flash-lite`
+  - `GEMINI_FALLBACK_MODELS=gemini-3.1-flash-lite,gemini-4-hydrogen`
+  - `GEMINI_ADVANCED_MODEL=gemini-4-hydrogen`
+  - `GEMINI_AUTO_ROUTING=true`
+  - `GEMINI_FREE_ONLY=true`
+- **Gói xuất bản**:
+  - `Thien-Co-Luan-Chuyen-GitHub-Upload-Only.zip`
+  - `Thien-Co-Luan-Chuyen-Vercel-Full.zip`
+

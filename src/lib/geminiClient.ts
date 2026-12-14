@@ -1,36 +1,129 @@
 /**
- * Centralized Gemini API Client (Single Source of Truth)
+ * Centralized Gemini Multi-Model Router (Thiên Cơ Luân Chuyển)
  *
- * - Normalizes model IDs (strips accidental `models/` prefix to prevent `models/models/` 404).
- * - Centralizes model selection:
- *     - Lite (chat, simple extraction): `process.env.GEMINI_MODEL` || `gemini-2.5-flash-lite`
- *     - Complex (search grounding, heavy multimodal): `process.env.GEMINI_COMPLEX_MODEL` || `process.env.GEMINI_MODEL` || `gemini-2.5-flash`
- * - Strict error handling:
- *     - 404: Model/endpoint/access error — NO blind retry, NO multi-model cascade.
- *     - 429: Quota exceeded — NO retry, clear Vietnamese message.
- *     - 503: Limited retry with bounded exponential backoff (max 2 retries: 400ms, 900ms).
+ * Verified Free Model Allowlist (ai.google.dev/gemini-api/docs/models):
+ *   1. gemini-3.5-flash-lite  (Primary — 15 RPM / 250K TPM / 500 RPD nominal)
+ *   2. gemini-3.1-flash-lite  (Fallback 1 — 15 RPM / 250K TPM / 500 RPD nominal)
+ *   3. gemini-4-hydrogen      (Fallback 2 & Advanced — 5 RPM / 250K TPM / 20 RPD nominal)
+ *
+ * Guarantees:
+ * - Max 3 API calls per independent AI task (initial + retry/fallback). Never calls models in parallel.
+ * - Normalizes `models/` prefix to prevent `models/models/...` 404 errors.
+ * - HTTP 429: distinguishes project-wide vs model-level quota, respects RetryInfo/Retry-After,
+ *   never switches model to evade project-wide limits.
+ * - HTTP 404: marks model unavailable and falls back to next compatible model.
+ * - HTTP 503 / timeout: bounded backoff or fallback within the 3-call budget.
+ * - HTTP 400 / 401 / 403: never blindly falls back.
+ * - Mid-stream / truncated output recovery for text; checkpoint-safe retry (no partial JSON concat) for JSON.
  * - Never logs API key or PII.
  */
 
 export const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
-export const DEFAULT_GEMINI_LITE_MODEL = "gemini-2.5-flash-lite";
-export const DEFAULT_GEMINI_COMPLEX_MODEL = "gemini-2.5-flash";
 
-export type GeminiTaskTier = "lite" | "complex";
+export const DEFAULT_GEMINI_PRIMARY_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_GEMINI_FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-4-hydrogen"] as const;
+export const DEFAULT_GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen";
+
+// Backward-compatible exports for existing callers/tests
+export const DEFAULT_GEMINI_LITE_MODEL = DEFAULT_GEMINI_PRIMARY_MODEL;
+export const DEFAULT_GEMINI_COMPLEX_MODEL = DEFAULT_GEMINI_ADVANCED_MODEL;
+
+export const MAX_ROUTER_API_CALLS = 3;
+
+export type GeminiTaskTier = "lite" | "complex" | "advanced";
+export type GeminiRoutingMode = "auto" | "economy" | "advanced" | "manual";
+
+export interface GeminiRequiredCapabilities {
+  image?: boolean;
+  pdf?: boolean;
+  json?: boolean;
+  searchGrounding?: boolean;
+}
+
+export interface GeminiModelSpec {
+  id: string;
+  label: string;
+  shortLabel: string;
+  tier: "lite" | "advanced";
+  freeAllowed: boolean;
+  supportsImage: boolean;
+  supportsPdf: boolean;
+  supportsJson: boolean;
+  supportsSearchGrounding: boolean;
+}
+
+export const VERIFIED_FREE_MODEL_SPECS: Record<string, GeminiModelSpec> = {
+  "gemini-3.5-flash-lite": {
+    id: "gemini-3.5-flash-lite",
+    label: "Gemini 3.5 Flash-Lite (Chính)",
+    shortLabel: "3.5 Flash-Lite",
+    tier: "lite",
+    freeAllowed: true,
+    supportsImage: true,
+    supportsPdf: true,
+    supportsJson: true,
+    supportsSearchGrounding: true,
+  },
+  "gemini-3.1-flash-lite": {
+    id: "gemini-3.1-flash-lite",
+    label: "Gemini 3.1 Flash-Lite (Dự phòng 1)",
+    shortLabel: "3.1 Flash-Lite",
+    tier: "lite",
+    freeAllowed: true,
+    supportsImage: true,
+    supportsPdf: true,
+    supportsJson: true,
+    supportsSearchGrounding: true,
+  },
+  "gemini-4-hydrogen": {
+    id: "gemini-4-hydrogen",
+    label: "Gemini 4 Hydrogen (Nâng cao / Dự phòng 2)",
+    shortLabel: "4 Hydrogen",
+    tier: "advanced",
+    freeAllowed: true,
+    supportsImage: true,
+    supportsPdf: true,
+    supportsJson: true,
+    supportsSearchGrounding: true,
+  },
+};
+
+export const VERIFIED_FREE_MODEL_ALLOWLIST: readonly string[] = Object.keys(VERIFIED_FREE_MODEL_SPECS);
 
 export type GeminiClientErrorCode =
   | "MISSING_API_KEY"
   | "INVALID_API_KEY"
+  | "BAD_REQUEST"
   | "NOT_FOUND"
   | "QUOTA_EXCEEDED"
+  | "PROJECT_QUOTA_EXCEEDED"
+  | "ALL_MODELS_EXHAUSTED"
+  | "MODEL_NOT_ALLOWED"
   | "SERVICE_UNAVAILABLE"
   | "TIMEOUT"
+  | "ABORTED"
   | "UPSTREAM_ERROR";
+
+export interface ModelSwitchEvent {
+  from: string;
+  to: string;
+  reason: string;
+  status: number;
+}
 
 export interface GeminiGenerateResult {
   ok: boolean;
   status: number;
   modelUsed: string;
+  primaryModel?: string;
+  fallbackModels?: string[];
+  switched?: boolean;
+  switchReason?: string;
+  switchHistory?: ModelSwitchEvent[];
+  recovered?: boolean;
+  attemptsUsed?: number;
+  retryAfterMs?: number;
+  finishReason?: string;
   text: string;
   groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
   usageMetadata?: {
@@ -42,23 +135,270 @@ export interface GeminiGenerateResult {
   errorMessage?: string;
 }
 
+interface ModelHealthEntry {
+  unavailableUntil: number;
+  reason: string;
+  lastStatus: number;
+}
+
+const modelHealthMap = new Map<string, ModelHealthEntry>();
+
+/** Exposed for unit tests to reset cooldown state cleanly. */
+export function resetGeminiRouterHealth(): void {
+  modelHealthMap.clear();
+}
+
+export function getModelHealthSnapshot(nowMs: number = Date.now()): Record<
+  string,
+  { available: boolean; cooldownRemainingMs: number; reason?: string }
+> {
+  const out: Record<string, { available: boolean; cooldownRemainingMs: number; reason?: string }> = {};
+  for (const id of VERIFIED_FREE_MODEL_ALLOWLIST) {
+    const entry = modelHealthMap.get(id);
+    if (!entry || nowMs >= entry.unavailableUntil) {
+      out[id] = { available: true, cooldownRemainingMs: 0 };
+    } else {
+      out[id] = {
+        available: false,
+        cooldownRemainingMs: Math.max(0, entry.unavailableUntil - nowMs),
+        reason: entry.reason,
+      };
+    }
+  }
+  return out;
+}
+
+function markModelCooldown(modelId: string, durationMs: number, reason: string, status: number, nowMs: number = Date.now()): void {
+  const safeDuration = Math.max(5_000, Math.min(30 * 60 * 1000, durationMs));
+  modelHealthMap.set(modelId, {
+    unavailableUntil: nowMs + safeDuration,
+    reason,
+    lastStatus: status,
+  });
+}
+
+function isModelOnCooldown(modelId: string, nowMs: number = Date.now()): boolean {
+  const entry = modelHealthMap.get(modelId);
+  if (!entry) return false;
+  if (nowMs >= entry.unavailableUntil) {
+    modelHealthMap.delete(modelId);
+    return false;
+  }
+  return true;
+}
+
 /** Strip leading slashes and any repeated `models/` prefix to prevent `models/models/...` 404 errors. */
 export function normalizeGeminiModelId(raw: string): string {
   return raw.trim().replace(/^\/+/, "").replace(/^(?:models\/)+/i, "");
 }
 
-export function resolveGeminiModel(tier: GeminiTaskTier = "lite"): string {
-  const envLite = normalizeGeminiModelId(process.env.GEMINI_MODEL ?? "");
-  const envComplex = normalizeGeminiModelId(process.env.GEMINI_COMPLEX_MODEL ?? "");
-  if (tier === "complex") {
-    return envComplex || envLite || DEFAULT_GEMINI_COMPLEX_MODEL;
+function parseEnvBool(raw: string | undefined, defaultVal: boolean): boolean {
+  if (raw === undefined || raw.trim() === "") return defaultVal;
+  const v = raw.trim().toLowerCase();
+  if (v === "false" || v === "0" || v === "no" || v === "off") return false;
+  if (v === "true" || v === "1" || v === "yes" || v === "on") return true;
+  return defaultVal;
+}
+
+export interface GeminiRouterConfig {
+  primaryModel: string;
+  fallbackModels: string[];
+  advancedModel: string;
+  autoRouting: boolean;
+  freeOnly: boolean;
+}
+
+export function getGeminiRouterConfig(): GeminiRouterConfig {
+  const freeOnly = parseEnvBool(process.env.GEMINI_FREE_ONLY, true);
+  const autoRouting = parseEnvBool(process.env.GEMINI_AUTO_ROUTING, true);
+
+  const envPrimary = normalizeGeminiModelId(process.env.GEMINI_MODEL ?? "");
+  const envAdvanced = normalizeGeminiModelId(
+    process.env.GEMINI_ADVANCED_MODEL ?? process.env.GEMINI_COMPLEX_MODEL ?? ""
+  );
+  const envFallbacksRaw = (process.env.GEMINI_FALLBACK_MODELS ?? "").trim();
+
+  const isAllowed = (id: string) =>
+    Boolean(id) && (!freeOnly || VERIFIED_FREE_MODEL_ALLOWLIST.includes(id));
+
+  const primaryModel = isAllowed(envPrimary) ? envPrimary : DEFAULT_GEMINI_PRIMARY_MODEL;
+  const advancedModel = isAllowed(envAdvanced) ? envAdvanced : DEFAULT_GEMINI_ADVANCED_MODEL;
+
+  const rawFallbacks = envFallbacksRaw
+    ? envFallbacksRaw
+        .split(",")
+        .map((s) => normalizeGeminiModelId(s))
+        .filter(Boolean)
+    : [...DEFAULT_GEMINI_FALLBACK_MODELS];
+
+  const fallbackModels: string[] = [];
+  for (const fb of rawFallbacks) {
+    if (fb !== primaryModel && isAllowed(fb) && !fallbackModels.includes(fb)) {
+      fallbackModels.push(fb);
+    }
   }
-  return envLite || DEFAULT_GEMINI_LITE_MODEL;
+  // Ensure advancedModel is available as final fallback if allowed and not already present
+  if (advancedModel !== primaryModel && isAllowed(advancedModel) && !fallbackModels.includes(advancedModel)) {
+    fallbackModels.push(advancedModel);
+  }
+
+  return {
+    primaryModel,
+    fallbackModels,
+    advancedModel,
+    autoRouting,
+    freeOnly,
+  };
+}
+
+export function resolveGeminiModel(tier: GeminiTaskTier = "lite"): string {
+  const cfg = getGeminiRouterConfig();
+  if (tier === "complex" || tier === "advanced") {
+    return cfg.advancedModel;
+  }
+  return cfg.primaryModel;
 }
 
 export function buildGeminiGenerateUrl(modelId: string): string {
   const clean = normalizeGeminiModelId(modelId);
   return `${GEMINI_API_BASE}/models/${encodeURIComponent(clean)}:generateContent`;
+}
+
+function modelSupportsCapabilities(modelId: string, req?: GeminiRequiredCapabilities): boolean {
+  if (!req) return true;
+  const spec = VERIFIED_FREE_MODEL_SPECS[modelId];
+  if (!spec) return true; // Custom allowlisted model when freeOnly=false
+  if (req.image && !spec.supportsImage) return false;
+  if (req.pdf && !spec.supportsPdf) return false;
+  if (req.json && !spec.supportsJson) return false;
+  if (req.searchGrounding && !spec.supportsSearchGrounding) return false;
+  return true;
+}
+
+/**
+ * Builds the ordered candidate model chain for a request, prioritizing available models
+ * and automatically returning to the primary model once its cooldown expires.
+ */
+export function buildCandidateModelChain(params: {
+  tier?: GeminiTaskTier;
+  routingMode?: GeminiRoutingMode;
+  manualModelId?: string;
+  modelOverride?: string;
+  requiredCapabilities?: GeminiRequiredCapabilities;
+  nowMs?: number;
+}): { candidates: string[]; primaryModel: string; fallbackModels: string[]; rejectedReason?: string } {
+  const cfg = getGeminiRouterConfig();
+  const nowMs = params.nowMs ?? Date.now();
+  const mode: GeminiRoutingMode = params.routingMode ?? "auto";
+
+  // Explicit modelOverride (legacy/test override)
+  if (params.modelOverride) {
+    const clean = normalizeGeminiModelId(params.modelOverride);
+    if (cfg.freeOnly && !VERIFIED_FREE_MODEL_ALLOWLIST.includes(clean)) {
+      return {
+        candidates: [],
+        primaryModel: cfg.primaryModel,
+        fallbackModels: cfg.fallbackModels,
+        rejectedReason: `Model "${clean}" không nằm trong Free Model Allowlist (GEMINI_FREE_ONLY=true).`,
+      };
+    }
+    return {
+      candidates: [clean],
+      primaryModel: clean,
+      fallbackModels: [],
+    };
+  }
+
+  let ordered: string[] = [];
+
+  if (mode === "manual" && params.manualModelId) {
+    const clean = normalizeGeminiModelId(params.manualModelId);
+    if (cfg.freeOnly && !VERIFIED_FREE_MODEL_ALLOWLIST.includes(clean)) {
+      return {
+        candidates: [],
+        primaryModel: cfg.primaryModel,
+        fallbackModels: cfg.fallbackModels,
+        rejectedReason: `Model "${clean}" không nằm trong Free Model Allowlist (GEMINI_FREE_ONLY=true).`,
+      };
+    }
+    ordered = [clean];
+    if (cfg.autoRouting) {
+      for (const m of [cfg.primaryModel, ...cfg.fallbackModels]) {
+        if (!ordered.includes(m)) ordered.push(m);
+      }
+    }
+  } else if (mode === "economy") {
+    ordered = [cfg.primaryModel, ...cfg.fallbackModels.filter((m) => m !== cfg.advancedModel)];
+    if (!ordered.includes(cfg.advancedModel)) ordered.push(cfg.advancedModel);
+  } else if (mode === "advanced" || params.tier === "advanced" || params.tier === "complex") {
+    ordered = [cfg.advancedModel, cfg.primaryModel, ...cfg.fallbackModels];
+  } else {
+    // Default "auto" for lite tasks: primary -> fallback1 -> fallback2 (Hydrogen)
+    ordered = [cfg.primaryModel, ...cfg.fallbackModels];
+  }
+
+  // Deduplicate and filter by required capabilities
+  const deduped = Array.from(new Set(ordered)).filter((m) =>
+    modelSupportsCapabilities(m, params.requiredCapabilities)
+  );
+
+  // If autoRouting is disabled, only keep the first model
+  const scoped = cfg.autoRouting ? deduped : deduped.slice(0, 1);
+
+  // Prioritize models NOT on cooldown, while keeping cooled-down models at the end as last resort
+  const ready = scoped.filter((m) => !isModelOnCooldown(m, nowMs));
+  const cooled = scoped.filter((m) => isModelOnCooldown(m, nowMs));
+  const candidates = ready.length > 0 ? [...ready, ...cooled] : scoped;
+
+  return {
+    candidates: candidates.slice(0, MAX_ROUTER_API_CALLS),
+    primaryModel: cfg.primaryModel,
+    fallbackModels: cfg.fallbackModels,
+  };
+}
+
+function parseRetryDelayMs(retryAfterHeader: string | null, errorBody: unknown): number | undefined {
+  if (retryAfterHeader) {
+    const secs = Number(retryAfterHeader);
+    if (Number.isFinite(secs) && secs > 0) return Math.round(secs * 1000);
+  }
+  if (errorBody && typeof errorBody === "object") {
+    const errObj = (errorBody as { error?: { details?: Array<{ retryDelay?: string }> } }).error;
+    const details = errObj?.details;
+    if (Array.isArray(details)) {
+      for (const d of details) {
+        if (typeof d?.retryDelay === "string") {
+          const m = d.retryDelay.match(/^(\d+(?:\.\d+)?)s$/i);
+          if (m) return Math.round(Number(m[1]) * 1000);
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Classifies HTTP 429 into project-wide quota (do NOT switch model) vs model-level RPM/TPM/RPD (safe to fallback).
+ */
+export function classify429Error(errorBody: unknown): {
+  isProjectWide: boolean;
+  quotaType: "project" | "rpd" | "tpm" | "rpm";
+  cooldownMs: number;
+} {
+  const raw = JSON.stringify(errorBody ?? "").toLowerCase();
+  if (
+    raw.includes("project") &&
+    (raw.includes("billing") || raw.includes("spend") || raw.includes("project-wide") || raw.includes("project_quota"))
+  ) {
+    return { isProjectWide: true, quotaType: "project", cooldownMs: 60_000 };
+  }
+  if (raw.includes("perday") || raw.includes("per_day") || raw.includes("rpd") || raw.includes("daily")) {
+    return { isProjectWide: false, quotaType: "rpd", cooldownMs: 15 * 60 * 1000 };
+  }
+  if (raw.includes("token") || raw.includes("tpm")) {
+    return { isProjectWide: false, quotaType: "tpm", cooldownMs: 60_000 };
+  }
+  return { isProjectWide: false, quotaType: "rpm", cooldownMs: 60_000 };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -67,162 +407,431 @@ function sleep(ms: number): Promise<void> {
 
 export async function callGeminiGenerateContent(params: {
   tier?: GeminiTaskTier;
+  routingMode?: GeminiRoutingMode;
+  manualModelId?: string;
   modelOverride?: string;
+  requiredCapabilities?: GeminiRequiredCapabilities;
   body: Record<string, unknown>;
   timeoutMs?: number;
   maxRetries503?: number;
+  signal?: AbortSignal;
   fetchImpl?: typeof fetch;
 }): Promise<GeminiGenerateResult> {
   const apiKey = (process.env.GEMINI_API_KEY ?? "").trim();
-  const modelUsed = params.modelOverride
-    ? normalizeGeminiModelId(params.modelOverride)
-    : resolveGeminiModel(params.tier ?? "lite");
+  const { candidates, primaryModel, fallbackModels, rejectedReason } = buildCandidateModelChain({
+    tier: params.tier,
+    routingMode: params.routingMode,
+    manualModelId: params.manualModelId,
+    modelOverride: params.modelOverride,
+    requiredCapabilities: params.requiredCapabilities,
+  });
+
+  if (rejectedReason || candidates.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      modelUsed: params.manualModelId ?? primaryModel,
+      primaryModel,
+      fallbackModels,
+      text: "",
+      attemptsUsed: 0,
+      errorCode: "MODEL_NOT_ALLOWED",
+      errorMessage: rejectedReason ?? "Không có model Gemini tương thích cho tác vụ này.",
+    };
+  }
 
   if (!apiKey) {
     return {
       ok: false,
       status: 503,
-      modelUsed,
+      modelUsed: candidates[0],
+      primaryModel,
+      fallbackModels,
       text: "",
+      attemptsUsed: 0,
       errorCode: "MISSING_API_KEY",
       errorMessage:
-        "Máy chủ chưa cấu hình GEMINI_API_KEY. Bạn vẫn có thể dùng nhập Excel/CSV hoặc nhập thủ công.",
+        "Máy chủ chưa cấu hình GEMINI_API_KEY. Bạn vẫn có thể dùng nhập Excel/CSV hoặc thuật toán UIT nội bộ.",
     };
   }
 
-  const url = buildGeminiGenerateUrl(modelUsed);
   const fetcher = params.fetchImpl ?? fetch;
   const timeoutMs = params.timeoutMs ?? 25_000;
-  const maxRetries = Math.max(0, Math.min(2, params.maxRetries503 ?? 2));
-  const backoffMs = [400, 900];
-
+  const switchHistory: ModelSwitchEvent[] = [];
+  let attemptsUsed = 0;
   let lastStatus = 502;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    let res: Response;
-    try {
-      res = await fetcher(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify(params.body),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch (err) {
-      const isTimeout =
-        err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
-      if (attempt < maxRetries) {
-        await sleep(backoffMs[attempt] ?? 900);
-        continue;
-      }
-      return {
-        ok: false,
-        status: isTimeout ? 504 : 502,
-        modelUsed,
-        text: "",
-        errorCode: isTimeout ? "TIMEOUT" : "UPSTREAM_ERROR",
-        errorMessage: isTimeout
-          ? "Yêu cầu đến Gemini AI bị quá thời gian (timeout). Vui lòng thử lại hoặc dùng Excel/CSV."
-          : "Không thể kết nối đến máy chủ Gemini AI lúc này.",
-      };
-    }
+  let lastErrorCode: GeminiClientErrorCode = "SERVICE_UNAVAILABLE";
+  let lastErrorMessage = "Dịch vụ Gemini AI đang tạm bận. Vui lòng thử lại sau ít phút.";
+  let lastRetryAfterMs: number | undefined;
+  let quotaExhaustedCount = 0;
 
-    lastStatus = res.status;
+  for (let i = 0; i < candidates.length && attemptsUsed < MAX_ROUTER_API_CALLS; i++) {
+    const modelId = candidates[i];
+    const nextModel = candidates[i + 1];
+    const url = buildGeminiGenerateUrl(modelId);
 
-    if (res.status === 404) {
-      return {
-        ok: false,
-        status: 404,
-        modelUsed,
-        text: "",
-        errorCode: "NOT_FOUND",
-        errorMessage: `Model Gemini "${modelUsed}" hoặc endpoint không tồn tại / không có quyền truy cập (HTTP 404). Vui lòng kiểm tra cấu hình GEMINI_MODEL và quyền API key.`,
-      };
-    }
+    // Allow at most 1 local 503 retry only if there is no fallback model and budget remains
+    const maxLocalAttempts = !nextModel && (params.maxRetries503 ?? 1) > 0 ? 2 : 1;
 
-    if (res.status === 401 || res.status === 403) {
-      return {
-        ok: false,
-        status: res.status,
-        modelUsed,
-        text: "",
-        errorCode: "INVALID_API_KEY",
-        errorMessage: `GEMINI_API_KEY không hợp lệ hoặc bị từ chối quyền truy cập (HTTP ${res.status}).`,
-      };
-    }
-
-    if (res.status === 429) {
-      return {
-        ok: false,
-        status: 429,
-        modelUsed,
-        text: "",
-        errorCode: "QUOTA_EXCEEDED",
-        errorMessage:
-          "Gemini AI tạm hết quota Free Tier (HTTP 429). Vui lòng đợi ít phút hoặc dùng nhập Excel/CSV / nhập thủ công.",
-      };
-    }
-
-    if (res.status === 503) {
-      if (attempt < maxRetries) {
-        await sleep(backoffMs[attempt] ?? 900);
-        continue;
-      }
-      return {
-        ok: false,
-        status: 503,
-        modelUsed,
-        text: "",
-        errorCode: "SERVICE_UNAVAILABLE",
-        errorMessage: "Dịch vụ Gemini AI đang tạm bận (HTTP 503). Vui lòng thử lại sau ít phút.",
-      };
-    }
-
-    if (!res.ok) {
-      return {
-        ok: false,
-        status: res.status,
-        modelUsed,
-        text: "",
-        errorCode: "UPSTREAM_ERROR",
-        errorMessage: `Gemini AI trả về lỗi HTTP ${res.status}. Vui lòng thử lại sau hoặc nhập thủ công.`,
-      };
-    }
-
-    const payload = (await res.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-        groundingMetadata?: {
-          groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+    for (let localTry = 0; localTry < maxLocalAttempts && attemptsUsed < MAX_ROUTER_API_CALLS; localTry++) {
+      if (params.signal?.aborted) {
+        return {
+          ok: false,
+          status: 499,
+          modelUsed: modelId,
+          primaryModel,
+          fallbackModels,
+          switchHistory,
+          attemptsUsed,
+          text: "",
+          errorCode: "ABORTED",
+          errorMessage: "Người dùng đã hủy tác vụ.",
         };
-      }>;
-      usageMetadata?: {
-        promptTokenCount?: number;
-        candidatesTokenCount?: number;
-        totalTokenCount?: number;
+      }
+
+      attemptsUsed++;
+      let res: Response;
+      try {
+        const timeoutSignal = AbortSignal.timeout(timeoutMs);
+        const combinedSignal = params.signal
+          ? AbortSignal.any([params.signal, timeoutSignal])
+          : timeoutSignal;
+
+        res = await fetcher(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          body: JSON.stringify(params.body),
+          signal: combinedSignal,
+        });
+      } catch (err) {
+        if (params.signal?.aborted) {
+          return {
+            ok: false,
+            status: 499,
+            modelUsed: modelId,
+            primaryModel,
+            fallbackModels,
+            switchHistory,
+            attemptsUsed,
+            text: "",
+            errorCode: "ABORTED",
+            errorMessage: "Người dùng đã hủy tác vụ.",
+          };
+        }
+        const isTimeout =
+          err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+        lastStatus = isTimeout ? 504 : 502;
+        lastErrorCode = isTimeout ? "TIMEOUT" : "UPSTREAM_ERROR";
+        lastErrorMessage = isTimeout
+          ? `Model ${modelId} quá thời gian phản hồi (timeout).`
+          : `Không thể kết nối đến model ${modelId}.`;
+
+        if (nextModel && attemptsUsed < MAX_ROUTER_API_CALLS) {
+          switchHistory.push({
+            from: modelId,
+            to: nextModel,
+            reason: isTimeout ? "Timeout" : "Lỗi kết nối",
+            status: lastStatus,
+          });
+          await sleep(250);
+          break; // move to nextModel
+        }
+        if (localTry + 1 < maxLocalAttempts && attemptsUsed < MAX_ROUTER_API_CALLS) {
+          await sleep(400);
+          continue;
+        }
+        break;
+      }
+
+      lastStatus = res.status;
+
+      // HTTP 400, 401, 403: NEVER blindly fallback
+      if (res.status === 400) {
+        return {
+          ok: false,
+          status: 400,
+          modelUsed: modelId,
+          primaryModel,
+          fallbackModels,
+          switchHistory,
+          attemptsUsed,
+          text: "",
+          errorCode: "BAD_REQUEST",
+          errorMessage: "Yêu cầu gửi đến Gemini AI không hợp lệ (HTTP 400). Vui lòng kiểm tra lại dữ liệu hoặc tệp đính kèm.",
+        };
+      }
+
+      if (res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          status: res.status,
+          modelUsed: modelId,
+          primaryModel,
+          fallbackModels,
+          switchHistory,
+          attemptsUsed,
+          text: "",
+          errorCode: "INVALID_API_KEY",
+          errorMessage: `GEMINI_API_KEY không hợp lệ hoặc bị từ chối quyền truy cập (HTTP ${res.status}).`,
+        };
+      }
+
+      // HTTP 404: mark unavailable and fallback to next compatible model
+      if (res.status === 404) {
+        markModelCooldown(modelId, 10 * 60 * 1000, "HTTP 404 Not Found", 404);
+        lastErrorCode = "NOT_FOUND";
+        lastErrorMessage = `Model "${modelId}" không khả dụng (HTTP 404).`;
+        if (nextModel && attemptsUsed < MAX_ROUTER_API_CALLS) {
+          switchHistory.push({
+            from: modelId,
+            to: nextModel,
+            reason: "Model không khả dụng (404)",
+            status: 404,
+          });
+          break;
+        }
+        break;
+      }
+
+      // HTTP 429: distinguish project-wide vs model-level quota
+      if (res.status === 429) {
+        const errBody = await res.json().catch(() => null);
+        const retryAfterMs = parseRetryDelayMs(res.headers.get("retry-after"), errBody);
+        const cls = classify429Error(errBody);
+        lastRetryAfterMs = retryAfterMs ?? cls.cooldownMs;
+
+        if (cls.isProjectWide) {
+          // Do NOT switch model to evade project-wide quota
+          return {
+            ok: false,
+            status: 429,
+            modelUsed: modelId,
+            primaryModel,
+            fallbackModels,
+            switchHistory,
+            attemptsUsed,
+            retryAfterMs: lastRetryAfterMs,
+            text: "",
+            errorCode: "PROJECT_QUOTA_EXCEEDED",
+            errorMessage:
+              "Giới hạn chung của project Gemini tạm đạt ngưỡng (HTTP 429). Vui lòng đợi ít phút rồi tiếp tục từ checkpoint.",
+          };
+        }
+
+        quotaExhaustedCount++;
+        markModelCooldown(
+          modelId,
+          retryAfterMs ?? cls.cooldownMs,
+          `HTTP 429 (${cls.quotaType.toUpperCase()})`,
+          429
+        );
+        lastErrorCode = "QUOTA_EXCEEDED";
+        lastErrorMessage = `Model ${modelId} tạm hết hạn mức (${cls.quotaType.toUpperCase()}).`;
+
+        if (nextModel && attemptsUsed < MAX_ROUTER_API_CALLS) {
+          switchHistory.push({
+            from: modelId,
+            to: nextModel,
+            reason: `Hết hạn mức ${cls.quotaType.toUpperCase()} (429)`,
+            status: 429,
+          });
+          break;
+        }
+        break;
+      }
+
+      // HTTP 503: bounded backoff retry or fallback
+      if (res.status === 503) {
+        lastErrorCode = "SERVICE_UNAVAILABLE";
+        lastErrorMessage = `Model ${modelId} đang tạm bận (HTTP 503).`;
+        if (nextModel && attemptsUsed < MAX_ROUTER_API_CALLS) {
+          switchHistory.push({
+            from: modelId,
+            to: nextModel,
+            reason: "Dịch vụ tạm bận (503)",
+            status: 503,
+          });
+          await sleep(300);
+          break;
+        }
+        if (localTry + 1 < maxLocalAttempts && attemptsUsed < MAX_ROUTER_API_CALLS) {
+          await sleep(400);
+          continue;
+        }
+        break;
+      }
+
+      if (!res.ok) {
+        lastErrorCode = "UPSTREAM_ERROR";
+        lastErrorMessage = `Gemini AI trả về lỗi HTTP ${res.status}.`;
+        break;
+      }
+
+      const payload = (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+          finishReason?: string;
+          groundingMetadata?: {
+            groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+          };
+        }>;
+        usageMetadata?: {
+          promptTokenCount?: number;
+          candidatesTokenCount?: number;
+          totalTokenCount?: number;
+        };
       };
-    };
 
-    const text = payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-    const groundingChunks = payload?.candidates?.[0]?.groundingMetadata?.groundingChunks;
+      const candidate = payload?.candidates?.[0];
+      const text = candidate?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+      const groundingChunks = candidate?.groundingMetadata?.groundingChunks;
+      const finishReason = candidate?.finishReason;
 
-    return {
-      ok: true,
+      return {
+        ok: true,
+        status: 200,
+        modelUsed: modelId,
+        primaryModel,
+        fallbackModels,
+        switched: switchHistory.length > 0,
+        switchReason: switchHistory.length > 0 ? switchHistory[switchHistory.length - 1].reason : undefined,
+        switchHistory,
+        recovered: switchHistory.length > 0,
+        attemptsUsed,
+        finishReason,
+        text,
+        groundingChunks,
+        usageMetadata: payload.usageMetadata,
+      };
+    }
+  }
+
+  const allExhausted = quotaExhaustedCount > 0 && quotaExhaustedCount >= candidates.length;
+  return {
+    ok: false,
+    status: allExhausted ? 429 : lastStatus,
+    modelUsed: candidates[candidates.length - 1] ?? primaryModel,
+    primaryModel,
+    fallbackModels,
+    switched: switchHistory.length > 0,
+    switchHistory,
+    attemptsUsed,
+    retryAfterMs: lastRetryAfterMs,
+    text: "",
+    errorCode: allExhausted ? "ALL_MODELS_EXHAUSTED" : lastErrorCode,
+    errorMessage: allExhausted
+      ? "Toàn bộ các model Gemini miễn phí tạm hết hạn mức. Dữ liệu & checkpoint đã được giữ nguyên; bạn có thể tiếp tục sau ít phút hoặc dùng thuật toán UIT nội bộ."
+      : lastErrorMessage,
+  };
+}
+
+/**
+ * Strips accidental duplicate overlap when seamlessly continuing a truncated response.
+ */
+export function mergeSeamlessContinuation(prefix: string, continuation: string): string {
+  const cleanPrefix = prefix.trimEnd();
+  const cleanCont = continuation.trimStart();
+  if (!cleanPrefix) return cleanCont;
+  if (!cleanCont) return cleanPrefix;
+
+  // Check if continuation accidentally repeats the last 20..120 chars of prefix
+  const maxCheck = Math.min(120, cleanPrefix.length, cleanCont.length);
+  for (let len = maxCheck; len >= 20; len--) {
+    const tail = cleanPrefix.slice(-len);
+    if (cleanCont.startsWith(tail)) {
+      return `${cleanPrefix}${cleanCont.slice(len)}`;
+    }
+  }
+  const needsSpace = !/[\s\n]$/.test(cleanPrefix) && !/^[,.;:!?)\]]/.test(cleanCont);
+  return `${cleanPrefix}${needsSpace ? " " : ""}${cleanCont}`;
+}
+
+/**
+ * Calls Gemini with seamless mid-stream/truncation recovery for text responses.
+ * If the first model truncates (finishReason === "MAX_TOKENS") and budget remains (<= 3 calls),
+ * continues cleanly on the next available model without repeating completed text.
+ */
+export async function callGeminiWithTextRecovery(params: {
+  tier?: GeminiTaskTier;
+  routingMode?: GeminiRoutingMode;
+  manualModelId?: string;
+  requiredCapabilities?: GeminiRequiredCapabilities;
+  body: Record<string, unknown>;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}): Promise<GeminiGenerateResult> {
+  const first = await callGeminiGenerateContent(params);
+  if (!first.ok) return first;
+
+  const isTruncated = first.finishReason === "MAX_TOKENS" && first.text.trim().length > 0;
+  const remainingCalls = MAX_ROUTER_API_CALLS - (first.attemptsUsed ?? 1);
+  if (!isTruncated || remainingCalls <= 0) {
+    return first;
+  }
+
+  // Pick a fallback model for continuation if available, otherwise same model
+  const nextFallback =
+    (first.fallbackModels ?? []).find((m) => m !== first.modelUsed) ?? first.modelUsed;
+
+  const origContents = Array.isArray(params.body.contents) ? params.body.contents : [];
+  const continuationBody: Record<string, unknown> = {
+    ...params.body,
+    contents: [
+      ...origContents,
+      { role: "model", parts: [{ text: first.text }] },
+      {
+        role: "user",
+        parts: [
+          {
+            text: "Hãy tiếp tục ngay từ chỗ còn dang dở ở trên. Tuyệt đối KHÔNG lặp lại nội dung đã trả lời.",
+          },
+        ],
+      },
+    ],
+  };
+
+  const cont = await callGeminiGenerateContent({
+    modelOverride: nextFallback,
+    body: continuationBody,
+    timeoutMs: params.timeoutMs,
+    signal: params.signal,
+    fetchImpl: params.fetchImpl,
+  });
+
+  if (!cont.ok || !cont.text.trim()) {
+    return first;
+  }
+
+  const mergedText = mergeSeamlessContinuation(first.text, cont.text);
+  const switchHistory = [...(first.switchHistory ?? [])];
+  if (cont.modelUsed !== first.modelUsed) {
+    switchHistory.push({
+      from: first.modelUsed,
+      to: cont.modelUsed,
+      reason: "Tiếp tục phản hồi bị cắt ngắn (MAX_TOKENS)",
       status: 200,
-      modelUsed,
-      text,
-      groundingChunks,
-      usageMetadata: payload.usageMetadata,
-    };
+    });
   }
 
   return {
-    ok: false,
-    status: lastStatus,
-    modelUsed,
-    text: "",
-    errorCode: "SERVICE_UNAVAILABLE",
-    errorMessage: "Dịch vụ Gemini AI đang tạm bận. Vui lòng thử lại sau ít phút.",
+    ...cont,
+    text: mergedText,
+    switched: switchHistory.length > 0,
+    switchReason: switchHistory.length > 0 ? switchHistory[switchHistory.length - 1].reason : first.switchReason,
+    switchHistory,
+    recovered: true,
+    attemptsUsed: (first.attemptsUsed ?? 1) + (cont.attemptsUsed ?? 1),
+    usageMetadata: {
+      promptTokenCount:
+        (first.usageMetadata?.promptTokenCount ?? 0) + (cont.usageMetadata?.promptTokenCount ?? 0),
+      candidatesTokenCount:
+        (first.usageMetadata?.candidatesTokenCount ?? 0) + (cont.usageMetadata?.candidatesTokenCount ?? 0),
+      totalTokenCount:
+        (first.usageMetadata?.totalTokenCount ?? 0) + (cont.usageMetadata?.totalTokenCount ?? 0),
+    },
   };
 }

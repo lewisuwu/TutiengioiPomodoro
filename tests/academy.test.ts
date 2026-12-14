@@ -477,9 +477,11 @@ test("P0 Hotfix: Centralized Gemini client normalizes models/ prefix, handles 40
   );
 
   const prevKey = process.env.GEMINI_API_KEY;
+  const prevAuto = process.env.GEMINI_AUTO_ROUTING;
   process.env.GEMINI_API_KEY = "test-placeholder-key";
+  process.env.GEMINI_AUTO_ROUTING = "false";
   try {
-    // 404 must NOT retry or cascade
+    // 404 must NOT retry when auto-routing is disabled
     let calls404 = 0;
     const res404 = await callGeminiGenerateContent({
       tier: "lite",
@@ -494,7 +496,7 @@ test("P0 Hotfix: Centralized Gemini client normalizes models/ prefix, handles 40
     assert.equal(res404.errorCode, "NOT_FOUND");
     assert.equal(calls404, 1);
 
-    // 429 must NOT retry
+    // 429 must NOT retry when auto-routing is disabled
     let calls429 = 0;
     const res429 = await callGeminiGenerateContent({
       tier: "lite",
@@ -506,7 +508,7 @@ test("P0 Hotfix: Centralized Gemini client normalizes models/ prefix, handles 40
     });
     assert.equal(res429.ok, false);
     assert.equal(res429.status, 429);
-    assert.equal(res429.errorCode, "QUOTA_EXCEEDED");
+    assert.equal(res429.errorCode, "ALL_MODELS_EXHAUSTED");
     assert.equal(calls429, 1);
 
     // 503 retries bounded (1 initial + 1 retry when maxRetries503=1) then succeeds
@@ -530,5 +532,7 @@ test("P0 Hotfix: Centralized Gemini client normalizes models/ prefix, handles 40
   } finally {
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = prevKey;
+    if (prevAuto === undefined) delete process.env.GEMINI_AUTO_ROUTING;
+    else process.env.GEMINI_AUTO_ROUTING = prevAuto;
   }
 });

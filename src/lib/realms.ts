@@ -326,6 +326,7 @@ export interface UserPreferences {
     modelUsed?: string;
     createdAt: string;
   }>;
+  aiAdvisorState?: import("./sharedContextEngine").SharedConversationState;
   verifiedWeightsCache?: Record<
     string,
     {

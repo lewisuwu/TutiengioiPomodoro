@@ -2,6 +2,7 @@ import {
   callGeminiGenerateContent,
   DEFAULT_GEMINI_LITE_MODEL,
   resolveGeminiModel,
+  type GeminiClientErrorCode,
 } from "./geminiClient";
 import {
   formatClassCodeDisplay,
@@ -21,15 +22,7 @@ export interface GeminiExtractResult<T> {
   ok: boolean;
   items: T[];
   modelUsed: string;
-  errorCode?:
-    | "MISSING_API_KEY"
-    | "INVALID_API_KEY"
-    | "NOT_FOUND"
-    | "QUOTA_EXCEEDED"
-    | "SERVICE_UNAVAILABLE"
-    | "TIMEOUT"
-    | "INVALID_JSON"
-    | "UPSTREAM_ERROR";
+  errorCode?: GeminiClientErrorCode | "INVALID_JSON";
   errorMessage?: string;
 }
 
