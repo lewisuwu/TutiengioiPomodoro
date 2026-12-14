@@ -23,6 +23,10 @@ import {
   type UitGpaProfile,
 } from "@/lib/uitGpaEngine";
 import {
+  buildMultiCourseStrategyReport,
+  type PriorityGroup,
+} from "@/lib/multiCoursePriorityEngine";
+import {
   DAY_LABELS,
   DEFAULT_STUDY_PLANNER_PROFILE,
   type StudyMode,
@@ -175,11 +179,37 @@ export const AcademyHall = React.memo(function AcademyHall({
     return out;
   }, [user.preferences.examDeadlines, todayVn]);
 
+  const [showAllStrategyCourses, setShowAllStrategyCourses] = useState(false);
+
+  const examDateByCourseKey = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const ex of user.preferences.examDeadlines ?? []) {
+      if (ex.done || !ex.date) continue;
+      const clsKey = normalizeCode(ex.classCode);
+      const codeKey = normalizeCode(ex.courseCode);
+      if (clsKey) out[clsKey] = ex.date;
+      if (codeKey && out[codeKey] === undefined) out[codeKey] = ex.date;
+    }
+    return out;
+  }, [user.preferences.examDeadlines]);
+
   const report = useMemo(() => computeFullGpaReport(courses), [courses]);
   const optimizer = useMemo(
     () => optimizeGpaTarget({ courses, targetGpa4, scope, examDaysByCourseKey }),
     [courses, targetGpa4, scope, examDaysByCourseKey]
   );
+  const strategyReport = useMemo(
+    () =>
+      buildMultiCourseStrategyReport({
+        courses,
+        targetGpa4,
+        scope,
+        examDaysByCourseKey,
+        examDateByCourseKey,
+      }),
+    [courses, targetGpa4, scope, examDaysByCourseKey, examDateByCourseKey]
+  );
+  const activeStrategy = strategyReport.strategies[activePlanId];
 
   const visibleCourses = useMemo(() => {
     if (scope === "cumulative" || scope === "dtbc" || scope === "dtbctl") return courses;
@@ -687,45 +717,242 @@ export const AcademyHall = React.memo(function AcademyHall({
         </div>
       </div>
 
-      {/* Dashboard Mini-Strip: Priority Subject & Today's Study Schedule */}
-      {(optimizer.highImpactCourses.length > 0 || todayStudySessions.length > 0) && (
-        <div className="academy-dash-strip">
-          <div className="academy-dash-item">
-            <span className="academy-kpi-label">Môn nên ưu tiên</span>
-            {optimizer.highImpactCourses[0] ? (
-              <strong>
-                <span className="exam-code-badge font-mono">{optimizer.highImpactCourses[0].courseCode}</span>{" "}
-                {optimizer.highImpactCourses[0].name} (+{optimizer.highImpactCourses[0].potentialGpaGain.toFixed(2)} GPA)
+      {/* Thiên Cơ Chiến Lược — Multi-Course GPA Priority Optimizer */}
+      {(courses.length > 0 || todayStudySessions.length > 0) && (
+        <div
+          className="academy-strategy-panel"
+          style={{
+            marginTop: "10px",
+            marginBottom: "12px",
+            padding: "12px 14px",
+            borderRadius: "12px",
+            border: "1px solid var(--border-subtle, rgba(128,128,128,0.22))",
+            background: "var(--bg-card, rgba(128,128,128,0.05))",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+              marginBottom: "8px",
+            }}
+          >
+            <div>
+              <strong style={{ fontSize: "0.92rem" }}>
+                Thiên Cơ Chiến Lược — Nhóm môn ưu tiên
               </strong>
-            ) : (
-              <span className="academy-muted">Đã tối ưu các môn hiện tại</span>
-            )}
+              <span
+                className="academy-muted"
+                style={{ display: "block", fontSize: "0.75rem", marginTop: "2px" }}
+              >
+                Mục tiêu: <strong className="font-mono">{targetGpa4.toFixed(2)}</strong> · Dự kiến ({activeStrategy.title}):{" "}
+                <strong className="font-mono">
+                  {activeStrategy.projectedGpa4 !== null ? activeStrategy.projectedGpa4.toFixed(2) : "—"}
+                </strong>
+                {activeStrategy.gapToTarget !== null && activeStrategy.gapToTarget > 0
+                  ? ` (còn thiếu ${activeStrategy.gapToTarget.toFixed(2)})`
+                  : activeStrategy.meetsTarget
+                    ? " · Đạt mục tiêu"
+                    : ""}
+                {" · "}Tín chỉ tích lũy dự kiến:{" "}
+                <strong className="font-mono">
+                  {activeStrategy.creditSummary.projectedAccumulatedCredits}/{activeStrategy.creditSummary.totalCredits} TC
+                </strong>
+                {activeStrategy.creditSummary.exemptCredits > 0
+                  ? ` (Miễn: ${activeStrategy.creditSummary.exemptCredits} TC · Tính GPA: ${activeStrategy.creditSummary.gpaEligibleCredits} TC)`
+                  : ` (Tính GPA: ${activeStrategy.creditSummary.gpaEligibleCredits} TC)`}
+              </span>
+            </div>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+              {(
+                [
+                  ["safe", "An toàn"],
+                  ["balanced", "Cân bằng"],
+                  ["breakthrough", "Bứt phá"],
+                ] as const
+              ).map(([sid, label]) => (
+                <button
+                  key={sid}
+                  type="button"
+                  className={`academy-preset-chip ${activePlanId === sid ? "is-active" : ""}`}
+                  onClick={() => setActivePlanId(sid)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="academy-dash-item">
-            <span className="academy-kpi-label">Lịch học hôm nay ({DAY_LABELS[todayDow]})</span>
-            {todayStudySessions.length > 0 ? (
-              <div className="academy-today-pills">
-                {todayStudySessions.slice(0, 3).map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className="academy-preset-chip font-mono"
-                    onClick={() => setSubTab("planner")}
-                    title={s.goal}
-                  >
-                    {s.startTime} {s.courseCode} ({s.pomodoroCount}p)
-                  </button>
-                ))}
-              </div>
-            ) : (
+
+          {/* Priority Group Summary Pills */}
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "6px",
+              fontSize: "0.75rem",
+              marginBottom: "8px",
+            }}
+          >
+            <span className="academy-preset-chip font-mono">
+              Cần A+: {activeStrategy.counts.needAPlus}
+            </span>
+            <span className="academy-preset-chip font-mono">
+              Cần A: {activeStrategy.counts.needA}
+            </span>
+            <span className="academy-preset-chip font-mono">
+              Duy trì (B): {activeStrategy.counts.needMaintain}
+            </span>
+            <span className="academy-preset-chip font-mono">
+              Qua môn (C): {activeStrategy.counts.needPass}
+            </span>
+            <span className="academy-preset-chip font-mono">
+              Miễn/Khóa (EX): {activeStrategy.counts.exemptCount}
+            </span>
+          </div>
+
+          {/* Compact High-Priority Courses Strip */}
+          {!showAllStrategyCourses && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "8px" }}>
+              {activeStrategy.highPriorityItems.length > 0 ? (
+                activeStrategy.highPriorityItems.slice(0, 6).map((item) => {
+                  const badgeColor: Record<PriorityGroup, string> = {
+                    S: "#ef4444",
+                    A: "#f59e0b",
+                    B: "#3b82f6",
+                    C: "#a855f7",
+                    EX: "#6b7280",
+                  };
+                  return (
+                    <span
+                      key={item.courseId}
+                      title={item.reason}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "3px 8px",
+                        borderRadius: "8px",
+                        fontSize: "0.76rem",
+                        border: "1px solid var(--border-subtle, rgba(128,128,128,0.25))",
+                        background: "var(--bg-subtle, rgba(128,128,128,0.06))",
+                      }}
+                    >
+                      <strong style={{ color: badgeColor[item.priorityGroup] }}>
+                        [{item.priorityGroup}]
+                      </strong>
+                      <span className="font-mono">{item.courseCode}</span>
+                      <span>
+                        → {item.targetScore10 !== null ? item.targetScore10.toFixed(1) : "—"} (
+                        {item.targetLetter ?? "—"})
+                      </span>
+                      <span className="academy-muted font-mono">{item.gpaImpactLabel}</span>
+                    </span>
+                  );
+                })
+              ) : (
+                <span className="academy-muted" style={{ fontSize: "0.78rem" }}>
+                  Chưa có học phần cần tối ưu thêm trong phạm vi này.
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Expandable Full Strategy Table */}
+          {showAllStrategyCourses && (
+            <div style={{ overflowX: "auto", marginBottom: "8px" }}>
+              <table className="advisor-md-table" style={{ width: "100%", fontSize: "0.76rem" }}>
+                <thead>
+                  <tr>
+                    <th>Mã môn</th>
+                    <th>Tên môn</th>
+                    <th>TC</th>
+                    <th>Hiện tại</th>
+                    <th>Mục tiêu</th>
+                    <th>Chữ</th>
+                    <th>GPA Impact</th>
+                    <th>Deadline</th>
+                    <th>Ưu tiên</th>
+                    <th>Lý do</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeStrategy.items.map((item) => (
+                    <tr key={item.courseId}>
+                      <td className="font-mono">{item.courseCode}</td>
+                      <td>{item.name}</td>
+                      <td className="font-mono">{item.credits}</td>
+                      <td className="font-mono">
+                        {item.currentScore10 !== null ? item.currentScore10.toFixed(1) : "—"}
+                      </td>
+                      <td className="font-mono">
+                        {item.targetScore10 !== null ? item.targetScore10.toFixed(1) : "—"}
+                      </td>
+                      <td className="font-mono">
+                        <strong>{item.targetLetter ?? "—"}</strong>
+                      </td>
+                      <td className="font-mono">{item.gpaImpactLabel}</td>
+                      <td className="font-mono">
+                        {item.daysToExam !== null
+                          ? `Còn ${item.daysToExam}d`
+                          : item.deadlineIso ?? "—"}
+                      </td>
+                      <td className="font-mono">
+                        <strong>{item.priorityGroup}</strong>
+                      </td>
+                      <td>{item.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Strategy Action Buttons */}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setShowAllStrategyCourses((v) => !v)}
+            >
+              {showAllStrategyCourses
+                ? "Thu gọn bảng chiến lược"
+                : `Xem chiến lược chi tiết (${activeStrategy.items.length} môn)`}
+            </button>
+
+            {activeStrategy.sourcePlan && activeStrategy.sourcePlan.proposals.length > 0 && (
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setSubTab("planner")}
+                className="btn btn-primary btn-sm"
+                onClick={() =>
+                  handleApplyPlan(
+                    activeStrategy.sourcePlan!.proposals,
+                    `Chiến lược ${activeStrategy.title}`
+                  )
+                }
               >
-                <CalendarClock size={13} /> Lập lịch tự học hôm nay
+                <Check size={13} /> Áp dụng điểm mục tiêu
               </button>
             )}
+
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setSubTab("planner")}
+            >
+              <CalendarClock size={13} /> Lập lịch học theo chiến lược
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setSubTab("advisor")}
+            >
+              <Bot size={13} /> Hỏi AI Quân Sư
+            </button>
           </div>
         </div>
       )}

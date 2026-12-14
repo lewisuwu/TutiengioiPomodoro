@@ -113,3 +113,13 @@
   - `Thien-Co-Luan-Chuyen-GitHub-Upload-Only.zip`
   - `Thien-Co-Luan-Chuyen-Vercel-Full.zip`
 
+## 8. Thiên Cơ Chiến Lược — Multi-Course GPA Priority Optimizer
+- **Thay thế hoàn toàn đề xuất đơn môn** ("Môn nên ưu tiên") bằng **Multi-Course GPA Priority Optimizer** (`src/lib/multiCoursePriorityEngine.ts`), tính toán 100% deterministic local (0 gọi Gemini khi thay đổi input).
+- **5 Nhóm ưu tiên**: `S` (Trọng điểm bứt phá), `A` (Ưu tiên nâng điểm), `B` (Duy trì ổn định), `C` (Đảm bảo qua môn — kể cả môn ít tín chỉ), `EX` (Không cần tối ưu GPA — phân biệt rõ `fully_exempt` M/BL vs `non_gpa_required` GDTC/GDQP-AN vs `locked_final`).
+- **Dynamic GPA Impact & Accumulated Credit Engine**: Tính `credits * (newPoint4 - currentPoint4) / totalEligibleCredits` khi có điểm nền (không gán mặc định `0` cho điểm trống); tách bạch `totalCredits`, `officialAccumulatedCredits`, `projectedAccumulatedCredits`, `exemptCredits`, `gpaEligibleCredits`, `missingCredits`; không tính trùng tín chỉ học lại; giữ nguyên NMLT lý thuyết/thực hành 2 dòng.
+- **Dashboard UI (`src/components/AcademyHall.tsx`)**: Khu vực **Thiên Cơ Chiến Lược — Nhóm môn ưu tiên** hỗ trợ chuyển 3 phương án `An toàn` / `Cân bằng` / `Bứt phá`, hiển thị đếm `Cần A+ / Cần A / Duy trì / Qua môn / Miễn-Khóa`, bảng chiến lược mở rộng 10 cột và 4 nút hành động (Xem chi tiết, Áp dụng điểm mục tiêu, Lập lịch học, Hỏi AI Quân Sư). Không ghi đè điểm chính thức.
+- **Shared Context & AI Quân Sư (`src/app/api/ai-advisor/chat/route.ts`)**: Tiêm `creditSummary` và `multiCourseStrategy` (nhóm ưu tiên, điểm mục tiêu, thành phần cần đạt, GPA Impact) vào Shared Academic Context, bảo toàn nguyên vẹn khi chuyển Gemini model.
+- **Kiểm thử**: `npx tsc --noEmit` (0 lỗi), `node --import tsx --test tests/academy.test.ts tests/gemini-router.test.ts tests/multi-course-priority.test.ts` (**21/21 pass**), `npx next build --webpack` (**Pass exit 0**).
+- **File thêm/sửa bổ sung**: `src/lib/multiCoursePriorityEngine.ts`, `src/components/AcademyHall.tsx`, `src/app/api/ai-advisor/chat/route.ts`, `tests/multi-course-priority.test.ts`, `PROJECT-HANDOVER.md`.
+
+

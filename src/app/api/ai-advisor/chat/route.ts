@@ -25,6 +25,7 @@ import {
   type OptimizerCourseProposal,
   type UitCourseRecord,
 } from "@/lib/uitGpaEngine";
+import { buildMultiCourseStrategyReport } from "@/lib/multiCoursePriorityEngine";
 import {
   generateDeterministicStudyPlan,
   type StudyMode,
@@ -447,12 +448,50 @@ export async function POST(request: Request) {
       };
     });
 
+    const examDaysByCourseKey: Record<string, number> = {};
+    const examDateByCourseKey: Record<string, string> = {};
+    for (const ex of upcomingExams) {
+      const code = (ex.courseCode ?? "").trim().toUpperCase().replace(/\s+/g, "");
+      if (code && examDaysByCourseKey[code] === undefined) {
+        examDaysByCourseKey[code] = ex.daysLeft;
+        examDateByCourseKey[code] = ex.date;
+      }
+    }
+    const multiCourseStrategy = buildMultiCourseStrategyReport({
+      courses,
+      targetGpa4,
+      scope,
+      examDaysByCourseKey,
+      examDateByCourseKey,
+    });
+    const balancedStrategy = multiCourseStrategy.strategies.balanced;
+
     const academicContext = {
       todayVn,
       regulation:
         "UIT (ĐHQG-HCM) 790/QĐ-ĐHCNTT & 1393/QĐ-ĐHCNTT: 9.0-10=4.0(A+), 8.0-8.9=3.5(A), 7.0-7.9=3.0(B+), 6.0-6.9=2.5(B), 5.0-5.9=2.0(C), 4.0-4.9=1.5(D+ fail), 3.0-3.9=1.0(D fail), <3.0=0.0(F fail). Pass>=5.0. Loại GDTC/GDQP-AN/I/M/BL khỏi mẫu số GPA. Phân tách ĐTBHK, ĐTBC, ĐTBCTL.",
       scope,
       targetGpa4,
+      creditSummary: balancedStrategy.creditSummary,
+      multiCourseStrategy: {
+        activeStrategy: balancedStrategy.id,
+        projectedGpa4: balancedStrategy.projectedGpa4,
+        gapToTarget: balancedStrategy.gapToTarget,
+        feasible: balancedStrategy.feasible,
+        counts: balancedStrategy.counts,
+        priorityItems: balancedStrategy.items.map((i) => ({
+          code: i.courseCode,
+          cr: i.credits,
+          group: i.priorityGroup,
+          exempt: i.exemptCategory,
+          cur10: i.currentScore10,
+          tgt10: i.targetScore10,
+          tgtLetter: i.targetLetter,
+          reqComp: i.requiredComponentScore,
+          gpaImpact: i.gpaImpactLabel,
+          daysLeft: i.daysToExam,
+        })),
+      },
       officialDtbc: {
         gpa4: report.officialDtbc.gpa4,
         rawGpa4: report.officialDtbc.rawGpa4,
