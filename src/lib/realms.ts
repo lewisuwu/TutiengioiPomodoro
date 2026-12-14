@@ -338,6 +338,7 @@ export interface UserPreferences {
       verifiedAt: string;
     }
   >;
+  academicKnowledge?: import("./uit/knowledge-provider").PersistedAcademicKnowledgeState;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {

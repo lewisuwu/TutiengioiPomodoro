@@ -60,6 +60,8 @@ import { SubjectBadgeIcon } from "./SubjectBadgeIcon";
 import { AiAdvisorChat, type AdvisorMessage } from "./AiAdvisorChat";
 import { StudyPlannerTab } from "./StudyPlannerTab";
 import { CourseWeightsTab } from "./CourseWeightsTab";
+import { UitKnowledgeDashboard } from "./UitKnowledgeDashboard";
+import { classifyUitCourse } from "@/lib/uit/course-classifier";
 
 interface AcademyHallProps {
   user: UserProfile;
@@ -647,6 +649,17 @@ export const AcademyHall = React.memo(function AcademyHall({
           </button>
         </div>
       </div>
+
+      {/* Thiên Cơ Đạo Tàng — UIT Academic Knowledge Status Dashboard */}
+      <UitKnowledgeDashboard
+        courses={courses}
+        initialKnowledge={user.preferences.academicKnowledge}
+        onSaveKnowledge={async (nextKnowledge) => {
+          await onUpdatePreferences({ academicKnowledge: nextKnowledge }, true);
+        }}
+        onNotify={onNotify}
+        onOpenWeightsTab={() => setSubTab("weights")}
+      />
 
       {/* Top KPI Summary Strip */}
       <div className="academy-kpi-grid">
@@ -1517,7 +1530,12 @@ export const AcademyHall = React.memo(function AcademyHall({
                         </td>
                         {(["qt", "gk", "th", "da", "ck"] as Array<keyof CourseComponentScores>).map((k) => {
                           const weightPct = c.weights[k] ?? 0;
-                          const isNotApplicable = Boolean(ev?.hasValidWeights && weightPct <= 0);
+                          const courseCls = classifyUitCourse(c, user.preferences.academicKnowledge?.profile);
+                          const compCls = courseCls.assessmentComponents.find((item) => item.key === k);
+                          const isNotApplicable =
+                            Boolean(ev?.hasValidWeights && weightPct <= 0) ||
+                            compCls?.applicability === "not_applicable";
+                          const isUnknownWeight = !ev?.hasValidWeights && !isNotApplicable;
                           const missingHint =
                             !isNotApplicable &&
                             c.scores[k] === null &&
@@ -1532,7 +1550,12 @@ export const AcademyHall = React.memo(function AcademyHall({
 
                           if (isNotApplicable) {
                             return (
-                              <td key={k} className="font-mono academy-muted" style={{ textAlign: "center", fontSize: "0.75rem" }} title="Thành phần tỷ trọng 0% (không áp dụng)">
+                              <td
+                                key={k}
+                                className="font-mono academy-muted"
+                                style={{ textAlign: "center", fontSize: "0.75rem" }}
+                                title={compCls?.reason || "Thành phần không áp dụng (N/A)"}
+                              >
                                 N/A
                               </td>
                             );
@@ -1545,12 +1568,20 @@ export const AcademyHall = React.memo(function AcademyHall({
                                 min={0}
                                 max={10}
                                 step={0.5}
-                                placeholder={hintScore !== null ? hintScore.toFixed(1) : "—"}
+                                placeholder={
+                                  hintScore !== null
+                                    ? hintScore.toFixed(1)
+                                    : isUnknownWeight
+                                      ? "?"
+                                      : "—"
+                                }
                                 disabled={c.locked}
                                 title={
                                   hintScore !== null
                                     ? `${k.toUpperCase()} (${weightPct}%) · ${activeProp?.isMissingCombination ? "Tổ hợp phương án" : "Cần đạt"}: ${hintScore.toFixed(1)}`
-                                    : `${k.toUpperCase()} (${weightPct}%)`
+                                    : isUnknownWeight
+                                      ? `${k.toUpperCase()} — Tỷ trọng chưa xác minh (?) · Cần kiểm tra đề cương hoặc nhập thủ công`
+                                      : `${k.toUpperCase()} (${weightPct}%)`
                                 }
                                 className="input font-mono academy-cell-num"
                                 value={c.scores[k] ?? ""}

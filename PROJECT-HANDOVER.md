@@ -122,4 +122,54 @@
 - **Kiểm thử**: `npx tsc --noEmit` (0 lỗi), `node --import tsx --test tests/academy.test.ts tests/gemini-router.test.ts tests/multi-course-priority.test.ts` (**21/21 pass**), `npx next build --webpack` (**Pass exit 0**).
 - **File thêm/sửa bổ sung**: `src/lib/multiCoursePriorityEngine.ts`, `src/components/AcademyHall.tsx`, `src/app/api/ai-advisor/chat/route.ts`, `tests/multi-course-priority.test.ts`, `PROJECT-HANDOVER.md`.
 
+## 9. Thiên Cơ Đạo Tàng V2026 — UIT Academic Knowledge Engine & Runtime Injection
+- **Baseline commit**: `173c7b6` (`https://github.com/lewisuwu/TutiengioiPomodoro`, branch `main`)
+- **Academic Rules Version**: `UIT-2026.1` (kiểm chứng nguồn chính thức ngày `2026-12-14`)
+- **Protected files verified untouched**: `prisma/schema.prisma`, `src/components/BreakthroughModal.tsx`, `src/components/PomodoroAltar.tsx`, `src/components/Cinema16.tsx`, cursor files, env/secrets, SQL/migrations.
+- **Văn bản quy chế UIT đã xác minh (Official Source Registry — `src/lib/uit/source-registry.ts`)**:
+  - `790/QĐ-ĐHCNTT` (28/09/2022) — Quy chế đào tạo ĐHCQ (`VERIFIED`, `daa.uit.edu.vn`)
+  - `1393/QĐ-ĐHCNTT` (29/12/2023) — Cập nhật Điều 23 QĐ 790 (`VERIFIED`, `daa.uit.edu.vn`)
+  - `1342/QĐ-ĐHQG` (30/09/2022) — Quy chế đào tạo trình độ đại học ĐHQG-HCM (`VERIFIED`, `student.uit.edu.vn`)
+  - `412/QĐ-ĐHCNTT` (27/03/2025) — Quy trình công nhận tín chỉ (`VERIFIED`, `daa.uit.edu.vn`)
+  - `513/QĐ-ĐHCNTT` (08/05/2026) — Sửa đổi, bổ sung quy định công nhận tín chỉ (`PENDING_VERIFICATION` — chưa công khai PDF ngoài portal nội bộ, **không bịa URL/điều khoản**)
+  - `1451/QĐ-ĐHCNTT` (26/11/2025) — Quy định Chương trình Tiên tiến từ khóa 2023 (`VERIFIED`, `oep.uit.edu.vn`)
+  - `1032/QĐ-ĐHCNTT` (03/09/2025) — Quy định Chương trình Tài năng từ HK1 2026-2027 (`VERIFIED`, `oep.uit.edu.vn`)
+  - `956/QĐ-ĐHCNTT` (10/08/2026) — **Văn bản mới nhất 2026**: Quy định đào tạo ngoại ngữ bắt buộc từ khóa 2026 (`VERIFIED`, thay thế `828/QĐ-ĐHCNTT` đối với K2026+, giữ `828/QĐ` cho K2022–K2025)
+  - `1038/QĐ-ĐHCNTT` (27/08/2026) — Quy định chương trình dạy và học bằng tiếng Anh CTA (`VERIFIED`, `oep.uit.edu.vn`)
+  - `371/HD-ĐHCNTT` (10/04/2026) — Hướng dẫn chuyển đổi tín chỉ sang ECTS (`VERIFIED`, `student.uit.edu.vn`)
+  - `CTĐT-KHMT-K21-2026` — Cử nhân Khoa học Máy tính Khóa 21 (2026), 126 TC, 3.5 năm / 7 HK (`VERIFIED`, `portal.uit.edu.vn`)
+- **Phân loại học phần & Tỷ trọng HK1 2026-2027 (`src/lib/uit/course-classifier.ts`)**:
+  - Đã phân loại 3 chiều độc lập cho `CS005` (1 TC, Đại cương, không thi tập trung ≠ miễn thi), `IT001` (4 TC = 3 LT + 1 TH, giữ nguyên 2 dòng LT/TH liên kết cùng mã môn), `SS003` (2 TC, lý thuyết thuần, TH/ĐA = N/A), `SS006` (2 TC, lý thuyết thuần, TH/ĐA = N/A), `MA003` (3 TC, lý thuyết thuần, TH/ĐA = N/A), `MA006` (4 TC, lý thuyết thuần, TH/ĐA = N/A), `IEL04` & `IEL05` (Ngoại ngữ theo QĐ `956/QĐ-ĐHCNTT`, không tự động miễn, không gán 10/A+).
+  - **Học phần chưa có đề cương lớp cụ thể HK1 2026-2027**: cả 8 học phần trên giữ tỷ trọng ở trạng thái `PENDING_VERIFICATION` (`unknown`, hiển thị `?` trong bảng Excel), tuyệt đối không tự bịa tỷ trọng mặc định `20/20/20/40`, không ghi đè tỷ trọng người dùng đã xác nhận.
+- **Runtime Context Injection & Mandatory System Instruction (`src/lib/uit/context-builder.ts`, `src/app/api/ai-advisor/chat/route.ts`, `src/app/api/gpa/weights-lookup/route.ts`)**:
+  - Gửi trực tiếp `MANDATORY_GEMINI_SYSTEM_INSTRUCTION` (Mục 12) trong `system_instruction` của Gemini API request, kèm `academicRulesVersion`, chọn lọc điều khoản xác định theo câu hỏi (tối ưu token) và lọc prompt injection (`sanitizeUntrustedSourceText`).
+  - Cả 3 model (`gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-4-hydrogen`) nhận cùng snapshot và `academicRulesVersion`; bảo toàn xuyên suốt khi chuyển model hoặc khôi phục checkpoint.
+- **Auto-Update Pipeline & Scheduler (`src/lib/uit/regulation-sync.ts`, `src/app/api/uit-knowledge/route.ts`, `src/components/UitKnowledgeDashboard.tsx`)**:
+  - Pipeline `Discover → Retrieve → Extract → Compare → Validate → Version → Activate` dùng `ETag`/`Last-Modified`/SHA-256; văn bản xung đột hoặc thiếu toàn văn tự đưa vào `Pending Review`; hỗ trợ Rollback phiên bản kiến thức.
+  - **Giới hạn Scheduler Free Tier (trung thực)**: dùng lazy refresh mỗi 7 ngày (khi cache hết hạn và người dùng truy cập) + nút kiểm tra thủ công trong Dashboard **Thiên Cơ Đạo Tàng — Kiến thức học vụ UIT** (0 gọi Gemini AI khi nguồn không đổi; không tạo cron trả phí).
+- **File thêm mới**:
+  - `docs/UIT_ACADEMIC_CONTEXT.md`
+  - `src/lib/uit/source-registry.ts`
+  - `src/lib/uit/academic-rules.ts`
+  - `src/lib/uit/course-classifier.ts`
+  - `src/lib/uit/knowledge-provider.ts`
+  - `src/lib/uit/regulation-sync.ts`
+  - `src/lib/uit/context-builder.ts`
+  - `src/app/api/uit-knowledge/route.ts`
+  - `src/components/UitKnowledgeDashboard.tsx`
+  - `tests/uit-knowledge.test.ts`
+- **File chỉnh sửa**:
+  - `src/lib/realms.ts`, `src/lib/sharedContextEngine.ts`, `src/app/api/ai-advisor/chat/route.ts`, `src/app/api/gpa/weights-lookup/route.ts`, `src/components/AcademyHall.tsx`, `PROJECT-HANDOVER.md`
+- **Kết quả kiểm thử**:
+  - `npx tsc --noEmit`: **Pass (0 lỗi)**
+  - `node --import tsx --test tests/academy.test.ts tests/gemini-router.test.ts tests/multi-course-priority.test.ts tests/uit-knowledge.test.ts`: **25/25 pass** (bao phủ đủ 27 tiêu chí Acceptance Test Mục 21)
+  - `npx next build --webpack`: **Pass (exit 0, 18/18 trang tĩnh + toàn bộ API routes gồm `/api/uit-knowledge`)**
+- **Blocker trung thực**:
+  - `513/QĐ-ĐHCNTT` (08/05/2026) và đề cương chi tiết từng lớp HK1 2026-2027 (trong portal/Moodle yêu cầu đăng nhập) chưa công khai để tải tự động — hệ thống giữ trạng thái `PENDING_VERIFICATION` và hỗ trợ người dùng tải lên/xác nhận thủ công.
+  - Môi trường VM không có `DATABASE_URL` và `GEMINI_API_KEY` production nên chưa chạy live Neon write / live Gemini call (đã kiểm thử đầy đủ bằng unit test mock `fetchImpl`).
+- **Gói xuất bản**:
+  - `Thien-Co-Dao-Tang-V2026-GitHub-Upload-Only.zip` (chỉ chứa 16 file thêm mới/chỉnh sửa trong đợt này)
+  - `Thien-Co-Dao-Tang-V2026-Vercel-Full.zip` (toàn bộ mã nguồn dự án, loại trừ `node_modules/`, `.next/`, `.git/`)
+
+
 

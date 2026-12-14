@@ -58,6 +58,7 @@ export interface TaskCheckpoint {
   pendingPrompt?: string;
   status: "in_progress" | "paused_quota" | "completed" | "cancelled";
   lastModel?: string;
+  academicRulesVersion?: string;
   retryAfterMs?: number;
   updatedAt: string;
 }
@@ -65,6 +66,7 @@ export interface TaskCheckpoint {
 export interface SharedConversationState {
   conversationId: string;
   contextVersion: number;
+  academicRulesVersion?: string;
   routingMode: GeminiRoutingMode;
   manualModelId?: string;
   summary: string;
@@ -78,7 +80,8 @@ export interface SharedConversationState {
 
 export function createInitialConversationState(
   conversationId?: string,
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  academicRulesVersion?: string
 ): SharedConversationState {
   return {
     conversationId:
@@ -86,6 +89,7 @@ export function createInitialConversationState(
         ? conversationId.trim().slice(0, 64)
         : `conv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
     contextVersion: 1,
+    academicRulesVersion,
     routingMode: "auto",
     summary: "",
     messages: [],
@@ -136,6 +140,7 @@ export function appendTurnToSharedState(params: {
   switchHistory?: ModelSwitchEvent[];
   routingMode?: GeminiRoutingMode;
   manualModelId?: string;
+  academicRulesVersion?: string;
   nowIso?: string;
 }): SharedConversationState {
   const { state, requestId, userMessage, assistantMessage } = params;
@@ -181,6 +186,7 @@ export function appendTurnToSharedState(params: {
   return {
     ...state,
     contextVersion: state.contextVersion + 1,
+    academicRulesVersion: params.academicRulesVersion ?? state.academicRulesVersion,
     routingMode: params.routingMode ?? state.routingMode,
     manualModelId:
       params.manualModelId !== undefined ? params.manualModelId : state.manualModelId,

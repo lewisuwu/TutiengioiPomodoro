@@ -8,6 +8,9 @@ import {
 } from "@/lib/realms";
 import { callGeminiGenerateContent } from "@/lib/geminiClient";
 import { MAX_UPLOAD_BYTES, stripPiiFromText } from "@/lib/smartCalendarParser";
+import { classifyUitCourse } from "@/lib/uit/course-classifier";
+import { isOfficialUitUrl } from "@/lib/uit/source-registry";
+import { MANDATORY_GEMINI_SYSTEM_INSTRUCTION } from "@/lib/uit/context-builder";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -247,9 +250,11 @@ export async function POST(request: Request) {
         parts: [
           {
             text: [
-              "You are a UIT (Trường Đại học Công nghệ Thông tin — ĐHQG-HCM) syllabus evaluation weight lookup assistant.",
+              MANDATORY_GEMINI_SYSTEM_INSTRUCTION,
+              "",
+              "NHIỆM VỤ TRA CỨU TỶ TRỌNG ĐỀ CƯƠNG UIT:",
               "STRICT ANTI-HALLUCINATION RULE: NEVER fabricate weights, percentages, URLs, or syllabus versions.",
-              "If you find verified UIT syllabus evaluation weights (e.g. from daa.uit.edu.vn, uit.edu.vn, courses.uit.edu.vn), output ONLY a JSON block in this exact format:",
+              "If you find verified UIT syllabus evaluation weights from official UIT domains (daa.uit.edu.vn, portal.uit.edu.vn, student.uit.edu.vn, oep.uit.edu.vn, cs.uit.edu.vn, courses.uit.edu.vn), output ONLY a JSON block in this exact format:",
               "{\"found\":true,\"syllabusVersion\":\"...\",\"components\":[{\"name\":\"Quá trình\",\"weight\":20,\"isFinal\":false},{\"name\":\"Cuối kỳ\",\"weight\":50,\"isFinal\":true}],\"note\":\"...\"}",
               "If you CANNOT verify exact official UIT weights for this course, output: {\"found\":false,\"components\":[],\"note\":\"Không tìm thấy đề cương UIT chính thức khớp mã môn này. Vui lòng nhập thủ công hoặc dán ảnh đề cương.\"}",
             ].join("\n"),
@@ -261,7 +266,7 @@ export async function POST(request: Request) {
           role: "user",
           parts: [
             {
-              text: `Tra cứu tỷ trọng đánh giá học phần UIT: Mã môn=${courseCode}, Tên môn=${courseName}, Học kỳ=${semester || "chưa rõ"}, Chương trình=${program || "Chuẩn UIT"}.`,
+              text: `Tra cứu tỷ trọng đánh giá học phần UIT: Mã môn=${courseCode}, Mã lớp=${classCode || "chưa rõ"}, Tên môn=${courseName}, Học kỳ=${semester || "chưa rõ"}, Chương trình=${program || "chưa xác nhận"}.`,
             },
           ],
         },
@@ -277,6 +282,14 @@ export async function POST(request: Request) {
       (requestBody.generationConfig as Record<string, unknown>).responseMimeType = "application/json";
     }
 
+    const classification = classifyUitCourse({
+      courseCode,
+      classCode: classCode || undefined,
+      name: courseName,
+      credits: 0,
+      weights: { qt: 0, gk: 0, th: 0, da: 0, ck: 0 },
+    });
+
     const ai = await callGeminiGenerateContent({
       tier: allowSearch ? "complex" : "lite",
       timeoutMs: GEMINI_TIMEOUT_MS,
@@ -285,7 +298,7 @@ export async function POST(request: Request) {
 
     if (!ai.ok) {
       return NextResponse.json(
-        { error: ai.errorMessage ?? `Gemini AI tạm không khả dụng (HTTP ${ai.status}). Hãy nhập thủ công hoặc dán ảnh đề cương.`, code: ai.errorCode },
+        { error: ai.errorMessage ?? `Gemini AI tạm không khả dụng (HTTP ${ai.status}). Hãy nhập thủ công hoặc dán ảnh đề cương.`, code: ai.errorCode, classification },
         { status: ai.status }
       );
     }
@@ -300,26 +313,28 @@ export async function POST(request: Request) {
         status: "preview",
         found: false,
         components: [],
+        classification,
         note: "Không trích xuất được tỷ trọng xác minh từ đề cương UIT. Vui lòng nhập thủ công hoặc dán ảnh đề cương.",
         usageMetadata: ai.usageMetadata,
       });
     }
 
     const chunks = ai.groundingChunks ?? [];
-    const firstWeb = chunks.find((c) => c.web?.uri)?.web;
+    // Strictly require official UIT/VNU/MOET domains (reject forum posts / postgraduate / unofficial blogs)
+    const officialWeb = chunks.find((c) => isOfficialUitUrl(c.web?.uri))?.web;
     const components = sanitizeComponents(parsed.components);
     const total = components.reduce((s, c) => s + c.weight, 0);
     const hasFinal = components.some((c) => c.isFinal && c.weight > 0);
     const found = Boolean(parsed.found) && components.length > 0 && Math.abs(total - 100) < 1e-6 && hasFinal;
 
-    // Cache grounded verified results for reuse
-    if (found && firstWeb?.uri) {
+    // Cache grounded verified results ONLY when backed by an official UIT URL
+    if (found && officialWeb?.uri) {
       const nextCache = {
         ...(prefs.verifiedWeightsCache ?? {}),
         [cacheKey]: {
           components,
-          sourceTitle: firstWeb.title?.slice(0, 100),
-          sourceUrl: firstWeb.uri.slice(0, 300),
+          sourceTitle: officialWeb.title?.slice(0, 100),
+          sourceUrl: officialWeb.uri.slice(0, 300),
           syllabusVersion: parsed.syllabusVersion?.slice(0, 60),
           status: "grounded_verified" as const,
           verifiedAt: new Date().toISOString(),
@@ -336,10 +351,11 @@ export async function POST(request: Request) {
       found,
       components,
       totalWeight: total,
-      sourceTitle: firstWeb?.title,
-      sourceUrl: firstWeb?.uri,
+      classification,
+      sourceTitle: officialWeb?.title,
+      sourceUrl: officialWeb?.uri,
       syllabusVersion: typeof parsed.syllabusVersion === "string" ? parsed.syllabusVersion.slice(0, 60) : undefined,
-      verificationStatus: firstWeb?.uri ? "grounded_verified" : "unverified",
+      verificationStatus: officialWeb?.uri ? "grounded_verified" : "unverified",
       note: typeof parsed.note === "string" ? parsed.note.slice(0, 240) : undefined,
       usageMetadata: ai.usageMetadata,
     });
