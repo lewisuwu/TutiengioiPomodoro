@@ -207,14 +207,14 @@ export function PomodoroAltar({
   const [botBatch,setBatch]=useState(activeBots);
   if(activeBots!==botBatch){setBatch(activeBots);setBotTickSec(0)}
   useEffect(() => {
-    // Pause bot countdown re-renders while the floating timer is open or the tab is hidden
-    if (isMiniOpen) return;
+    // Only tick live bot countdown when the fellows tab is visible and has active bots
+    if (isMiniOpen || sideTab !== "fellows" || activeBots.length === 0) return;
     const t = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       setBotTickSec((s) => s + 1);
     }, 1000);
     return () => clearInterval(t);
-  }, [activeBots, isMiniOpen]);
+  }, [activeBots, isMiniOpen, sideTab]);
 
   // New task input
   const [newTaskTitle, setNewTaskTitle] = useState("");

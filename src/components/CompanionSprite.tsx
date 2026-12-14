@@ -10,59 +10,65 @@ const silhouettes:Record<number,string>={
   11:"M4 886L138 489L91 472L126 437L94 437L154 355L76 156L225 199Q250 163 305 150Q246 103 311 40Q365 10 350 140L410 144L593 40L581 277Q647 360 612 392L664 409L584 445L729 860L660 814L653 931L570 974H133L102 850Z"
 };
 const cache=new Map<number,Promise<HTMLCanvasElement>>();
+let spriteQueue:Promise<void>=Promise.resolve();
+const yieldFrame=()=>new Promise<void>(r=>setTimeout(r,0));
 export function renderSprite(id:number){
  const prev=cache.get(id);if(prev)return prev;
  const loading=new Promise<HTMLCanvasElement>((resolve,reject)=>{
   const img=new Image();
   img.onload=()=>{
-   const canvas=document.createElement("canvas"),scale=Math.min(1,480/img.height);
-   const w=canvas.width=Math.round(img.width*scale),h=canvas.height=Math.round(img.height*scale);
-   const ctx=canvas.getContext("2d")!;
-   ctx.save();
-   if(silhouettes[id]){
-     ctx.scale(w/img.width,h/img.height);ctx.clip(new Path2D(silhouettes[id]));
-     ctx.drawImage(img,0,0);
-   }else ctx.drawImage(img,0,0,w,h);
-   ctx.restore();
-   const frame=ctx.getImageData(0,0,w,h),d=frame.data;
-   if(!silhouettes[id]){
-    const seen=new Uint8Array(w*h),q=new Int32Array(w*h);
-    let tail=0;
-    function visit(n:number){
-      if(seen[n])return;seen[n]=1;
-      const k=n*4,r=d[k],g=d[k+1],b=d[k+2],v=Math.min(r,g,b);
-      if(id===20){
-        if(Math.abs(r-255)>12||Math.abs(g-229)>13||Math.abs(b-195)>17)return;
-      }else if(v<(id===1?229:222)||Math.max(r,g,b)-v>24)return;
-      q[tail++]=n;d[k+3]=0;
+   const job=async()=>{
+    await yieldFrame();
+    const canvas=document.createElement("canvas"),scale=Math.min(1,260/img.height);
+    const w=canvas.width=Math.max(1,Math.round(img.width*scale)),h=canvas.height=Math.max(1,Math.round(img.height*scale));
+    const ctx=canvas.getContext("2d",{willReadFrequently:true})!;
+    ctx.save();
+    if(silhouettes[id]){
+      ctx.scale(w/img.width,h/img.height);ctx.clip(new Path2D(silhouettes[id]));
+      ctx.drawImage(img,0,0);
+    }else ctx.drawImage(img,0,0,w,h);
+    ctx.restore();
+    const frame=ctx.getImageData(0,0,w,h),d=frame.data;
+    if(!silhouettes[id]){
+     const seen=new Uint8Array(w*h),q=new Int32Array(w*h);
+     let tail=0;
+     function visit(n:number){
+       if(seen[n])return;seen[n]=1;
+       const k=n*4,r=d[k],g=d[k+1],b=d[k+2],v=Math.min(r,g,b);
+       if(id===20){
+         if(Math.abs(r-255)>12||Math.abs(g-229)>13||Math.abs(b-195)>17)return;
+       }else if(v<(id===1?229:222)||Math.max(r,g,b)-v>24)return;
+       q[tail++]=n;d[k+3]=0;
+     }
+     for(let x=0;x<w;x++){visit(x);visit((h-1)*w+x)}
+     for(let y=0;y<h;y++){visit(y*w);visit(y*w+w-1)}
+     for(let j=0;j<tail;j++){
+       const n=q[j];
+       if(n%w)visit(n-1);if(n%w<w-1)visit(n+1);
+       if(n>=w)visit(n-w);if(n<w*(h-1))visit(n+w);
+     }
+     // Keep the main silhouette for the peach illustration, excluding scattered decorations.
+     if(id===20){
+       const main=new Uint8Array(w*h);
+       tail=0;
+       const add=(n:number)=>{if(n>=0&&n<w*h&&!main[n]&&d[n*4+3]){main[n]=1;q[tail++]=n}};
+       add(Math.floor(h*.55)*w+Math.floor(w*.5));
+       for(let j=0;j<tail;j++){const n=q[j];add(n-w);add(n+w);if(n%w)add(n-1);if(n%w<w-1)add(n+1)}
+       if(tail>w*h*.15)for(let n=0;n<w*h;n++)if(!main[n])d[n*4+3]=0;
+     }
+     ctx.putImageData(frame,0,0);
     }
-    for(let x=0;x<w;x++){visit(x);visit((h-1)*w+x)}
-    for(let y=0;y<h;y++){visit(y*w);visit(y*w+w-1)}
-    for(let j=0;j<tail;j++){
-      const n=q[j];
-      if(n%w)visit(n-1);if(n%w<w-1)visit(n+1);
-      if(n>=w)visit(n-w);if(n<w*(h-1))visit(n+w);
+    let x0=w,y0=h,x1=0,y1=0;
+    for(let n=0;n<w*h;n++)if(d[n*4+3]>90){
+      const x=n%w,y=Math.floor(n/w);
+      x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1)
     }
-    // Keep the main silhouette for the peach illustration, excluding scattered decorations.
-    if(id===20){
-      const main=new Uint8Array(w*h);
-      tail=0;
-      const add=(n:number)=>{if(n>=0&&n<w*h&&!main[n]&&d[n*4+3]){main[n]=1;q[tail++]=n}};
-      add(Math.floor(h*.55)*w+Math.floor(w*.5));
-      for(let j=0;j<tail;j++){const n=q[j];add(n-w);add(n+w);if(n%w)add(n-1);if(n%w<w-1)add(n+1)}
-      if(tail>w*h*.15)for(let n=0;n<w*h;n++)if(!main[n])d[n*4+3]=0;
-    }
-    ctx.putImageData(frame,0,0);
-   }
-   let x0=w,y0=h,x1=0,y1=0;
-   for(let n=0;n<w*h;n++)if(d[n*4+3]>90){
-     const x=n%w,y=Math.floor(n/w);
-     x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1)
-   }
-   const sprite=document.createElement("canvas");
-   sprite.width=Math.max(1,x1-x0+1);sprite.height=Math.max(1,y1-y0+1);
-   sprite.getContext("2d")!.drawImage(canvas,-x0,-y0);
-   resolve(sprite);
+    const sprite=document.createElement("canvas");
+    sprite.width=Math.max(1,x1-x0+1);sprite.height=Math.max(1,y1-y0+1);
+    sprite.getContext("2d")!.drawImage(canvas,-x0,-y0);
+    resolve(sprite);
+   };
+   spriteQueue=spriteQueue.then(job,job);
   };
   img.onerror=reject;
   img.src="/companions/"+id+([4,7].includes(id)?".jpg":".webp");

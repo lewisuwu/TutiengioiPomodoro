@@ -419,7 +419,8 @@ export function ExpandedVisuals({
       frames = 0,
       start = 0,
       streak = 0,
-      tier = 2;
+      tier = 2,
+      samples = 0;
     const sample = (t: number) => {
       if (!start || document.hidden || t - start > 5000) {
         start = t;
@@ -431,6 +432,8 @@ export function ExpandedVisuals({
         setAuto(tier);
         start = t;
         frames = 0;
+        samples++;
+        if (samples >= 3) return;
       }
       raf = requestAnimationFrame(sample);
     };
@@ -520,12 +523,15 @@ export function ExpandedVisuals({
       sec === null
         ? "Tĩnh Tâm Tiên Lộ"
         : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} · Tu luyện`;
-    if (link)
+    const glyph = sec === null ? "道" : "靜";
+    if (link && link.dataset.glyph !== glyph) {
+      link.dataset.glyph = glyph;
       link.href =
         "data:image/svg+xml," +
         encodeURIComponent(
-          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#142239"/><circle cx="32" cy="32" r="23" fill="none" stroke="#e7ca83" stroke-width="4"/><text x="32" y="44" text-anchor="middle" font-size="32" fill="#e7ca83">${sec === null ? "道" : "靜"}</text></svg>`,
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#142239"/><circle cx="32" cy="32" r="23" fill="none" stroke="#e7ca83" stroke-width="4"/><text x="32" y="44" text-anchor="middle" font-size="32" fill="#e7ca83">${glyph}</text></svg>`,
         );
+    }
   }, [clock, session]);
   return (
     <>

@@ -138,13 +138,17 @@ export function PointerPicker({owner,minutes,master}:{owner:string;minutes:numbe
  },[owner]);
  const status=useSyncExternalStore(cursorStatus.subscribe,cursorStatus.read,cursorStatus.empty);
  const [spark,toggle]=useState(()=>{try{return localStorage.getItem("spark."+owner)==="on"}catch{return false}});
+ const [collectionOpen,setCollectionOpen]=useState(false);
  return <section className="surface"><h2>Pháp khí con trỏ</h2><label>Kích thước <select value={scale} onChange={e=>{const next=e.target.value;setScale(next);try{localStorage.setItem("cursor-size."+owner,next)}catch{}applyPointer(owner,readPointerPref("pointer."+owner,chosen),minutes,master)}}>{[48,64,80].map(n=><option key={n} value={String(n)}>{n}</option>)}</select></label><label> Hiệu ứng click <select value={fx} onChange={e=>{const next=e.target.value;setFx(next);try{localStorage.setItem("cursor-fx."+owner,next)}catch{}applyPointer(owner,readPointerPref("pointer."+owner,chosen),minutes,master)}}>{["♥","✦","❀","off"].map(n=><option key={n} value={n}>{n}</option>)}</select></label><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi pháp khí hoặc chấm kim quang giữa bạn đồng hành là điểm bấm.</p>
  <div className="pointer-list">{cursors.map(c=><button type="button" key={c.id} aria-pressed={chosen===c.id} onClick={()=>{
  choose(c.id);try{localStorage.setItem("pointer."+owner,c.id)}catch{}applyPointer(owner,c.id,minutes,master);
  }}><i style={{backgroundImage:c.url||"none"}}>{!c.url?"↖":""}</i>{c.label}</button>)}</div>
  <details className="cursor-collection" onToggle={e=>{
-   if(e.currentTarget.open)preloadGallery(gallery.filter(c=>master||minutes>=c.at).map(c=>c.art),readPointerPref("cursor-size."+owner,"64"));
+   const open=e.currentTarget.open;
+   setCollectionOpen(open);
+   if(open)preloadGallery(gallery.filter(c=>master||minutes>=c.at).map(c=>c.art),readPointerPref("cursor-size."+owner,"64"));
  }}><summary>Con trỏ bạn đồng hành · {gallery.filter(c=>master||minutes>=c.at).length}/{gallery.length}</summary>
+ {collectionOpen && <>
  <div style={{minHeight:"1.6em"}} role="status" aria-live="polite">{status}</div>
  <p>Chọn một bạn đã mở để đồng hóa trực tiếp thành con trỏ chuột. Khung con trỏ 48–80 px · nhún và thả tim ngay khi nhấn chuột trái.</p>
  <div className="pointer-list" role="list">{gallery.map(c=>{
@@ -157,7 +161,8 @@ export function PointerPicker({owner,minutes,master}:{owner:string;minutes:numbe
      try{localStorage.setItem("pointer."+owner,c.art)}catch{cursorStatus.set("Không lưu được lựa chọn trên thiết bị này.")}
      applyPointer(owner,c.art,minutes,master);
    }}><CompanionSprite id={Number(c.art.slice(5))}/>{c.name}<small>{ready?(chosen===c.art?"Đang dùng":"Chọn"):"🔒 "+c.at/60+" giờ"}</small></button>
- })}</div></details>
+ })}</div></>}
+ </details>
  <label className="trail-toggle"><input type="checkbox" checked={spark} onChange={e=>{
  const v=e.target.checked;toggle(v);try{localStorage.setItem("spark."+owner,v?"on":"off")}catch{}applyPointer(owner,readPointerPref("pointer."+owner,chosen),minutes,master);
  }}/> Vệt tinh tú cho con trỏ pháp khí</label></section>

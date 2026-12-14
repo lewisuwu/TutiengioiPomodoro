@@ -1095,3 +1095,432 @@ dialog.ascension-dialog.realm-stage .is-realm-stage-card.is-revealed {
  background:linear-gradient(150deg,#192639,#101526 68%);
  border-color:var(--realm-accent);
 }
+
+/* ==========================================================================
+   V16.2.3 XIANXIA UPGRADE — SỔ TU LUYỆN, THANH LINH MẠCH, TIÊN ÂM CHÀO ĐẠO HỮU
+   ========================================================================== */
+
+/* 1. Sổ Tu Luyện (Cuốn Note) — High-contrast antique scroll immune to dark-theme cascade */
+[data-theme] .app-shell[data-land] .open-scroll{
+  position:relative;
+  background:linear-gradient(105deg,rgba(7,34,30,.96),rgba(14,54,48,.92) 55%,rgba(8,28,36,.96)),url('/images/realms/realm-1.webp') center 45%/cover!important;
+  color:#ffefb8!important;
+  border:1px solid #d4ae66!important;
+  box-shadow:inset 0 0 0 1px rgba(255,235,175,.22),0 6px 18px rgba(0,12,18,.32);
+  letter-spacing:.02em;
+}
+[data-theme] .app-shell[data-land] .open-scroll:hover{
+  border-color:#ffe094!important;
+  color:#fff8dc!important;
+  box-shadow:inset 0 0 0 1px rgba(255,235,175,.42),0 8px 22px rgba(212,174,102,.28);
+}
+
+[data-theme] .app-shell[data-land] dialog.day-scroll{
+  border:4px double #b68842!important;
+  border-radius:10px!important;
+  background:linear-gradient(90deg,#e5cda0 0%,#fdf4df 4.5%,#fff9ea 47%,#dfd0b0 49.5%,#d0bc95 50%,#dfd0b0 50.5%,#fff9ea 53%,#fdf4df 95.5%,#e5cda0 100%)!important;
+  color:#241407!important;
+  box-shadow:0 28px 80px rgba(0,0,0,.62),0 0 0 1px rgba(255,228,162,.45),inset 0 0 28px rgba(132,92,38,.16)!important;
+  color-scheme:light;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll::backdrop{
+  background:rgba(2,10,18,.76);
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll header{
+  position:relative;
+  padding:20px 28px 18px!important;
+  background:linear-gradient(100deg,rgba(4,24,22,.96) 0%,rgba(10,40,36,.84) 55%,rgba(5,20,28,.92) 100%),url('/images/realms/realm-1.webp') center 43%/cover!important;
+  border-bottom:2px solid #c99d50!important;
+  color:#ffefb8!important;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll header small{
+  display:inline-block;
+  color:#e4cb8e!important;
+  font-size:12px;
+  font-weight:700;
+  letter-spacing:.12em;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll header h2{
+  color:#fff4ce!important;
+  font-size:28px!important;
+  margin:4px 0 4px!important;
+  letter-spacing:.03em;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll header h2::before{
+  content:"❖ ";
+  color:#f0c46c!important;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll header p{
+  color:#d9ebe4!important;
+  font-size:14px!important;
+  margin:0!important;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll header button{
+  float:right;
+  width:38px;
+  height:38px;
+  border:1.5px solid #f4d38c!important;
+  background:linear-gradient(180deg,#aa3324,#7e1f15)!important;
+  color:#fff8e6!important;
+  border-radius:8px;
+  font-size:22px;
+  line-height:1;
+  box-shadow:0 3px 10px rgba(0,0,0,.35);
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll header button:hover{
+  background:linear-gradient(180deg,#c13c2b,#922419)!important;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll .leaves{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll .leaves section{
+  padding:22px 28px!important;
+  min-width:0;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll .leaves h3{
+  color:#8c2216!important;
+  font-size:18px!important;
+  font-weight:700!important;
+  padding-bottom:8px;
+  margin:0 0 12px!important;
+  border-bottom:1.5px solid rgba(156,98,38,.36);
+  letter-spacing:.02em;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll .leaves p{
+  color:#38200c!important;
+  font-size:14px!important;
+  font-weight:600;
+  padding:5px 9px;
+  margin:0 0 6px!important;
+  border-radius:6px;
+  background:rgba(164,122,52,.13);
+  border-left:3px solid #9c3424;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll textarea{
+  display:block;
+  width:100%;
+  min-height:160px;
+  padding:0 6px!important;
+  margin:10px 0 8px!important;
+  background:repeating-linear-gradient(transparent 0 29px,rgba(146,104,48,.48) 29px 30px)!important;
+  color:#231307!important;
+  font:600 16px/30px var(--font-serif),Georgia,serif!important;
+  caret-color:#8c2216;
+  outline:none;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll textarea::placeholder{
+  color:#6c4e30!important;
+  opacity:1!important;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-session-row{
+  padding:6px 0;
+  border-bottom:1px dashed rgba(146,104,48,.35);
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-session-row span{
+  color:#2c1808!important;
+  font-weight:600;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll select{
+  background:#fff6df!important;
+  color:#3b200a!important;
+  border:1.5px solid #b68842!important;
+  border-radius:6px;
+  padding:5px 8px;
+  font-weight:600;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll [role="alert"]{
+  margin:0 28px 12px!important;
+  padding:9px 12px;
+  border-radius:6px;
+  background:#fde8e4;
+  border:1px solid #b53426;
+  color:#7a1810!important;
+  font-weight:600;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll footer{
+  background:linear-gradient(180deg,#efe0bd,#e4cea0)!important;
+  padding:15px 28px!important;
+  border-top:2px solid #c39a54!important;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll footer span{
+  color:#2c1808!important;
+  font-weight:700!important;
+  font-size:14px!important;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll footer button{
+  background:linear-gradient(180deg,#a62c1e,#7b1c12)!important;
+  color:#fff5d6!important;
+  padding:10px 20px!important;
+  border:2px solid #e7be73!important;
+  border-radius:7px!important;
+  font-weight:700!important;
+  letter-spacing:.02em;
+  box-shadow:0 4px 12px rgba(96,24,14,.28);
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll footer button:disabled{
+  background:#d2bc93!important;
+  color:#4e341c!important;
+  border-color:#a5844e!important;
+  opacity:1!important;
+  box-shadow:none;
+  cursor:not-allowed;
+}
+@media(max-width:620px){
+  [data-theme] .app-shell[data-land] dialog.day-scroll .leaves{grid-template-columns:1fr}
+  [data-theme] .app-shell[data-land] dialog.day-scroll{background:#fdf4df!important}
+  [data-theme] .app-shell[data-land] dialog.day-scroll header,
+  [data-theme] .app-shell[data-land] dialog.day-scroll .leaves section,
+  [data-theme] .app-shell[data-land] dialog.day-scroll footer{padding-inline:16px!important}
+}
+
+/* 2. Epic Xianxia Meridian Progress Bar (Thanh Linh Mạch Tu Vi) — Flush Alignment & 8-Theme Harmony */
+[data-theme] .app-shell[data-land] .status-command-card .exp-ribbon-box{
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  gap:10px;
+  padding:14px 18px!important;
+  border-radius:14px!important;
+  border:1.5px solid var(--rim,rgba(232,194,108,.62))!important;
+  position:relative;
+  overflow:hidden;
+}
+[data-theme] .app-shell[data-land] .status-command-card .exp-ribbon-box::before{
+  inset:0;
+  border-radius:inherit;
+  background:
+    linear-gradient(90deg,var(--rim,#f4cf7a),transparent) top left/28px 2px no-repeat,
+    linear-gradient(180deg,var(--rim,#f4cf7a),transparent) top left/2px 18px no-repeat,
+    linear-gradient(270deg,var(--rim,#f4cf7a),transparent) top right/28px 2px no-repeat,
+    linear-gradient(180deg,var(--rim,#f4cf7a),transparent) top right/2px 18px no-repeat,
+    linear-gradient(90deg,var(--rim,#f4cf7a),transparent) bottom left/28px 2px no-repeat,
+    linear-gradient(0deg,var(--rim,#f4cf7a),transparent) bottom left/2px 18px no-repeat,
+    linear-gradient(270deg,var(--rim,#f4cf7a),transparent) bottom right/28px 2px no-repeat,
+    linear-gradient(0deg,var(--rim,#f4cf7a),transparent) bottom right/2px 18px no-repeat;
+  opacity:.9;
+}
+[data-theme] .app-shell[data-land] .status-command-card .exp-ribbon-box::after{
+  display:none;
+}
+[data-theme] .app-shell[data-land] .exp-ribbon-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  width:100%;
+  margin:0;
+}
+[data-theme] .app-shell[data-land] .exp-ribbon-target{
+  display:inline-flex;
+  align-items:center;
+  gap:9px;
+  min-width:0;
+  font-family:var(--font-serif),Georgia,serif;
+  font-size:.94rem;
+  font-weight:700;
+  letter-spacing:.015em;
+}
+[data-theme] .app-shell[data-land] .exp-ribbon-pct{
+  flex-shrink:0;
+  padding:2px 10px;
+  border-radius:999px;
+  font-size:.78rem;
+  font-weight:800;
+  line-height:1.45;
+  letter-spacing:.03em;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .exp-ribbon-pct{
+  background:var(--bg-surface-alt)!important;
+  border:1px solid var(--border-strong)!important;
+  color:var(--text-primary)!important;
+  box-shadow:none;
+}
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .exp-ribbon-pct{
+  background:linear-gradient(180deg,rgba(255,214,108,.22),rgba(180,126,32,.14))!important;
+  border:1px solid rgba(255,216,118,.58)!important;
+  color:#ffebb0!important;
+}
+[data-theme] .app-shell[data-land] .exp-ribbon-box.is-ready .exp-ribbon-pct{
+  background:linear-gradient(135deg,#fff0b4,#f4b938)!important;
+  color:#1c1103!important;
+  border-color:#ffe598!important;
+}
+[data-theme] .app-shell[data-land] .exp-ribbon-bar-row{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  width:100%;
+  margin:0;
+}
+[data-theme] .app-shell[data-land] .progress-track.progress-track-meridian{
+  height:16px!important;
+  border-radius:999px;
+  padding:2px;
+  background:linear-gradient(180deg,#040b15,#0c1c30 56%,#071222)!important;
+  border:1.5px solid rgba(226,190,108,.48)!important;
+  box-shadow:inset 0 2px 6px rgba(0,0,0,.78),0 1px 0 rgba(255,240,196,.16)!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .progress-track.progress-track-meridian{
+  background:linear-gradient(180deg,#261b12,#38281c 56%,#21160e)!important;
+  border-color:rgba(164,116,46,.72)!important;
+}
+[data-theme] .app-shell[data-land] .meridian-ticks{
+  inset:2px 0;
+}
+[data-theme] .app-shell[data-land] .meridian-ticks span{
+  width:1.5px;
+  background:linear-gradient(180deg,rgba(255,232,168,.15),rgba(255,232,168,.65),rgba(255,232,168,.15));
+}
+[data-theme] .app-shell[data-land] .progress-track-meridian .progress-fill{
+  background:linear-gradient(90deg,#117a6b 0%,#28c7a7 42%,#8cf5d8 78%,#fff1b8 100%)!important;
+  box-shadow:0 0 12px rgba(76,228,196,.55),inset 0 1px 1px rgba(255,255,255,.72)!important;
+}
+[data-theme] .app-shell[data-land] .progress-track-meridian .progress-fill.ready{
+  background:linear-gradient(90deg,#d97706 0%,#f59e0b 40%,#fde047 80%,#fffbeb 100%)!important;
+  box-shadow:0 0 16px rgba(251,191,36,.72),inset 0 1px 1px rgba(255,255,255,.85)!important;
+}
+[data-theme] .app-shell[data-land] .progress-track-meridian .progress-fill-flow::before{
+  width:45%;
+  background:linear-gradient(105deg,transparent,rgba(255,255,255,.55),transparent);
+  background-size:auto;
+  animation:meridianGlintSlide 2.6s ease-in-out infinite;
+}
+[data-theme] .app-shell[data-land] .progress-track-meridian .progress-fill-flow::after{
+  display:none;
+}
+@keyframes meridianGlintSlide{
+  0%{transform:translateX(-120%)}
+  60%,100%{transform:translateX(340%)}
+}
+[data-theme] .app-shell[data-land] .progress-track-meridian .progress-fill-orb{
+  right:-6px;
+  width:14px;
+  height:14px;
+  background:radial-gradient(circle,#fff 0%,#e0fff7 42%,#38e5c5 74%,transparent 100%);
+  box-shadow:0 0 8px #fff,0 0 14px rgba(56,229,197,.85);
+}
+[data-theme] .app-shell[data-land] .exp-breakthrough-btn{
+  height:34px;
+  padding:0 14px!important;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  border-radius:9px!important;
+  border:1.5px solid rgba(236,198,112,.72)!important;
+  background:linear-gradient(180deg,#183452,#0d1f36)!important;
+  color:#ffefb8!important;
+  font-size:.82rem;
+  font-weight:700;
+  white-space:nowrap;
+}
+[data-theme] .app-shell[data-land] .exp-breakthrough-btn:hover{
+  background:linear-gradient(180deg,#21476e,#122b49)!important;
+  border-color:#ffe394!important;
+}
+[data-theme] .app-shell[data-land] .exp-breakthrough-btn.btn-gold{
+  background:linear-gradient(135deg,#fff0a8 0%,#f0b53a 52%,#cc7a14 100%)!important;
+  color:#1c1002!important;
+  border-color:#fff2c2!important;
+}
+[data-theme] .app-shell[data-land] .exp-ribbon-footer{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:12px;
+  width:100%;
+  margin:0;
+  padding-top:2px;
+  border-top:1px solid rgba(224,188,108,.2);
+  font-size:.77rem;
+  line-height:1.4;
+}
+[data-theme] .app-shell[data-land] .exp-ribbon-rem{
+  font-weight:600;
+  min-width:0;
+}
+[data-theme] .app-shell[data-land] .exp-ribbon-numbers{
+  display:inline-flex;
+  align-items:baseline;
+  justify-content:flex-end;
+  gap:4px;
+  flex-shrink:0;
+  font-size:.78rem;
+  font-variant-numeric:tabular-nums;
+}
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .exp-ribbon-cur{
+  color:#7ef5dc!important;
+}
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .exp-ribbon-unit{
+  color:#ffdf8c!important;
+}
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .exp-ribbon-rem{
+  color:#d7e4ec!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .exp-ribbon-cur{
+  color:#155e4c!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .exp-ribbon-unit{
+  color:#7c4d0e!important;
+}
+:is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .exp-ribbon-rem{
+  color:var(--text-secondary)!important;
+}
+
+/* 3. Tiên Âm Chào Đạo Hữu Popup (/daohuu.mp3) — Imperial Xianxia Banner on All 8 Themes */
+[data-theme] .top-translation-popup{
+  background:linear-gradient(145deg,rgba(8,22,34,.97),rgba(14,34,46,.97))!important;
+  border:2px solid #d9b060!important;
+  border-radius:14px!important;
+  box-shadow:0 20px 54px rgba(0,0,0,.52),inset 0 0 0 1px rgba(255,236,184,.24)!important;
+  padding:14px 18px!important;
+  color:#f7eed9!important;
+  z-index:85;
+}
+[data-theme] .top-translation-seal{
+  width:42px;
+  height:42px;
+  border-radius:9px;
+  flex-shrink:0;
+  display:grid;
+  place-items:center;
+  background:linear-gradient(180deg,#a62c1e,#741b11);
+  border:1.5px solid #f0cb78;
+  color:#fff3cc;
+  font-family:var(--font-serif),Georgia,serif;
+  font-size:1.3rem;
+  font-weight:700;
+  box-shadow:0 4px 12px rgba(0,0,0,.35);
+}
+[data-theme] .top-translation-kicker{
+  font-size:.68rem;
+  font-weight:700;
+  letter-spacing:.14em;
+  color:#f0ca76!important;
+  text-transform:uppercase;
+}
+[data-theme] .top-translation-quote{
+  color:#fff1c4!important;
+  font-size:1.12rem!important;
+}
+[data-theme] .top-translation-meaning{
+  color:#dceae5!important;
+  font-size:.86rem!important;
+}
+[data-theme] .top-translation-progress{
+  color:#b6cdc8!important;
+}
+[data-theme] .top-translation-popup .btn-secondary{
+  background:#15364a!important;
+  color:#fff2cc!important;
+  border:1px solid #cfa658!important;
+}
+[data-theme] .top-translation-popup .btn-ghost{
+  color:#f5ebd4!important;
+}
+

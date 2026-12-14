@@ -254,6 +254,12 @@ export function TuTienApp() {
     }
   }, []);
 
+  const lastWorldSigRef = React.useRef("");
+  const lastUserSigRef = React.useRef("");
+  const lastSessionSigRef = React.useRef("");
+  const lastRecentSigRef = React.useRef("");
+  const lastTasksSigRef = React.useRef("");
+
   const fetchWorld = useCallback(async () => {
     if (worldFetchInFlightRef.current) return;
     worldFetchInFlightRef.current = true;
@@ -264,7 +270,11 @@ export function TuTienApp() {
       });
       if (res.ok) {
         const data = await res.json();
-        setWorld(data);
+        const sig = JSON.stringify(data);
+        if (sig !== lastWorldSigRef.current) {
+          lastWorldSigRef.current = sig;
+          setWorld(data);
+        }
       }
     } catch {
       // ignore transient errors
@@ -318,6 +328,10 @@ export function TuTienApp() {
 
         if (!meRes.ok && meRes.status !== 401) return;
         if (!meData?.user) {
+          lastUserSigRef.current = "";
+          lastSessionSigRef.current = "";
+          lastRecentSigRef.current = "";
+          lastTasksSigRef.current = "";
           setUser(null);
           setActiveSession(null);
           setRecentSessions([]);
@@ -325,9 +339,27 @@ export function TuTienApp() {
           return;
         }
 
-        if (readVersion===profileReadVersion.current && !profileWrites.current) setUser(meData.user);
-        if (epoch === sessionEpoch.current && !miniActionBusyRef.current) setActiveSession(meData.activeSession || null);
-        setRecentSessions(meData.recentSessions || []);
+        if (readVersion===profileReadVersion.current && !profileWrites.current) {
+          const userSig = JSON.stringify(meData.user);
+          if (userSig !== lastUserSigRef.current) {
+            lastUserSigRef.current = userSig;
+            setUser(meData.user);
+          }
+        }
+        if (epoch === sessionEpoch.current && !miniActionBusyRef.current) {
+          const nextSess = meData.activeSession || null;
+          const sessSig = JSON.stringify(nextSess);
+          if (sessSig !== lastSessionSigRef.current) {
+            lastSessionSigRef.current = sessSig;
+            setActiveSession(nextSess);
+          }
+        }
+        const nextRecent = meData.recentSessions || [];
+        const recentSig = JSON.stringify(nextRecent);
+        if (recentSig !== lastRecentSigRef.current) {
+          lastRecentSigRef.current = recentSig;
+          setRecentSessions(nextRecent);
+        }
 
         // Fire tasks in background with cache: "no-store" so task edits always stay fresh
         void fetch("/api/tasks", {
@@ -336,7 +368,13 @@ export function TuTienApp() {
         })
           .then((r) => (r.ok ? r.json() : null))
           .then((tData) => {
-            if (tData?.tasks) setTasks(tData.tasks);
+            if (tData?.tasks) {
+              const tasksSig = JSON.stringify(tData.tasks);
+              if (tasksSig !== lastTasksSigRef.current) {
+                lastTasksSigRef.current = tasksSig;
+                setTasks(tData.tasks);
+              }
+            }
           })
           .catch(() => {});
       } catch {
@@ -467,15 +505,38 @@ export function TuTienApp() {
     return () => clearTimeout(t);
   }, [truyenAmBanner]);
 
+  const [welcomeAudioBlocked, setWelcomeAudioBlocked] = useState(false);
+
+  useEffect(() => {
+    if (!showWelcomeBanner || !welcomeAudioBlocked) return;
+    const dur = DAOHUU_SUBTITLES[welcomeLineIdx]?.durationMs ?? 3800;
+    const t = setTimeout(() => {
+      if (welcomeLineIdx + 1 < DAOHUU_SUBTITLES.length) {
+        setWelcomeLineIdx((prev) => prev + 1);
+      } else {
+        setShowWelcomeBanner(false);
+        setWelcomeAudioBlocked(false);
+      }
+    }, dur);
+    return () => clearTimeout(t);
+  }, [showWelcomeBanner, welcomeAudioBlocked, welcomeLineIdx]);
+
   function startWelcomeAudioAndSubtitles(){
+    setWelcomeLineIdx(0);
+    setWelcomeAudioBlocked(false);
+    setShowWelcomeBanner(true);
     const audio = welcomeAudioRef.current;
-    if (!audio) return;
+    if (!audio) {
+      setWelcomeAudioBlocked(true);
+      return;
+    }
     audio.pause();
     audio.currentTime = 0;
-    audio.volume = .35;
-    setWelcomeLineIdx(0);
+    audio.volume = .42;
     void audio.play().catch(error=>{
-      if(error.name!=="AbortError") notify("Không phát được lời chào. Hãy kiểm tra quyền âm thanh.");
+      if(error.name!=="AbortError") {
+        setWelcomeAudioBlocked(true);
+      }
     });
   }
 
@@ -590,14 +651,14 @@ export function TuTienApp() {
     const timer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       void pollBroadcast();
-    }, 2500);
+    }, 5000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
   }, [currentUserId, pipOpen, fetchWorld]);
 
-  // Đồng bộ Tu Tiên Giới realtime mỗi 4 giây + đồng bộ trạng thái cá nhân mỗi 10 giây + tự làm mới tức thì khi quay lại tab / online / đổi ở tab khác
+  // Đồng bộ Tu Tiên Giới realtime mỗi 12 giây + đồng bộ trạng thái cá nhân mỗi 30 giây + tự làm mới tức thì khi quay lại tab / online / đổi ở tab khác
   useEffect(() => {
     if (!currentUserId || pipOpen) return;
     let lastFocusSyncAt = 0;
@@ -619,13 +680,13 @@ export function TuTienApp() {
     const worldTimer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       void fetchWorld();
-    }, 4000);
+    }, 12000);
 
     const profileTimer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       if (Object.keys(pendingPatchRef.current).length > 0) return;
       void fetchAll(false);
-    }, 10000);
+    }, 30000);
 
     const onVisibility = () => {
       if (typeof document !== "undefined" && !document.hidden) {
@@ -1416,11 +1477,20 @@ export function TuTienApp() {
                       </button>
                     )}
                   </div>
-                  <div className="exp-ribbon-numbers font-mono">
-                    <strong className="exp-ribbon-cur">{user.currentExp.toLocaleString("vi-VN")}</strong>
-                    <span className="exp-ribbon-sep"> / </span>
-                    <span className="exp-ribbon-req">{nextReq.toLocaleString("vi-VN")}</span>
-                    <span className="exp-ribbon-unit"> Linh Khí</span>
+                  <div className="exp-ribbon-footer">
+                    <span className="exp-ribbon-rem">
+                      {!user.nextRealm
+                        ? "✦ Đỉnh phong Tiên Giới"
+                        : user.canBreakthrough
+                        ? "✦ Đủ Linh Khí · Sẵn sàng Độ Kiếp"
+                        : `Còn ${Math.max(0, nextReq - user.currentExp).toLocaleString("vi-VN")} Linh Khí`}
+                    </span>
+                    <div className="exp-ribbon-numbers font-mono">
+                      <strong className="exp-ribbon-cur">{user.currentExp.toLocaleString("vi-VN")}</strong>
+                      <span className="exp-ribbon-sep">/</span>
+                      <span className="exp-ribbon-req">{nextReq.toLocaleString("vi-VN")}</span>
+                      <span className="exp-ribbon-unit">Linh Khí</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1639,7 +1709,9 @@ export function TuTienApp() {
 
         {showWelcomeBanner && (
           <div className="top-translation-popup" role="status" aria-live="polite">
+            <div className="top-translation-seal" aria-hidden="true">道</div>
             <div key={welcomeLineIdx} className="top-translation-body">
+              <div className="top-translation-kicker">✦ TIÊN ÂM CHÀO ĐẠO HỮU ✦</div>
               <div className="top-translation-quote">
                 “{DAOHUU_SUBTITLES[welcomeLineIdx]?.original}”
               </div>
@@ -1651,6 +1723,18 @@ export function TuTienApp() {
               </div>
             </div>
             <div className="row-wrap" style={{ gap: 6, flexShrink: 0 }}>
+              {welcomeAudioBlocked && (
+                <button
+                  type="button"
+                  className="btn btn-gold btn-sm"
+                  style={{ padding: "5px 10px" }}
+                  onClick={() => startWelcomeAudioAndSubtitles()}
+                  id="btn-popup-play-audio"
+                  title="Phát âm thanh chào mừng"
+                >
+                  Nghe
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -1672,6 +1756,7 @@ export function TuTienApp() {
                   if (welcomeAudioRef.current) {
                     welcomeAudioRef.current.pause();
                   }
+                  setWelcomeAudioBlocked(false);
                   setShowWelcomeBanner(false);
                 }}
                 title="Đóng"
@@ -1911,9 +1996,10 @@ export function TuTienApp() {
       )}
       <audio
         ref={welcomeAudioRef}
-        onPlaying={()=>setShowWelcomeBanner(true)}
-        onEnded={()=>setShowWelcomeBanner(false)}
-        preload="none"
+        src={DEFAULT_TRACKS[0].url}
+        onPlaying={()=>{setWelcomeAudioBlocked(false);setShowWelcomeBanner(true)}}
+        onEnded={()=>{setWelcomeAudioBlocked(false);setShowWelcomeBanner(false)}}
+        preload="metadata"
         playsInline
         onTimeUpdate={(e) => {
           const audio = e.currentTarget;
@@ -1941,10 +2027,7 @@ export function TuTienApp() {
           }
           setWelcomeLineIdx((prev) => (prev === nextIdx ? prev : nextIdx));
         }}
-      >
-        <source src={DEFAULT_TRACKS[0].url} type="audio/mpeg"/>
-        <source src="/lewis-welcome.mp3" type="audio/mpeg"/>
-      </audio>
+      />
       {pageContent}
       {gateOverlay}
     </>

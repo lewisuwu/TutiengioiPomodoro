@@ -291,7 +291,6 @@ button {
   left: -18%;
   right: -18%;
   border-radius: 50%;
-  filter: blur(42px);
   pointer-events: none;
   will-change: transform;
 }
@@ -385,8 +384,6 @@ button {
   width: 100%;
   overflow: visible;
   border-bottom: 1px solid var(--border-subtle);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 
 .hero-backdrop::after {

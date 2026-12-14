@@ -17,7 +17,7 @@ interface AuthGateProps {
 }
 
 export function AuthGate({ onAuthenticated }: AuthGateProps) {
-  const [greeting,setGreeting] = useState(()=>{try{return localStorage.getItem("tienlo:greeting")==="yes"}catch{return false}});
+  const [greeting,setGreeting] = useState(()=>{try{return localStorage.getItem("tienlo:greeting")!=="no"}catch{return true}});
   const [tab, setTab] = useState<"register" | "login" | "recover">("register");
   const [sects, setSects] = useState<SectSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -230,7 +230,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => onAuthenticated()}
+                  onClick={() => onAuthenticated(undefined, true)}
                   id="btn-enter-dongphu"
                 >
                   <Sparkles size={16} />
