@@ -5819,24 +5819,13 @@ html.magic-pointer body select{cursor:pointer!important}
 html.pal-cursor,html.pal-cursor body,html.pal-cursor body *:not(input,textarea,select,[contenteditable=true],:disabled),
 html.pal-cursor dialog,html.pal-cursor dialog *:not(input,textarea,select,[contenteditable=true],:disabled),
 html.pal-cursor ::backdrop{cursor:var(--pal-cursor),auto!important}
-html.pal-cursor-overlay,html.pal-cursor-overlay body,html.pal-cursor-overlay body *:not(input,textarea,select,[contenteditable=true],:disabled),
-html.pal-cursor-overlay dialog,html.pal-cursor-overlay dialog *:not(input,textarea,select,[contenteditable=true],:disabled),
-html.pal-cursor-overlay ::backdrop{cursor:none!important}
-html.pal-cursor :is(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true]),
-html.pal-cursor-overlay :is(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true]){cursor:text!important}
-html.pal-cursor select,html.pal-cursor-overlay select{cursor:pointer!important}
-html.pal-cursor :disabled,html.pal-cursor-overlay :disabled{cursor:not-allowed!important}
+html.pal-cursor :is(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true]){cursor:text!important}
+html.pal-cursor select{cursor:pointer!important}
+html.pal-cursor :disabled{cursor:not-allowed!important}
 }
-.pal-cursor-outer{position:fixed;left:0;top:0;margin:0;padding:0;border:0;background:transparent;overflow:visible;z-index:2147483647;pointer-events:none!important;user-select:none;contain:layout style;will-change:transform;transition:none!important;opacity:0;transform:translate3d(-9999px,-9999px,0)}
-.pal-cursor-outer[data-visible="1"]{opacity:1}
-.pal-cursor-outer::backdrop{display:none}
-.pal-cursor-bob{width:100%;height:100%;pointer-events:none!important;will-change:transform;animation:pal-cursor-bob 1.55s ease-in-out infinite}
-.pal-cursor-outer[data-visible="0"] .pal-cursor-bob{animation-play-state:paused}
-.pal-cursor-img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none!important;user-select:none;transform-origin:50% 50%;transform:scale(var(--pal-visual-scale,1.12))}
-@keyframes pal-cursor-bob{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(0,var(--pal-bob-amp,-3.5px),0)}}
-@media(prefers-reduced-motion:reduce){.pal-cursor-bob{animation:none!important}}
 .pointer-list button .companion-sprite,.friends16 button .companion-sprite{pointer-events:none}
 .pal-click-fx{position:fixed;z-index:2147483647;pointer-events:none;user-select:none;font-style:normal;font-weight:700;font-size:19px;line-height:1;color:#ff84b5;text-shadow:0 1px 6px rgba(255,255,255,.85),0 1px 3px rgba(10,18,32,.55);will-change:transform,opacity}
+.pal-click-ring{position:fixed;z-index:2147483646;pointer-events:none;user-select:none;width:26px;height:26px;border-radius:50%;border:2px solid #f7d98c;box-shadow:0 0 8px rgba(247,217,140,.55);will-change:transform,opacity}
 .cursor-pal,.pal-love{position:fixed;z-index:2147483647;pointer-events:none;transform-origin:50% 85%;filter:drop-shadow(0 2px 4px #14203880)}
 
 /* Bát cảnh are different art directions, not recolours. Shared contrast guard
