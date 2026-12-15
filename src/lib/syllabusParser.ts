@@ -1,3 +1,6 @@
+import type { TranscriptImportRow } from "@/lib/transcriptParser";
+import { normalizeSemesterLabel, type UitCourseRecord } from "@/lib/uitGpaEngine";
+
 export interface ParsedSyllabusComponent {
   name: string;
   weight: number;
@@ -47,14 +50,15 @@ export function canonicalComponentKey(name: string): string {
  * when a course has dual sections (e.g. IT001.R11 = 3 TC LT, IT001.R11.1 = 1 TC TH).
  */
 export function detectUitSectionKind(
-  course: { courseCode: string; classCode?: string | null; credits: number },
-  allCourses: Array<{ courseCode: string; classCode?: string | null; credits: number }>
+  course: { courseCode: string; classCode?: string | null; credits: number; name?: string | null },
+  allCourses: Array<{ courseCode: string; classCode?: string | null; credits: number; name?: string | null }>
 ): "LT" | "TH" | null {
   const code = String(course.courseCode || "").trim().toUpperCase();
   if (!code) return null;
   const cls = String(course.classCode || "").trim().toUpperCase();
+  const nameFold = foldVi(String(course.name || ""));
   // Explicit UIT lab section suffix like IT001.R11.1, IT001.Q11.2, CS112.O21.HTCL.1
-  const hasLabSuffix = /\.\d+$/.test(cls);
+  const hasLabSuffix = /\.\d+$/.test(cls) || /\(th\)|thuc hanh/.test(nameFold);
   const siblings = allCourses.filter((c) => String(c.courseCode || "").trim().toUpperCase() === code);
   if (siblings.length <= 1) {
     return hasLabSuffix ? "TH" : null;
@@ -70,6 +74,159 @@ export function detectUitSectionKind(
     }
   }
   return cls ? "LT" : null;
+}
+
+export interface ImportBatchReconcileResult {
+  rows: TranscriptImportRow[];
+  inferredSemester: string;
+  mergedPairsCount: number;
+  alignedWithExistingCount: number;
+}
+
+const SCORE_KEYS = ["qt", "gk", "th", "da", "ck", "total10"] as const;
+
+function hasAnyScore(row: TranscriptImportRow): boolean {
+  return SCORE_KEYS.some((k) => row[k] != null);
+}
+
+/**
+ * Reconciles a multi-image SAFE MERGE import batch (e.g. Bảng điểm + TKB):
+ * 1. Infers explicit semester from sibling rows in the same batch for "HK hiện tại" rows.
+ * 2. Merges complementary (Grades without classCode + single TKB with classCode) rows
+ *    for the same course & semester, while strictly keeping dual LT/TH sections separate.
+ * 3. Aligns incoming score-only rows (no classCode) with a single existing TKB course
+ *    of the same courseCode & semester so SAFE MERGE merges scores cleanly without blocking Save.
+ */
+export function reconcileImportBatchRows(
+  incomingRows: TranscriptImportRow[],
+  existingCourses: Pick<UitCourseRecord, "courseCode" | "classCode" | "semester" | "credits">[],
+  fallbackSemester: string
+): ImportBatchReconcileResult {
+  // Step 1: Infer explicit semester from batch if any row already carries one
+  let batchExplicitSem = "";
+  for (const r of incomingRows) {
+    const norm = normalizeSemesterLabel(r.semester);
+    if (norm) {
+      batchExplicitSem = norm;
+      break;
+    }
+  }
+  const inferredSemester = batchExplicitSem || normalizeSemesterLabel(fallbackSemester) || fallbackSemester.trim() || "HK1 2026-2027";
+
+  const withSem: TranscriptImportRow[] = incomingRows.map((row) => {
+    const rawSem = String(row.semester || "").trim();
+    const norm = normalizeSemesterLabel(rawSem);
+    if (!norm || /^hk\s*hi[eệ]n\s*t[ạa]i$/i.test(rawSem)) {
+      return { ...row, semester: inferredSemester };
+    }
+    return { ...row, semester: norm };
+  });
+
+  // Step 2: Merge complementary (score-only without classCode) + (single TKB row with classCode) inside the same batch
+  const groups = new Map<string, number[]>();
+  withSem.forEach((row, idx) => {
+    const key = `${row.courseCode.trim().toUpperCase()}::${normalizeSemesterLabel(row.semester) || row.semester.trim()}`;
+    const list = groups.get(key) ?? [];
+    list.push(idx);
+    groups.set(key, list);
+  });
+
+  const droppedIndices = new Set<number>();
+  const working = withSem.map((r) => ({ ...r }));
+  let mergedPairsCount = 0;
+
+  for (const indices of groups.values()) {
+    if (indices.length < 2) continue;
+    const withCls = indices.filter((i) => Boolean(working[i].classCode?.trim()));
+    const withoutCls = indices.filter((i) => !working[i].classCode?.trim());
+
+    // Only merge when there is exactly ONE TKB classCode row (never merge dual LT/TH courses!)
+    if (withCls.length === 1 && withoutCls.length >= 1) {
+      const targetIdx = withCls[0];
+      const target = working[targetIdx];
+
+      for (const srcIdx of withoutCls) {
+        const src = working[srcIdx];
+        const creditsCompatible =
+          target.credits === src.credits || target.credits <= 0 || src.credits <= 0;
+        if (!creditsCompatible) continue;
+
+        // Check score conflict (if both have different non-null scores on the same column, do NOT auto-merge)
+        const hasConflict = SCORE_KEYS.some(
+          (k) => target[k] != null && src[k] != null && target[k] !== src[k]
+        );
+        if (hasConflict) continue;
+
+        const merged: TranscriptImportRow = {
+          ...target,
+          credits: target.credits > 0 ? target.credits : src.credits,
+          name: target.name.length >= src.name.length ? target.name : src.name,
+          qt: target.qt ?? src.qt,
+          gk: target.gk ?? src.gk,
+          th: target.th ?? src.th,
+          da: target.da ?? src.da,
+          ck: target.ck ?? src.ck,
+          total10: target.total10 ?? src.total10,
+          specialGrade: target.specialGrade ?? src.specialGrade,
+          excludedFromGpa: Boolean(target.excludedFromGpa || src.excludedFromGpa),
+          recognizedCredits: target.recognizedCredits ?? src.recognizedCredits,
+          weights: target.weights ?? src.weights,
+          matchedCalendar: Boolean(target.matchedCalendar || src.matchedCalendar),
+          status:
+            src.status === "official" || target.status === "official"
+              ? "official"
+              : hasAnyScore(src) || hasAnyScore(target)
+                ? "projected"
+                : target.status,
+          sourceImage:
+            target.sourceImage === src.sourceImage
+              ? `${target.sourceImage} (Gộp TKB + Điểm)`
+              : `${target.sourceImage} + ${src.sourceImage}`,
+        };
+        working[targetIdx] = merged;
+        droppedIndices.add(srcIdx);
+        mergedPairsCount += 1;
+      }
+    }
+  }
+
+  // Step 3: Align remaining score-only rows (no classCode) with a SINGLE existing TKB course in existingCourses
+  let alignedWithExistingCount = 0;
+  const finalRows: TranscriptImportRow[] = [];
+  working.forEach((row, idx) => {
+    if (droppedIndices.has(idx)) return;
+    if (!row.classCode?.trim()) {
+      const codeUpper = row.courseCode.trim().toUpperCase();
+      const rowSem = normalizeSemesterLabel(row.semester) || row.semester.trim();
+      const matchingExisting = existingCourses.filter((ex) => {
+        if (ex.courseCode.trim().toUpperCase() !== codeUpper) return false;
+        const exSem = normalizeSemesterLabel(ex.semester, inferredSemester) || ex.semester.trim();
+        return exSem === rowSem;
+      });
+      if (
+        matchingExisting.length === 1 &&
+        matchingExisting[0].classCode?.trim() &&
+        (row.credits <= 0 || row.credits === matchingExisting[0].credits)
+      ) {
+        finalRows.push({
+          ...row,
+          classCode: matchingExisting[0].classCode,
+          credits: row.credits > 0 ? row.credits : matchingExisting[0].credits,
+          matchedCalendar: true,
+        });
+        alignedWithExistingCount += 1;
+        return;
+      }
+    }
+    finalRows.push(row);
+  });
+
+  return {
+    rows: finalRows,
+    inferredSemester,
+    mergedPairsCount,
+    alignedWithExistingCount,
+  };
 }
 
 function cleanComponentName(raw: string): string {
