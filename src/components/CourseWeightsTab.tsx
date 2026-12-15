@@ -1,7 +1,7 @@
 "use client";
 
 import {isOfficialUitUrl} from "@/lib/uit/source-registry";
-import { canonicalComponentKey, parseSyllabusWeightsText } from "@/lib/syllabusParser";
+import { canonicalComponentKey, detectUitSectionKind, parseSyllabusWeightsText } from "@/lib/syllabusParser";
 import React, { useMemo, useRef, useState } from "react";
 import {
   getEffectiveComponents,
@@ -356,12 +356,58 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
     );
   }
 
+  const selectedSectionKind = selectedCourse ? detectUitSectionKind(selectedCourse, courses) : null;
+  const siblingSections = selectedCourse
+    ? courses.filter(
+        (c) => c.id !== selectedCourse.id && c.courseCode.trim().toUpperCase() === selectedCourse.courseCode.trim().toUpperCase()
+      )
+    : [];
+
+  const WEIGHT_PRESETS: Array<{
+    label: string;
+    components: Array<{ name: string; weight: number; isFinal: boolean }>;
+  }> = [
+    {
+      label: "20 / 20 / 60",
+      components: [
+        { name: "Quá trình", weight: 20, isFinal: false },
+        { name: "Giữa kỳ", weight: 20, isFinal: false },
+        { name: "Cuối kỳ", weight: 60, isFinal: true },
+      ],
+    },
+    {
+      label: "20 / 20 / 20 / 40 (có TH)",
+      components: [
+        { name: "Quá trình", weight: 20, isFinal: false },
+        { name: "Thực hành", weight: 20, isFinal: false },
+        { name: "Giữa kỳ", weight: 20, isFinal: false },
+        { name: "Cuối kỳ", weight: 40, isFinal: true },
+      ],
+    },
+    {
+      label: "30 / 20 / 50",
+      components: [
+        { name: "Quá trình", weight: 30, isFinal: false },
+        { name: "Giữa kỳ", weight: 20, isFinal: false },
+        { name: "Cuối kỳ", weight: 50, isFinal: true },
+      ],
+    },
+    {
+      label: "50 / 50",
+      components: [
+        { name: "Quá trình", weight: 50, isFinal: false },
+        { name: "Cuối kỳ", weight: 50, isFinal: true },
+      ],
+    },
+  ];
+
   return (
     <div className="weights-tab-wrap" id="academy-weights-pane" onPaste={handlePasteSyllabus}>
       <div className="weights-course-sidebar">
         {courses.map((c) => {
           const eff = getEffectiveComponents(c);
           const status = c.weightMeta?.status ?? (eff.hasValidWeights ? "manual" : "unconfigured");
+          const secKind = detectUitSectionKind(c, courses);
           return (
             <button
               key={c.id}
@@ -373,12 +419,22 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
               }}
             >
               <div className="weights-course-top">
-                <span className="exam-code-badge font-mono">{c.courseCode}</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
+                  <span className="exam-code-badge font-mono">{c.courseCode}</span>
+                  {secKind && (
+                    <span className={`uit-sec-badge ${secKind === "TH" ? "is-th" : "is-lt"} font-mono`}>
+                      {secKind}
+                    </span>
+                  )}
+                </span>
                 <span className={`weights-sum-pill font-mono ${eff.hasValidWeights ? "is-ok" : "is-warn"}`}>
                   {eff.totalWeight}%
                 </span>
               </div>
-              <div className="weights-course-name">{c.name}</div>
+              <div className="weights-course-name">
+                {c.name}
+                {c.classCode ? <span className="academy-muted font-mono" style={{ fontSize: "0.72rem", marginLeft: 5 }}>({c.classCode} · {c.credits}TC)</span> : null}
+              </div>
               <small className="academy-muted">
                 {status === "grounded_verified"
                   ? "Nguồn cần đối chiếu"
@@ -399,12 +455,46 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
         <div className="weights-editor-panel">
           <div className="weights-editor-head">
             <div>
-              <h4>
-                [{selectedCourse.courseCode}] {selectedCourse.name}
+              <h4 style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                <span>[{selectedCourse.courseCode}] {selectedCourse.name}</span>
+                {selectedSectionKind && (
+                  <span className={`uit-sec-badge ${selectedSectionKind === "TH" ? "is-th" : "is-lt"} font-mono`}>
+                    {selectedSectionKind === "TH" ? "TH · Thực hành" : "LT · Lý thuyết"}
+                  </span>
+                )}
+                {selectedCourse.classCode && (
+                  <span className="exam-meta-chip font-mono" style={{ fontSize: "0.72rem" }}>
+                    {selectedCourse.classCode} · {selectedCourse.credits} TC
+                  </span>
+                )}
               </h4>
               <p className="academy-muted">
                 Mỗi môn UIT có tỷ trọng riêng. Tổng tỷ trọng các thành phần phải bằng <strong>100%</strong>.
               </p>
+              {siblingSections.length > 0 && (
+                <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", marginTop: "6px" }}>
+                  <span className="academy-muted" style={{ fontSize: "0.74rem" }}>
+                    Môn này có cả LT &amp; TH — kiểm tra nhanh:
+                  </span>
+                  {siblingSections.map((sib) => {
+                    const sibKind = detectUitSectionKind(sib, courses);
+                    const sibEff = getEffectiveComponents(sib);
+                    return (
+                      <button
+                        key={sib.id}
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => {
+                          setSelectedId(sib.id);
+                          setLookupPreview(null);
+                        }}
+                      >
+                        Mở lớp {sibKind ?? "khác"} ({sib.classCode || `${sib.credits} TC`} · {sibEff.totalWeight}%)
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
             <span
               className={`weights-sum-pill font-mono ${
@@ -625,6 +715,31 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
               )}
             </div>
           )}
+
+          {/* Quick 1-click UIT weight presets */}
+          <div className="weights-presets-bar">
+            <span className="academy-muted" style={{ fontSize: "0.75rem" }}>Chọn nhanh tỷ trọng phổ biến:</span>
+            {WEIGHT_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className="academy-preset-chip font-mono"
+                onClick={() => {
+                  const applied = tryAutoApplyComponents(selectedCourse, preset.components, {
+                    status: "user_confirmed",
+                    sourceTitle: `Mẫu nhanh (${preset.label})`,
+                    verifiedAt: new Date().toISOString(),
+                    userConfirmed: true,
+                  });
+                  if (applied) {
+                    onNotify(`Đã áp dụng mẫu ${preset.label} cho ${selectedCourse.courseCode}.`);
+                  }
+                }}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
 
           {/* Custom Component Rows Editor */}
           <div className="weights-rows-list">

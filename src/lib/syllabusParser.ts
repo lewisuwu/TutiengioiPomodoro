@@ -42,6 +42,36 @@ export function canonicalComponentKey(name: string): string {
   return f;
 }
 
+/**
+ * Detects whether a UIT course row represents Lý thuyết (LT) or Thực hành (TH)
+ * when a course has dual sections (e.g. IT001.R11 = 3 TC LT, IT001.R11.1 = 1 TC TH).
+ */
+export function detectUitSectionKind(
+  course: { courseCode: string; classCode?: string | null; credits: number },
+  allCourses: Array<{ courseCode: string; classCode?: string | null; credits: number }>
+): "LT" | "TH" | null {
+  const code = String(course.courseCode || "").trim().toUpperCase();
+  if (!code) return null;
+  const cls = String(course.classCode || "").trim().toUpperCase();
+  // Explicit UIT lab section suffix like IT001.R11.1, IT001.Q11.2, CS112.O21.HTCL.1
+  const hasLabSuffix = /\.\d+$/.test(cls);
+  const siblings = allCourses.filter((c) => String(c.courseCode || "").trim().toUpperCase() === code);
+  if (siblings.length <= 1) {
+    return hasLabSuffix ? "TH" : null;
+  }
+  if (hasLabSuffix) return "TH";
+  const siblingCredits = siblings.map((c) => Number(c.credits) || 0).filter((n) => n > 0);
+  if (siblingCredits.length >= 2) {
+    const minC = Math.min(...siblingCredits);
+    const maxC = Math.max(...siblingCredits);
+    if (minC !== maxC) {
+      if ((Number(course.credits) || 0) === minC) return "TH";
+      if ((Number(course.credits) || 0) === maxC) return "LT";
+    }
+  }
+  return cls ? "LT" : null;
+}
+
 function cleanComponentName(raw: string): string {
   // If a heading prefix precedes a component (e.g., "Đánh giá môn học: Quá trình:"), keep the component after the heading colon
   let s = raw.replace(/^[^:]{3,40}:\s+(?=[^:]{2,})/u, "");

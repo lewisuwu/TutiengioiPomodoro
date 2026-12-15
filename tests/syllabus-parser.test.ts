@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canonicalComponentKey, parseSyllabusWeightsText } from "../src/lib/syllabusParser";
+import { canonicalComponentKey, detectUitSectionKind, parseSyllabusWeightsText } from "../src/lib/syllabusParser";
 
 test("parseSyllabusWeightsText parses inline Vietnamese UIT syllabus weights", () => {
   const res = parseSyllabusWeightsText(
@@ -44,4 +44,15 @@ test("canonicalComponentKey matches A1/A2/A4 syllabus labels to standard UIT com
   assert.equal(canonicalComponentKey("A1. Quá trình (Kiểm tra trên lớp, bài tập, đồ án"), canonicalComponentKey("Quá trình"));
   assert.equal(canonicalComponentKey("A2. Giữa kỳ"), canonicalComponentKey("Giữa kỳ"));
   assert.equal(canonicalComponentKey("A4. Cuối kỳ"), canonicalComponentKey("Cuối kỳ"));
+});
+
+test("detectUitSectionKind distinguishes LT and TH sections for dual-section UIT courses", () => {
+  const batch = [
+    { courseCode: "IT001", classCode: "IT001.R11", credits: 3 },
+    { courseCode: "IT001", classCode: "IT001.R11.1", credits: 1 },
+    { courseCode: "MA003", classCode: "MA003.R11", credits: 3 },
+  ];
+  assert.equal(detectUitSectionKind(batch[0], batch), "LT");
+  assert.equal(detectUitSectionKind(batch[1], batch), "TH");
+  assert.equal(detectUitSectionKind(batch[2], batch), null);
 });

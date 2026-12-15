@@ -2,6 +2,7 @@
 
 import { RecognitionFields } from "./RecognitionFields";
 import { revisionOf, validProfile } from "@/lib/gpaPersistence";
+import { detectUitSectionKind } from "@/lib/syllabusParser";
 import React, { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { getVietnamDateKey, type ExamDeadlineItem } from "@/lib/realms";
 import type { UserProfile } from "@/lib/types";
@@ -191,6 +192,8 @@ export const AcademyHall = React.memo(function AcademyHall({
   const [importImageCount, setImportImageCount] = useState<number>(0);
   const [committingImport, setCommittingImport] = useState(false);
   const [overwriteConflictIds, setOverwriteConflictIds] = useState<string[]>([]);
+  const [isDraggingImport, setIsDraggingImport] = useState(false);
+  const [bulkImportSemester, setBulkImportSemester] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const confirmedProfile = user.preferences.academicKnowledge?.profile;
@@ -657,7 +660,16 @@ export const AcademyHall = React.memo(function AcademyHall({
       }
       if (data.status === "preview" && Array.isArray(data.courses) && data.courses.length > 0) {
         setOverwriteConflictIds([]);
-        setImportPreview(data.courses as TranscriptImportRow[]);
+        const fallbackSem = defaultAcademicSemester || normalizeSemesterLabel(newSemester) || "HK1 2026-2027";
+        const hydrated = (data.courses as TranscriptImportRow[]).map((row) => {
+          const sem = String(row.semester || "").trim();
+          if (!defaultAcademicSemester && (!sem || /^hk\s*hi[eệ]n\s*t[ạa]i$/i.test(sem))) {
+            return { ...row, semester: fallbackSem };
+          }
+          return row;
+        });
+        setBulkImportSemester(fallbackSem);
+        setImportPreview(hydrated);
         setImportImageCount(Number(data.imageCount) || files.length);
       } else setImportError("Không có dòng học phần hợp lệ. Hãy kiểm tra tệp.");
     } catch {
@@ -752,12 +764,12 @@ export const AcademyHall = React.memo(function AcademyHall({
   }
 
   function handlePanelDrop(e: React.DragEvent) {
+    setIsDraggingImport(false);
     if (subTab !== "grades") return;
     const dropped = Array.from(e.dataTransfer?.files ?? []);
     if (dropped.length === 0) return;
     e.preventDefault();
     enqueueImportFiles(dropped);
-
   }
 
   const activeProposalByCourseId = useMemo(() => {
@@ -902,16 +914,28 @@ export const AcademyHall = React.memo(function AcademyHall({
         </div>
       </div>
 
-      {/* Thiên Cơ Đạo Tàng — UIT Academic Knowledge Status Dashboard */}
-      <UitKnowledgeDashboard
-        courses={courses}
-        initialKnowledge={user.preferences.academicKnowledge}
-        onSaveKnowledge={async (nextKnowledge) => {
-          await onUpdatePreferences({ academicKnowledge: nextKnowledge }, true);
-        }}
-        onNotify={onNotify}
-        onOpenWeightsTab={() => setSubTab("weights")}
-      />
+      {/* Thiên Cơ Đạo Tàng — Collapsible UIT Academic Profile & Knowledge */}
+      <details className="academy-collapsible">
+        <summary className="academy-collapsible-summary">
+          <span>Hồ sơ học vụ &amp; Quy chế UIT</span>
+          <span className="academy-muted" style={{ fontSize: "0.75rem" }}>
+            {confirmedProfile?.userConfirmed
+              ? `✓ Đã xác nhận · ${confirmedProfile.semester || "HK hiện tại"}`
+              : "Bấm để xem / xác nhận khóa & học kỳ"}
+          </span>
+        </summary>
+        <div style={{ marginTop: "8px" }}>
+          <UitKnowledgeDashboard
+            courses={courses}
+            initialKnowledge={user.preferences.academicKnowledge}
+            onSaveKnowledge={async (nextKnowledge) => {
+              await onUpdatePreferences({ academicKnowledge: nextKnowledge }, true);
+            }}
+            onNotify={onNotify}
+            onOpenWeightsTab={() => setSubTab("weights")}
+          />
+        </div>
+      </details>
 
       {/* Top KPI Summary Strip */}
       <div className="academy-kpi-grid">
@@ -1020,46 +1044,36 @@ export const AcademyHall = React.memo(function AcademyHall({
         </div>
       </div>
 
-      {/* Dashboard Tín chỉ tích lũy (Local Credit Engine) */}
+      {/* Dashboard Tín chỉ tích lũy — Compact single-row summary strip */}
       <section
         id="academy-credit-dashboard"
         aria-label="Dashboard Tín chỉ tích lũy"
-        style={{
-          marginTop: "10px",
-          marginBottom: "10px",
-          padding: "10px 14px",
-          borderRadius: "12px",
-          border: "1px solid var(--border-subtle, rgba(128,128,128,0.22))",
-          background: "var(--bg-card, rgba(128,128,128,0.04))",
-        }}
+        className="academy-credit-strip"
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "8px" }}>
-          <strong style={{ fontSize: "0.86rem" }}>Tín chỉ · {activeScopeLabel}</strong>
-          <span style={{ fontSize: "0.75rem", opacity: 0.78 }}>
-            Chỉ cộng tín chỉ được công nhận khi có xác nhận. M và BL không quy đổi thành điểm.
-          </span>
-        </div>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
-            gap: "8px",
-          }}
-        >
+        <strong className="academy-credit-strip-title">Tín chỉ ({activeScopeLabel}):</strong>
+        <div className="academy-credit-pills">
           {([
-            ["total","Tổng tín chỉ",credits.listed],["registered","Đăng ký",credits.registered],
-            ["passed","Đã đạt",credits.passed],["exempt","Được công nhận",credits.recognized],
-            ["official-acc","Tích lũy chính thức",credits.accumulated],["projected-acc","Tích lũy dự kiến",credits.predicted],
-            ["pending","Đang học",credits.inProgress],["failed","Chưa đạt",credits.failed],
-            ["gpa-eligible","Tính GPA",credits.eligible],["graded","Đủ điểm chính thức",credits.graded]
-          ] as const).map(([id,label,value])=><div key={id} className="academy-kpi-card" style={{padding:9}}>
-            <span className="academy-kpi-label">{label}</span>
-            <strong id={"credit-"+id} className="academy-kpi-val font-mono" style={{fontSize:"1.15rem"}}>{value} TC</strong>
-          </div>)}
+            ["total", "Tổng", credits.listed],
+            ["registered", "ĐK", credits.registered],
+            ["passed", "Đạt", credits.passed],
+            ["exempt", "Công nhận", credits.recognized],
+            ["official-acc", "Tích lũy CT", credits.accumulated],
+            ["projected-acc", "Tích lũy DK", credits.predicted],
+            ["pending", "Đang học", credits.inProgress],
+            ["failed", "Chưa đạt", credits.failed],
+            ["gpa-eligible", "Tính GPA", credits.eligible],
+            ["graded", "Đủ điểm", credits.graded],
+          ] as const).map(([id, label, value]) => (
+            <span key={id} className="academy-credit-pill">
+              <span className="academy-muted">{label}:</span>{" "}
+              <strong id={"credit-" + id} className="font-mono">{value} TC</strong>
+            </span>
+          ))}
         </div>
       </section>
 
-      {/* Thiên Cơ Chiến Lược — Multi-Course GPA Priority Optimizer (always visible) */}
+      {/* Thiên Cơ Chiến Lược — Multi-Course GPA Priority Optimizer (shown in Optimizer tab) */}
+      {subTab === "optimizer" && (
       <div
         id="thien-co-chien-luoc"
         className="academy-strategy-panel"
@@ -1297,6 +1311,7 @@ export const AcademyHall = React.memo(function AcademyHall({
             </button>
           </div>
         </div>
+      )}
 
       {/* Scope Bar & UIT Regulation Reference Toggle */}
       <div className="academy-toolbar">
@@ -1419,6 +1434,52 @@ export const AcademyHall = React.memo(function AcademyHall({
               </button>
             )}
           </div>
+
+          {/* Dedicated Visual Dropzone (Drag & Drop + Ctrl+V + Click) */}
+          {!importPreview && !importConsentFiles && (
+            <div
+              id="academy-import-dropzone"
+              className={`academy-import-dropzone ${isDraggingImport ? "is-drag" : ""}`}
+              onClick={() => {
+                if (!importing) fileInputRef.current?.click();
+              }}
+              onDragEnter={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDraggingImport(true);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!isDraggingImport) setIsDraggingImport(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.currentTarget === e.target) setIsDraggingImport(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDraggingImport(false);
+                const dropped = Array.from(e.dataTransfer?.files ?? []);
+                if (dropped.length > 0) enqueueImportFiles(dropped);
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if ((e.key === "Enter" || e.key === " ") && !importing) {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+            >
+              <FileUp size={16} />
+              <span>
+                <strong>Kéo thả ảnh / PDF / Excel bảng điểm vào đây</strong>, bấm để chọn tệp, hoặc nhấn <kbd>Ctrl+V</kbd> để dán ảnh trực tiếp (hỗ trợ nhiều ảnh).
+              </span>
+            </div>
+          )}
 
           {/* Transcript queue (SAFE MERGE) */}
           {queuedImportFiles.length > 0 && (
@@ -1578,9 +1639,50 @@ export const AcademyHall = React.memo(function AcademyHall({
                   {(importClassification?.unchangedRows.length ?? 0) + (importClassification?.lockedSkipped.length ?? 0)} giữ nguyên
                 </strong>
                 <span className="smart-review-meta">
-                  SAFE MERGE: Lưu đầy đủ điểm đã trích xuất & xác nhận (kể cả điểm 0 và khi tỷ trọng chưa xác minh). Với môn đã có, chỉ bổ sung ô trống; xung đột mặc định giữ điểm cũ. Nhấn Enter khi chọn khung xem trước hoặc dùng nút Đồng ý để lưu. Điểm nhập mặc định là dự kiến. Chỉ chọn Chính thức khi đã có xác nhận.
+                  SAFE MERGE: Giữ nguyên điểm đã lưu, chỉ bổ sung ô trống. Nhấn Enter hoặc bấm <strong>Đồng ý &amp; Lưu</strong> để xác nhận.
                 </span>
               </div>
+
+              {/* 1-click Bulk Semester Bar — fixes "HK hiện tại" across all rows in 1 click */}
+              <div className="academy-bulk-sem-bar">
+                <span style={{ fontSize: "0.78rem", fontWeight: 600 }}>Gán nhanh Học kỳ cho tất cả ({importPreview.length} dòng):</span>
+                <input
+                  type="text"
+                  className="input font-mono"
+                  style={{ width: "136px", padding: "4px 8px", fontSize: "0.78rem" }}
+                  placeholder="VD: HK1 2026-2027"
+                  value={bulkImportSemester}
+                  onChange={(e) => setBulkImportSemester(e.target.value)}
+                  id="input-bulk-import-semester"
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  id="btn-apply-bulk-semester"
+                  onClick={() => {
+                    const targetSem = bulkImportSemester.trim() || defaultAcademicSemester || normalizeSemesterLabel(newSemester) || "HK1 2026-2027";
+                    setBulkImportSemester(targetSem);
+                    setImportPreview((prev) => (prev ? prev.map((r) => ({ ...r, semester: targetSem })) : null));
+                    onNotify(`Đã áp dụng học kỳ "${targetSem}" cho tất cả ${importPreview.length} dòng.`);
+                  }}
+                >
+                  <Check size={13} /> Áp dụng tất cả
+                </button>
+                {(["HK1 2025-2026", "HK2 2025-2026", "HK1 2026-2027", "HK2 2026-2027"] as const).map((semPreset) => (
+                  <button
+                    key={semPreset}
+                    type="button"
+                    className={`academy-preset-chip font-mono ${bulkImportSemester === semPreset ? "is-active" : ""}`}
+                    onClick={() => {
+                      setBulkImportSemester(semPreset);
+                      setImportPreview((prev) => (prev ? prev.map((r) => ({ ...r, semester: semPreset })) : null));
+                    }}
+                  >
+                    {semPreset}
+                  </button>
+                ))}
+              </div>
+
               <div className="academy-excel-wrap">
                 <table className="academy-excel-table">
                   <thead>
@@ -1588,7 +1690,7 @@ export const AcademyHall = React.memo(function AcademyHall({
                       <th>Nguồn / Đối chiếu</th>
                       <th>Học kỳ</th>
                       <th>Mã môn</th>
-                      <th>Mã lớp</th>
+                      <th>Mã lớp (LT/TH)</th>
                       <th>Tên môn</th>
                       <th>TC</th>
                       <th>QT</th>
@@ -1603,19 +1705,22 @@ export const AcademyHall = React.memo(function AcademyHall({
                     </tr>
                   </thead>
                   <tbody>
-                    {importPreview.map((row, idx) => (
+                    {importPreview.map((row, idx) => {
+                      const secKind = detectUitSectionKind(row, importPreview);
+                      return (
                       <tr key={idx}>
-                        <td style={{whiteSpace:"normal", minWidth:210}}>
+                        <td style={{whiteSpace:"normal", minWidth:175, maxWidth:220, fontSize:"0.76rem"}}>
                           <strong>{row.sourceImage}</strong>
-                          <div role={importClassification?.items[idx].action === "needs_review" ? "alert" : undefined}>
+                          <div role={importClassification?.items[idx].action === "needs_review" ? "alert" : undefined} style={{ opacity: 0.9 }}>
                             {importClassification?.items[idx].reason}
                           </div>
-                          {row.weights && <small>Tỷ trọng cần đối chiếu: {Object.entries(row.weights).map(([k,v])=>k.toUpperCase()+" "+v+"%").join(" · ")}</small>}
+                          {row.weights && <small>Tỷ trọng: {Object.entries(row.weights).map(([k,v])=>k.toUpperCase()+" "+v+"%").join(" · ")}</small>}
                         </td>
                         <td>
                           <input
                             type="text"
                             className="input academy-cell-in"
+                            style={{ minWidth: 112 }}
                             value={row.semester}
                             onChange={(e) =>
                               setImportPreview((prev) =>
@@ -1625,21 +1730,29 @@ export const AcademyHall = React.memo(function AcademyHall({
                           />
                         </td>
                         <td>
-                          <input
-                            type="text"
-                            className="input font-mono academy-cell-in"
-                            value={row.courseCode}
-                            onChange={(e) =>
-                              setImportPreview((prev) =>
-                                prev ? prev.map((r, i) => (i === idx ? { ...r, courseCode: e.target.value } : r)) : null
-                              )
-                            }
-                          />
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                            <input
+                              type="text"
+                              className="input font-mono academy-cell-in"
+                              value={row.courseCode}
+                              onChange={(e) =>
+                                setImportPreview((prev) =>
+                                  prev ? prev.map((r, i) => (i === idx ? { ...r, courseCode: e.target.value } : r)) : null
+                                )
+                              }
+                            />
+                            {secKind && (
+                              <span className={`uit-sec-badge ${secKind === "TH" ? "is-th" : "is-lt"} font-mono`}>
+                                {secKind}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td>
                           <input
                             type="text"
                             className="input font-mono academy-cell-in"
+                            style={{ minWidth: 124 }}
                             placeholder="—"
                             value={row.classCode ?? ""}
                             onChange={(e) =>
@@ -1763,7 +1876,8 @@ export const AcademyHall = React.memo(function AcademyHall({
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1961,10 +2075,18 @@ export const AcademyHall = React.memo(function AcademyHall({
                         : c.aiSuggested
                           ? "is-ai-row"
                           : "is-pending-row";
+                    const secKind = detectUitSectionKind(c, courses);
                     return (
                       <tr key={c.id} className={rowClass}>
                         <td>
-                          <span className="exam-code-badge font-mono">{c.courseCode}</span>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
+                            <span className="exam-code-badge font-mono">{c.courseCode}</span>
+                            {secKind && (
+                              <span className={`uit-sec-badge ${secKind === "TH" ? "is-th" : "is-lt"} font-mono`}>
+                                {secKind}
+                              </span>
+                            )}
+                          </div>
                           {c.classCode && <div className="academy-sub-code font-mono">{c.classCode}</div>}
                         </td>
                         <td>
