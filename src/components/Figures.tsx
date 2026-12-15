@@ -1,6 +1,6 @@
 import {gallery,accessible} from "./gallery";
 import {warm,preloadGallery,selectCursor,clearCursor,cursorStatus} from "./cursor16";
-import {useState,useSyncExternalStore,useEffect} from "react";
+import React,{useState,useSyncExternalStore,useEffect,useMemo} from "react";
 
 const pair=(shape:string)=>shape+'<g transform="translate(160 0) scale(-1 1)">'+shape+'</g>';
 const art:Record<string,string>={
@@ -125,12 +125,33 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
  window.addEventListener("pointermove",move,{passive:true});
  cleanup=()=>{window.removeEventListener("pointermove",move);pool.forEach(s=>s.remove());cleanup=()=>{}};
 }
-export function PointerPicker({owner,minutes,master}:{owner:string;minutes:number;master:boolean}){
- const [scale,setScale]=useState(()=>readPointerPref("cursor-size."+owner,"64"));
- const [fx,setFx]=useState(()=>readPointerPref("cursor-fx."+owner,"♥"));
+export const CursorStatusLine = React.memo(function CursorStatusLine() {
+ const status = useSyncExternalStore(cursorStatus.subscribe, cursorStatus.read, cursorStatus.empty);
+ return <div style={{minHeight:"1.6em"}} role="status" aria-live="polite">{status}</div>;
+});
+
+export function PointerPicker({
+ owner,
+ minutes,
+ master,
+ savedCursor,
+ savedSize,
+ savedFx,
+ onPersistCursor,
+}:{
+ owner:string;
+ minutes:number;
+ master:boolean;
+ savedCursor?:string;
+ savedSize?:string;
+ savedFx?:string;
+ onPersistCursor?:(patch:{cursorArt?:string;cursorSize?:string;cursorFx?:string})=>void;
+}){
+ const [scale,setScale]=useState(()=>readPointerPref("cursor-size."+owner,savedSize||"64"));
+ const [fx,setFx]=useState(()=>readPointerPref("cursor-fx."+owner,savedFx||"♥"));
  // `art` is the stable companion identity. Never derive the selected card from
  // the sorted gallery position: unlock sorting changes positions at runtime.
- const [chosen,choose]=useState(()=>readPointerPref("pointer."+owner,"default"));
+ const [chosen,choose]=useState(()=>readPointerPref("pointer."+owner,savedCursor||"default"));
  useEffect(()=>{
    const sync = (event:Event)=>{
      const detail=(event as CustomEvent).detail;
@@ -139,21 +160,21 @@ export function PointerPicker({owner,minutes,master}:{owner:string;minutes:numbe
    window.addEventListener("cursor-applied",sync);
    return ()=>window.removeEventListener("cursor-applied",sync);
  },[owner]);
- const status=useSyncExternalStore(cursorStatus.subscribe,cursorStatus.read,cursorStatus.empty);
  const [spark,toggle]=useState(()=>{try{return localStorage.getItem("spark."+owner)==="on"}catch{return false}});
  const [collectionOpen,setCollectionOpen]=useState(false);
- return <section className="surface"><h2>Pháp khí con trỏ</h2><label>Kích thước <select value={scale} onChange={e=>{const next=e.target.value;setScale(next);try{localStorage.setItem("cursor-size."+owner,next)}catch{}applyPointer(owner,readPointerPref("pointer."+owner,chosen),minutes,master)}}>{[48,64,80].map(n=><option key={n} value={String(n)}>{n}</option>)}</select></label><label> Hiệu ứng click <select value={fx} onChange={e=>{const next=e.target.value;setFx(next);try{localStorage.setItem("cursor-fx."+owner,next)}catch{}applyPointer(owner,readPointerPref("pointer."+owner,chosen),minutes,master)}}>{["♥","✦","❀","off"].map(n=><option key={n} value={n}>{n}</option>)}</select></label><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi pháp khí hoặc chấm kim quang giữa bạn đồng hành là điểm bấm.</p>
+ const unlockedCount = useMemo(()=>gallery.filter(c=>master||minutes>=c.at).length,[master,minutes]);
+ return <section className="surface"><h2>Pháp khí con trỏ</h2><label>Kích thước <select value={scale} onChange={e=>{const next=e.target.value;setScale(next);try{localStorage.setItem("cursor-size."+owner,next)}catch{}applyPointer(owner,readPointerPref("pointer."+owner,chosen),minutes,master);onPersistCursor?.({cursorSize:next})}}>{[48,64,80].map(n=><option key={n} value={String(n)}>{n}</option>)}</select></label><label> Hiệu ứng click <select value={fx} onChange={e=>{const next=e.target.value;setFx(next);try{localStorage.setItem("cursor-fx."+owner,next)}catch{}applyPointer(owner,readPointerPref("pointer."+owner,chosen),minutes,master);onPersistCursor?.({cursorFx:next})}}>{["♥","✦","❀","off"].map(n=><option key={n} value={n}>{n}</option>)}</select></label><p className="surface-subtitle">Chọn dáng chuột trên thiết bị này. Đầu mũi pháp khí hoặc chấm kim quang giữa bạn đồng hành là điểm bấm.</p>
  <div className="pointer-list">{cursors.map(c=><button type="button" key={c.id} aria-pressed={chosen===c.id} onClick={()=>{
- choose(c.id);try{localStorage.setItem("pointer."+owner,c.id)}catch{}applyPointer(owner,c.id,minutes,master);
+ choose(c.id);try{localStorage.setItem("pointer."+owner,c.id)}catch{}applyPointer(owner,c.id,minutes,master);onPersistCursor?.({cursorArt:c.id});
  }}><i style={{backgroundImage:c.url||"none"}}>{!c.url?"↖":""}</i>{c.label}</button>)}</div>
  <details className="cursor-collection" onToggle={e=>{
    const open=e.currentTarget.open;
    setCollectionOpen(open);
    if(open)preloadGallery(gallery.filter(c=>master||minutes>=c.at).map(c=>c.art),scale);
- }}><summary>Con trỏ bạn đồng hành · {gallery.filter(c=>master||minutes>=c.at).length}/{gallery.length}</summary>
+ }}><summary>Con trỏ bạn đồng hành · {unlockedCount}/{gallery.length}</summary>
  {collectionOpen && <>
- <div style={{minHeight:"1.6em"}} role="status" aria-live="polite">{status}</div>
- <p>Chọn một bạn đã mở để đồng hóa trực tiếp thành con trỏ chuột. Khung con trỏ 48–80 px · nhún và thả tim ngay khi nhấn chuột trái.</p>
+ <CursorStatusLine />
+ <p>Chọn một bạn đã mở để đồng hóa trực tiếp thành con trỏ chuột. Khung con trỏ 48–80 px · nhún nhẹ tự nhiên và thả tim ngay khi nhấn chuột trái.</p>
  <div className="pointer-list" role="list">{gallery.map(c=>{
    const ready=master||minutes>=c.at;
    const num=Number(c.art.slice(5));
@@ -164,6 +185,7 @@ export function PointerPicker({owner,minutes,master}:{owner:string;minutes:numbe
      choose(c.art);
      try{localStorage.setItem("pointer."+owner,c.art)}catch{cursorStatus.set("Không lưu được lựa chọn trên thiết bị này.")}
      applyPointer(owner,c.art,minutes,master);
+     onPersistCursor?.({cursorArt:c.art});
    }}><img src={`/cursors/${num}-80-0.png`} alt="" width={80} height={80} loading="lazy" decoding="async" className="companion-sprite"/>{c.name}<small>{ready?(chosen===c.art?"Đang dùng":"Chọn"):"🔒 "+c.at/60+" giờ"}</small></button>
  })}</div></>}
  </details>

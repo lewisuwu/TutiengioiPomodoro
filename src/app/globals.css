@@ -1909,7 +1909,7 @@ button {
   overflow: hidden;
   z-index: 2;
   will-change: transform;
-  transition: transform 1.35s cubic-bezier(0.2, 0.76, 0.24, 1);
+  transition: transform 0.62s cubic-bezier(0.2, 0.76, 0.24, 1);
   display: flex;
   align-items: center;
 }
@@ -5790,11 +5790,11 @@ html:not(.perf-lite) .altar-panel .spirit-perch i{animation:soaring 5s ease-in-o
 @media(max-width:600px){.altar-panel .spirit-perch i.jade-frame{width:54px;flex-shrink:0}.spirit-shelf{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .pointer-list button{background:linear-gradient(145deg,#133543,#091728);color:#ffeec7;border:1px solid #947340}
 .pointer-list button[aria-pressed=true]{background:radial-gradient(#285b5c,#081a29);color:white;box-shadow:inset 0 0 0 2px #e4c07a}
-.pointer-list button i{width:44px;height:44px;filter:drop-shadow(0 2px 4px #46ead955)}
+.pointer-list button i{width:44px;height:44px}
 .trail-toggle{display:flex;align-items:center;gap:8px;margin-top:16px;font-size:14px;color:var(--text-primary)}
 .qi-star{opacity:0;position:fixed;margin:-5px;pointer-events:none;width:10px;height:10px;z-index:2147483646;background:radial-gradient(white 12%,currentColor 55%);clip-path:polygon(50% 0,62% 37%,100% 50%,62% 63%,50% 100%,38% 63%,0 50%,38% 37%)}
-.companion-sprite{display:block;background:transparent;border:none;object-fit:contain;width:100%;height:112px;filter:drop-shadow(0 3px 3px #061a2c65)}
-.spirit-perch .companion-sprite{height:clamp(76px,15vh,124px);margin-bottom:7px;pointer-events:none}
+.companion-sprite{display:block;background:transparent;border:none;object-fit:contain;width:100%;height:112px}
+.spirit-perch .companion-sprite{height:clamp(76px,15vh,124px);margin-bottom:7px;pointer-events:none;filter:drop-shadow(0 3px 3px #061a2c65)}
 .altar-panel .spirit-perch span{font-size:clamp(10px,1.4vw,12px);padding:5px 7px;line-height:1.35}
 .spirit-shelf .spirit-entry:disabled .companion-sprite{opacity:.76}
 @media(prefers-reduced-motion:no-preference){html:not(.perf-lite) .spirit-perch .companion-sprite{animation:soaring 5.6s ease-in-out infinite}}
@@ -5819,9 +5819,22 @@ html.magic-pointer body select{cursor:pointer!important}
 html.pal-cursor,html.pal-cursor body,html.pal-cursor body *:not(input,textarea,select,[contenteditable=true],:disabled),
 html.pal-cursor dialog,html.pal-cursor dialog *:not(input,textarea,select,[contenteditable=true],:disabled),
 html.pal-cursor ::backdrop{cursor:var(--pal-cursor),auto!important}
-html.pal-cursor :is(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true]){cursor:text!important}
-html.pal-cursor :disabled{cursor:not-allowed!important}
+html.pal-cursor-overlay,html.pal-cursor-overlay body,html.pal-cursor-overlay body *:not(input,textarea,select,[contenteditable=true],:disabled),
+html.pal-cursor-overlay dialog,html.pal-cursor-overlay dialog *:not(input,textarea,select,[contenteditable=true],:disabled),
+html.pal-cursor-overlay ::backdrop{cursor:none!important}
+html.pal-cursor :is(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true]),
+html.pal-cursor-overlay :is(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true]){cursor:text!important}
+html.pal-cursor select,html.pal-cursor-overlay select{cursor:pointer!important}
+html.pal-cursor :disabled,html.pal-cursor-overlay :disabled{cursor:not-allowed!important}
 }
+.pal-cursor-outer{position:fixed;left:0;top:0;margin:0;padding:0;border:0;background:transparent;overflow:visible;z-index:2147483647;pointer-events:none!important;user-select:none;contain:layout style;will-change:transform;transition:none!important;opacity:0;transform:translate3d(-9999px,-9999px,0)}
+.pal-cursor-outer[data-visible="1"]{opacity:1}
+.pal-cursor-outer::backdrop{display:none}
+.pal-cursor-bob{width:100%;height:100%;pointer-events:none!important;will-change:transform;animation:pal-cursor-bob 1.55s ease-in-out infinite}
+.pal-cursor-outer[data-visible="0"] .pal-cursor-bob{animation-play-state:paused}
+.pal-cursor-img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none!important;user-select:none;transform-origin:50% 50%;transform:scale(var(--pal-visual-scale,1.12))}
+@keyframes pal-cursor-bob{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(0,var(--pal-bob-amp,-3.5px),0)}}
+@media(prefers-reduced-motion:reduce){.pal-cursor-bob{animation:none!important}}
 .pointer-list button .companion-sprite,.friends16 button .companion-sprite{pointer-events:none}
 .pal-click-fx{position:fixed;z-index:2147483647;pointer-events:none;user-select:none;font-style:normal;font-weight:700;font-size:19px;line-height:1;color:#ff84b5;text-shadow:0 1px 6px rgba(255,255,255,.85),0 1px 3px rgba(10,18,32,.55);will-change:transform,opacity}
 .cursor-pal,.pal-love{position:fixed;z-index:2147483647;pointer-events:none;transform-origin:50% 85%;filter:drop-shadow(0 2px 4px #14203880)}
@@ -6245,7 +6258,7 @@ html.perf-lite .progress-track-meridian .progress-fill-flow::after{animation:non
 .cursor-collection{padding:16px;border:1px solid var(--gold-line);border-radius:14px;background:var(--surface-glass-alt)}
 .cursor-collection summary{color:var(--accent-gold);font-size:18px}
 .cursor-collection .pointer-list{grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr));gap:10px;max-height:52vh;padding:8px;scrollbar-width:thin;scrollbar-color:var(--accent-gold) transparent}
-.cursor-collection .pointer-list button{display:grid;grid-template-rows:82px minmax(2.7em,auto) auto;justify-items:center;align-items:center;min-width:0;min-height:154px;padding:10px 6px;border-radius:12px;text-align:center;line-height:1.35;transition:none;animation:none;touch-action:manipulation}
+.cursor-collection .pointer-list button{display:grid;grid-template-rows:82px minmax(2.7em,auto) auto;justify-items:center;align-items:center;min-width:0;min-height:154px;padding:10px 6px;border-radius:12px;text-align:center;line-height:1.35;transition:none;animation:none;touch-action:manipulation;contain:content}
 .cursor-collection .companion-sprite{width:86px;height:80px;max-width:100%;pointer-events:none}
 .cursor-collection .pointer-list button:enabled:hover{border-color:#f2d18c;background:radial-gradient(ellipse at 50% 25%,#285b5c,#081a29)}
 .cursor-collection .pointer-list button:enabled:active{transform:scale(.96);box-shadow:inset 0 0 0 2px #f0cf8c}

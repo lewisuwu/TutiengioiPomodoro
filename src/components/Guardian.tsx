@@ -70,6 +70,19 @@ function Portrait({
     return <i style={{ backgroundImage: figure(art) }} />;
   }
   const i = Number(art.slice(5));
+  if (size === "card") {
+    return (
+      <img
+        src={`/cursors/${i}-80-0.png`}
+        alt=""
+        width={80}
+        height={80}
+        loading="lazy"
+        decoding="async"
+        className="companion-sprite"
+      />
+    );
+  }
   return <CompanionSprite key={i} id={i} />;
 }
 

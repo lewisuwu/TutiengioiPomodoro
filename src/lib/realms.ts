@@ -312,6 +312,9 @@ export interface UserPreferences {
   mortalMinutesDone: number;
   examDeadlines?: ExamDeadlineItem[];
   selectedCompanion?: string;
+  cursorArt?: string;
+  cursorSize?: string;
+  cursorFx?: string;
   enrolledCoursesText?: string;
   smartCalendarCache?: Record<string, SmartCalendarCacheEntry>;
   smartCalendarRateWindow?: SmartCalendarRateWindow;

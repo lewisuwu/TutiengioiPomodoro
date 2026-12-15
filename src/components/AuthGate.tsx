@@ -46,7 +46,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
   useEffect(() => {
     if (tab !== "register" || sectsFetchedRef.current) return;
     sectsFetchedRef.current = true;
-    fetch("/api/sects", { cache: "no-store" })
+    fetch("/api/sects?summary=1", { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
         if (Array.isArray(data.sects)) {

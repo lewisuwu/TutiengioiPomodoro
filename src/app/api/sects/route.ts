@@ -11,9 +11,39 @@ const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
 };
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     await ensureWorldSeeded();
+    const summaryOnly = new URL(request.url).searchParams.get("summary") === "1";
+    if (summaryOnly) {
+      const sects = await prisma.sect.findMany({
+        orderBy: { totalContribution: "desc" },
+        select: {
+          id: true,
+          name: true,
+          slogan: true,
+          element: true,
+          accentColor: true,
+          isCustom: true,
+          founderUsername: true,
+          totalContribution: true,
+          _count: { select: { members: true } },
+        },
+      });
+      const formatted = sects.map((s) => ({
+        id: s.id,
+        name: s.name,
+        slogan: s.slogan,
+        element: s.element,
+        accentColor: s.accentColor,
+        isCustom: s.isCustom,
+        founderUsername: s.founderUsername,
+        totalContribution: s.totalContribution,
+        memberCount: s._count.members,
+      }));
+      return NextResponse.json({ sects: formatted }, { headers: NO_STORE_HEADERS });
+    }
+
     const sects = await prisma.sect.findMany({
       orderBy: { totalContribution: "desc" },
       include: {

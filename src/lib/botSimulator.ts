@@ -67,10 +67,21 @@ export async function simulateWorldBots(): Promise<void> {
   const now = new Date(nowMs);
   const bots = await prisma.user.findMany({
     where: { isBot: true },
-    include: { sect: true },
+    select: {
+      id: true,
+      daoHieu: true,
+      botProfile: true,
+      sectId: true,
+      realmLevel: true,
+      currentExp: true,
+      spiritStones: true,
+      lastSimulatedAt: true,
+      sect: { select: { name: true } },
+    },
   });
 
   const sectContribDeltas = new Map<number, number>();
+  const botUpdates: Array<ReturnType<typeof prisma.user.update>> = [];
   const newLogs: Array<{
     userId: string;
     sectName: string | null;
@@ -157,15 +168,17 @@ export async function simulateWorldBots(): Promise<void> {
       });
     }
 
-    await prisma.user.update({
-      where: { id: bot.id },
-      data: {
-        currentExp: nextExp,
-        spiritStones: bot.spiritStones + earnedStones,
-        realmLevel: nextLevel,
-        lastSimulatedAt: now,
-      },
-    });
+    botUpdates.push(
+      prisma.user.update({
+        where: { id: bot.id },
+        data: {
+          currentExp: nextExp,
+          spiritStones: bot.spiritStones + earnedStones,
+          realmLevel: nextLevel,
+          lastSimulatedAt: now,
+        },
+      })
+    );
 
     if (bot.sectId && earnedContribution > 0) {
       sectContribDeltas.set(
@@ -175,12 +188,15 @@ export async function simulateWorldBots(): Promise<void> {
     }
   }
 
-  // Apply sect contributions
-  for (const [sectId, delta] of sectContribDeltas.entries()) {
-    await prisma.sect.update({
+  const sectUpdates = Array.from(sectContribDeltas.entries()).map(([sectId, delta]) =>
+    prisma.sect.update({
       where: { id: sectId },
       data: { totalContribution: { increment: delta } },
-    });
+    })
+  );
+
+  if (botUpdates.length > 0 || sectUpdates.length > 0) {
+    await prisma.$transaction([...botUpdates, ...sectUpdates]);
   }
 
   // Insert up to 12 most recent generated logs
@@ -217,7 +233,13 @@ export async function simulateWorldBots(): Promise<void> {
 export async function getActiveMeditatingBots(): Promise<ActiveMeditatingBot[]> {
   const bots = await prisma.user.findMany({
     where: { isBot: true },
-    include: { sect: true },
+    select: {
+      id: true,
+      daoHieu: true,
+      botProfile: true,
+      realmLevel: true,
+      sect: { select: { name: true, accentColor: true } },
+    },
   });
 
   const nowSec = Math.floor(Date.now() / 1000);

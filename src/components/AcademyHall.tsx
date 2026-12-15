@@ -2,7 +2,7 @@
 
 import { RecognitionFields } from "./RecognitionFields";
 import { revisionOf, validProfile } from "@/lib/gpaPersistence";
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { getVietnamDateKey, type ExamDeadlineItem } from "@/lib/realms";
 import type { UserProfile } from "@/lib/types";
 import {
@@ -344,21 +344,23 @@ export const AcademyHall = React.memo(function AcademyHall({
     return out;
   }, [user.preferences.examDeadlines]);
 
+  const deferredCourses = useDeferredValue(courses);
+  const deferredTargetGpa4 = useDeferredValue(targetGpa4);
   const report = useMemo(() => computeFullGpaReport(courses), [courses]);
   const optimizer = useMemo(
-    () => optimizeGpaTarget({ courses, targetGpa4, scope, examDaysByCourseKey }),
-    [courses, targetGpa4, scope, examDaysByCourseKey]
+    () => optimizeGpaTarget({ courses: deferredCourses, targetGpa4: deferredTargetGpa4, scope, examDaysByCourseKey }),
+    [deferredCourses, deferredTargetGpa4, scope, examDaysByCourseKey]
   );
   const strategyReport = useMemo(
     () =>
       buildMultiCourseStrategyReport({
-        courses,
-        targetGpa4,
+        courses: deferredCourses,
+        targetGpa4: deferredTargetGpa4,
         scope,
         examDaysByCourseKey,
         examDateByCourseKey,
       }),
-    [courses, targetGpa4, scope, examDaysByCourseKey, examDateByCourseKey]
+    [deferredCourses, deferredTargetGpa4, scope, examDaysByCourseKey, examDateByCourseKey]
   );
   const activeStrategy = strategyReport.strategies[activePlanId];
 

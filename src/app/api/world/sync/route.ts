@@ -28,28 +28,61 @@ export async function GET() {
           user: { isBot: false },
         },
         orderBy: { startedAt: "desc" },
-        include: {
+        select: {
+          plannedMinutes: true,
+          startedAt: true,
           user: {
-            include: { sect: { select: { name: true, accentColor: true } } },
+            select: {
+              id: true,
+              daoHieu: true,
+              realmLevel: true,
+              sect: { select: { name: true, accentColor: true } },
+            },
           },
           task: { select: { title: true } },
         },
       }),
       prisma.sect.findMany({
         orderBy: { totalContribution: "desc" },
-        include: {
+        select: {
+          id: true,
+          name: true,
+          slogan: true,
+          element: true,
+          accentColor: true,
+          isCustom: true,
+          founderUsername: true,
+          totalContribution: true,
           _count: { select: { members: true } },
         },
       }),
       prisma.user.findMany({
         orderBy: [{ currentExp: "desc" }, { realmLevel: "desc" }],
         take: 30,
-        include: { sect: { select: { id: true, name: true, accentColor: true } } },
+        select: {
+          id: true,
+          username: true,
+          daoHieu: true,
+          isBot: true,
+          realmLevel: true,
+          currentExp: true,
+          streakDays: true,
+          sect: { select: { id: true, name: true, accentColor: true } },
+        },
       }),
       prisma.user.findMany({
         where: { isBot: false },
         orderBy: [{ currentExp: "desc" }, { createdAt: "asc" }, { id: "asc" }],
-        include: { sect: { select: { id: true, name: true, accentColor: true } } },
+        select: {
+          id: true,
+          username: true,
+          daoHieu: true,
+          realmLevel: true,
+          currentExp: true,
+          streakDays: true,
+          createdAt: true,
+          sect: { select: { id: true, name: true, accentColor: true } },
+        },
       }),
       prisma.worldLog.findMany({
         where: { eventType: { not: "THIEN_DAO_QUOTE" } },
@@ -62,7 +95,11 @@ export async function GET() {
           sectName: todayKey,
         },
         orderBy: { createdAt: "desc" },
-        include: {
+        select: {
+          id: true,
+          sectName: true,
+          message: true,
+          createdAt: true,
           user: { select: { daoHieu: true } },
         },
       }),

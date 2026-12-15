@@ -10,7 +10,7 @@ import type {
   UserProfile,
   WorldSyncData,
 } from "@/lib/types";
-import {verifyAiProposedPlan, type UitGpaProfile } from "@/lib/uitGpaEngine";
+import type { UitGpaProfile } from "@/lib/uitGpaEngine";
 import { revisionOf } from "@/lib/gpaPersistence";
 import {sessionMeta} from "@/lib/study16";
 import {applyPointer} from "./Figures";
@@ -168,7 +168,33 @@ export function TuTienApp() {
   const activeSessionPlannedMinutes = activeSession?.plannedMinutes ?? null;
   const userRealmName = user?.realm.fullName ?? "";
   const userDaoHieu = user?.daoHieu ?? "";
-  useEffect(()=>{applyPointer(user?.id,undefined,user?.totalFocusMinutes,!!user?.isThienDao)},[user?.id,user?.totalFocusMinutes,user?.isThienDao]);
+  const savedCursorPrefsRef = React.useRef<{ art?: string; size?: string; fx?: string }>({});
+  useEffect(() => {
+    savedCursorPrefsRef.current = {
+      art: user?.preferences.cursorArt,
+      size: user?.preferences.cursorSize,
+      fx: user?.preferences.cursorFx,
+    };
+  }, [user?.preferences.cursorArt, user?.preferences.cursorSize, user?.preferences.cursorFx]);
+  useEffect(() => {
+    if (user?.id) {
+      const saved = savedCursorPrefsRef.current;
+      try {
+        if (saved.art && !localStorage.getItem("pointer." + user.id)) {
+          localStorage.setItem("pointer." + user.id, saved.art);
+        }
+        if (saved.size && !localStorage.getItem("cursor-size." + user.id)) {
+          localStorage.setItem("cursor-size." + user.id, saved.size);
+        }
+        if (saved.fx && !localStorage.getItem("cursor-fx." + user.id)) {
+          localStorage.setItem("cursor-fx." + user.id, saved.fx);
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    applyPointer(user?.id, undefined, user?.totalFocusMinutes, !!user?.isThienDao);
+  }, [user?.id, user?.totalFocusMinutes, user?.isThienDao]);
   useEffect(()=>()=>applyPointer(),[user?.id]);
   const userTheme = user?.preferences.theme ?? "ink";
   const userDefaultFocusMinutes = user?.preferences.defaultFocusMinutes || 25;
@@ -229,25 +255,31 @@ export function TuTienApp() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  const prevThemeRef = React.useRef<string>("");
   React.useLayoutEffect(() => {
     const root = document.documentElement;
     const next = user?.preferences.theme ?? "ink";
+    const prev = prevThemeRef.current || root.dataset.theme || "";
+    prevThemeRef.current = next;
     if (root.dataset.theme === next) return;
-    const scene = document.querySelector<HTMLElement>(".app-shell[data-land] .xianxia-bg-scene");
-    const fade = scene && root.dataset.theme && root.dataset.motion !== "off" &&
-      !document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const old = fade ? getComputedStyle(scene).backgroundImage : "";
     root.dataset.theme = next;
-    if (!scene || !old || old === "none" || old === getComputedStyle(scene).backgroundImage) return;
+    if (!prev || prev === next) return;
+    const prevBg = THEMES.find((t) => t.id === prev)?.background;
+    const nextBg = THEMES.find((t) => t.id === next)?.background;
+    if (!prevBg || prevBg === nextBg) return;
+    const scene = document.querySelector<HTMLElement>(".app-shell[data-land] .xianxia-bg-scene");
+    const fade = scene && root.dataset.motion !== "off" &&
+      !document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!fade || !scene) return;
     const overlay = document.createElement("span");
-    overlay.setAttribute("aria-hidden","true");
-    overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;background:center/cover no-repeat";
-    overlay.style.backgroundImage = old;
+    overlay.setAttribute("aria-hidden", "true");
+    overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;background:center/cover no-repeat;will-change:opacity";
+    overlay.style.backgroundImage = `url("${prevBg}")`;
     scene.appendChild(overlay);
-    const animation = overlay.animate([{opacity:1},{opacity:0}],{duration:160,easing:"ease-out"});
+    const animation = overlay.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease-out" });
     animation.onfinish = () => overlay.remove();
     return () => { animation.cancel(); overlay.remove(); };
-  }, [user?.preferences.theme, tab]);
+  }, [user?.preferences.theme]);
 
   const worldFetchInFlightRef = React.useRef(false);
   const meFetchInFlightRef = React.useRef(false);
@@ -300,8 +332,7 @@ export function TuTienApp() {
 
     setGateClosing(true);
     // Keep the overlay mounted while both physical door leaves visibly part.
-    // Previously it was unmounted in the same render, so it appeared to vanish.
-    gateUnmountTimerRef.current = setTimeout(() => setBooting(false), 1450);
+    gateUnmountTimerRef.current = setTimeout(() => setBooting(false), 680);
   }, []);
 
   useEffect(() => () => {
@@ -662,13 +693,18 @@ export function TuTienApp() {
       }
     };
 
-    void pollBroadcast();
+    const initBroadcastTimer = setTimeout(() => {
+      if (!cancelled && (typeof document === "undefined" || !document.hidden)) {
+        void pollBroadcast();
+      }
+    }, 1500);
     const timer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       void pollBroadcast();
     }, 5000);
     return () => {
       cancelled = true;
+      clearTimeout(initBroadcastTimer);
       clearInterval(timer);
     };
   }, [currentUserId, pipOpen, fetchWorld]);
@@ -690,7 +726,7 @@ export function TuTienApp() {
 
     const initTimer = setTimeout(() => {
       void fetchWorld();
-    }, 200);
+    }, 600);
 
     const worldTimer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
@@ -813,36 +849,38 @@ export function TuTienApp() {
   }, []);
 
   const handleUpdateProfile = useCallback(
-    async (payload: Record<string, unknown>, immediate = true) => {
+    async (payload: Record<string, unknown>, immediate = true, silent = false) => {
       profileEpoch.current++;
       profileReadVersion.current++;
-      // 0ms Optimistic UI update
-      setUser((prev) => {
-        if (!prev) return prev;
-        const nextPrefs = payload.preferences
-          ? {
-              ...prev.preferences,
-              ...(payload.preferences as Record<string, unknown>),
-            }
-          : prev.preferences;
+      // 0ms Optimistic UI update (skipped for silent background cursor saves to avoid full-app re-render)
+      if (!silent) {
+        setUser((prev) => {
+          if (!prev) return prev;
+          const nextPrefs = payload.preferences
+            ? {
+                ...prev.preferences,
+                ...(payload.preferences as Record<string, unknown>),
+              }
+            : prev.preferences;
 
-        return {
-          ...prev,
-          daoHieu:
-            typeof payload.daoHieu === "string" && payload.daoHieu.trim()
-              ? payload.daoHieu.trim()
-              : prev.daoHieu,
-          spiritRoot:
-            typeof payload.spiritRoot === "string"
-              ? payload.spiritRoot.toUpperCase()
-              : prev.spiritRoot,
-          nascentForm:
-            typeof payload.nascentForm === "string"
-              ? payload.nascentForm
-              : prev.nascentForm,
-          preferences: nextPrefs,
-        };
-      });
+          return {
+            ...prev,
+            daoHieu:
+              typeof payload.daoHieu === "string" && payload.daoHieu.trim()
+                ? payload.daoHieu.trim()
+                : prev.daoHieu,
+            spiritRoot:
+              typeof payload.spiritRoot === "string"
+                ? payload.spiritRoot.toUpperCase()
+                : prev.spiritRoot,
+            nascentForm:
+              typeof payload.nascentForm === "string"
+                ? payload.nascentForm
+                : prev.nascentForm,
+            preferences: nextPrefs,
+          };
+        });
+      }
 
       if (pendingPatchRef.current.expectedAccount !== currentUserId) pendingPatchRef.current = {};
       // Merge into pending payload so rapid clicks (e.g. volume slider) batch cleanly
@@ -878,7 +916,7 @@ export function TuTienApp() {
   );
 
   const handleUpdatePreferences = useCallback(
-    async (partial: Record<string, unknown>, immediate = false) => {
+    async (partial: Record<string, unknown>, immediate = false, silent = false) => {
       if (partial.gpaProfile) {
         const profile = partial.gpaProfile as UitGpaProfile;
         profileWrites.current++;
@@ -907,7 +945,7 @@ export function TuTienApp() {
         }
         return;
       }
-      await handleUpdateProfile({ preferences: partial }, immediate);
+      await handleUpdateProfile({ preferences: partial }, immediate, silent);
     },
     [handleUpdateProfile, currentUserId, notifyOtherTabsSync]
   );
@@ -1888,31 +1926,34 @@ export function TuTienApp() {
                   scope={user.preferences.gpaProfile?.scope ?? "dtbc"}
                   compact
                   onApplyPlan={(proposals, title) => {
-                    const existing = user.preferences.gpaProfile?.courses ?? [];
-                    const check=verifyAiProposedPlan({courses:existing,scope:user.preferences.gpaProfile?.scope,proposed:proposals});
-                    if (check.validProposals.length!==proposals.length || check.verifiedRawGpa4==null ||
-                      check.verifiedRawGpa4<(user.preferences.gpaProfile?.targetGpa4??3.6)) return notify("Hãy tính lại phương án trong Thiên Cơ Các.");
-                    if (!window.confirm("Lưu điểm mục tiêu cho "+proposals.length+" môn?")) return;
-                    const byId = new Map(check.validProposals.map((p) => [p.courseId, p]));
-                    const nextCourses = existing.map((c) => {
-                      const prop = byId.get(c.id);
-                      if (!prop || c.locked || c.status === "official") return c;
-                      return {
-                        ...c,
-                        targetScore10: Math.round(Math.min(10, Math.max(0, prop.targetScore10)) * 10) / 10,
-                      };
-                    });
-                    void handleUpdatePreferences({
-                      baseRevision: revisionOf(user.preferences.gpaProfile),
-                      gpaProfile: {
-                        ...user.preferences.gpaProfile,
-                        revision: crypto.randomUUID(),
-                        targetGpa4: user.preferences.gpaProfile?.targetGpa4 ?? 3.6,
-                        activeSemester: user.preferences.gpaProfile?.activeSemester ?? "HK hiện tại",
-                        courses: nextCourses,
-                        updatedAt: new Date().toISOString(),
-                      },
-                    }).then(() => notify(`Đã lưu mục tiêu "${title}"!`), () => notify("Chưa lưu được mục tiêu. Hãy kiểm tra bảng điểm."));
+                    void (async () => {
+                      const existing = user.preferences.gpaProfile?.courses ?? [];
+                      const { verifyAiProposedPlan } = await import("@/lib/uitGpaEngine");
+                      const check = verifyAiProposedPlan({ courses: existing, scope: user.preferences.gpaProfile?.scope, proposed: proposals });
+                      if (check.validProposals.length !== proposals.length || check.verifiedRawGpa4 == null ||
+                        check.verifiedRawGpa4 < (user.preferences.gpaProfile?.targetGpa4 ?? 3.6)) return notify("Hãy tính lại phương án trong Thiên Cơ Các.");
+                      if (!window.confirm("Lưu điểm mục tiêu cho " + proposals.length + " môn?")) return;
+                      const byId = new Map(check.validProposals.map((p) => [p.courseId, p]));
+                      const nextCourses = existing.map((c) => {
+                        const prop = byId.get(c.id);
+                        if (!prop || c.locked || c.status === "official") return c;
+                        return {
+                          ...c,
+                          targetScore10: Math.round(Math.min(10, Math.max(0, prop.targetScore10)) * 10) / 10,
+                        };
+                      });
+                      await handleUpdatePreferences({
+                        baseRevision: revisionOf(user.preferences.gpaProfile),
+                        gpaProfile: {
+                          ...user.preferences.gpaProfile,
+                          revision: crypto.randomUUID(),
+                          targetGpa4: user.preferences.gpaProfile?.targetGpa4 ?? 3.6,
+                          activeSemester: user.preferences.gpaProfile?.activeSemester ?? "HK hiện tại",
+                          courses: nextCourses,
+                          updatedAt: new Date().toISOString(),
+                        },
+                      }).then(() => notify(`Đã lưu mục tiêu "${title}"!`), () => notify("Chưa lưu được mục tiêu. Hãy kiểm tra bảng điểm."));
+                    })();
                   }}
                   initialHistory={user.preferences.advisorChatHistory}
                   onSaveHistory={(hist) => {

@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect, useRef, useMemo, useSyncExternalStore } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   Map,
   AudioLines,
@@ -17,10 +17,10 @@ import { REALMS, SPIRIT_ELEMENTS, getVietnamDateKey } from "@/lib/realms";
 import type { UserProfile, FocusSessionItem } from "@/lib/types";
 import { adapt, load, totals, type Subject, type Study } from "@/lib/study16";
 import { audio16, mixDefault, tone16 } from "@/lib/sound16";
-import { PointerPicker, applyPointer } from "./Figures";
+import { PointerPicker, CursorStatusLine, applyPointer } from "./Figures";
 import { CompanionSprite } from "./CompanionSprite";
 import { gallery, accessible } from "./gallery";
-import { warm, cursorStatus } from "./cursor16";
+import { warm } from "./cursor16";
 import {
   SPIRIT_BEASTS,
   getSpiritBeast,
@@ -259,7 +259,7 @@ export function ExpandedVisuals({
 }: {
   user: UserProfile;
   session: FocusSessionItem | null;
-  onUpdatePreferences?: (partial: Record<string, unknown>, immediate?: boolean) => Promise<void>;
+  onUpdatePreferences?: (partial: Record<string, unknown>, immediate?: boolean, silent?: boolean) => Promise<void>;
   onPreview: (major: number, outcome: "success" | "fail") => void;
   onOpenThienCo?: () => void;
   thienCoActive?: boolean;
@@ -303,13 +303,16 @@ export function ExpandedVisuals({
       mix: { ...mixDefault, land: old.ambient || "off", ...saved.mix },
     };
   });
-  const [clock, setClock] = useState(() => Date.now()),
+  const [dayTime, setDayTime] = useState(() => ({
+      today: getVietnamDateKey(new Date()),
+      isNight: new Date().getHours() < 6 || new Date().getHours() >= 18,
+    })),
     [scenic, setShot] = useState(false),
     [auto, setAuto] = useState(2),
     [panel, change] = useState(0),
     [zone, visit] = useState(realm);
+  const atmosphereRef = useRef<HTMLDivElement | null>(null);
   const shot = canPresent && scenic;
-  const pointerMessage = useSyncExternalStore(cursorStatus.subscribe, cursorStatus.read, cursorStatus.empty);
   const [size, chooseSize] = useState(() => load("cursor-size." + user.id, 64));
   const [beastArt, pickBeast] = useState(() => {
     const pref = user.preferences.selectedCompanion;
@@ -376,7 +379,7 @@ export function ExpandedVisuals({
   const commitJournalNote = React.useCallback((id: string, values: string[]) => {
     set((prev) => ({ ...prev, notes: { ...prev.notes, [id]: values } }));
   }, []);
-  const today = getVietnamDateKey(new Date(clock)),
+  const today = dayTime.today,
     stats = useMemo(() => totals(data?.rows || [], today), [data, today]);
   useEffect(() => {
     const sync = () =>
@@ -403,21 +406,10 @@ export function ExpandedVisuals({
     session?.status === "IN_PROGRESS" &&
     session.mode === "FOCUS" &&
     !session.pausedAt;
-  const ratio =
-    running && session
-      ? Math.max(
-          0,
-          Math.min(
-            1,
-            (clock - Date.parse(session.startedAt)) /
-              (session.plannedMinutes * 60000),
-          ),
-        )
-      : 0;
   const quality = p.quality === "auto" ? levels[auto] : p.quality;
   const weather =
     p.weather === "auto"
-      ? new Date(clock).getHours() < 6 || new Date(clock).getHours() >= 18
+      ? dayTime.isNight
         ? "stars"
         : "mist"
       : p.weather;
@@ -486,9 +478,18 @@ export function ExpandedVisuals({
     onPreview(zone, fail ? "fail" : "success");
   }
   useEffect(() => {
-    const id = setInterval(() => setClock(Date.now()), session ? 1000 : 30000);
+    const id = setInterval(() => {
+      const now = new Date();
+      const nextToday = getVietnamDateKey(now);
+      const nextNight = now.getHours() < 6 || now.getHours() >= 18;
+      setDayTime((prev) =>
+        prev.today === nextToday && prev.isNight === nextNight
+          ? prev
+          : { today: nextToday, isNight: nextNight },
+      );
+    }, 60_000);
     return () => clearInterval(id);
-  }, [session]);
+  }, []);
   const latestPRef = useRef(p);
   latestPRef.current = p;
   useEffect(() => {
@@ -513,19 +514,34 @@ export function ExpandedVisuals({
     };
   }, [key]);
   useEffect(() => audio16(p.mix), [p.mix]);
+  const studyLoadedRef = useRef(false);
   useEffect(() => {
+    // Keep /api/study off the critical login path: load immediately when the dialog
+    // opens, or lazily after idle once the dashboard has settled.
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
     const ab = new AbortController();
-    fetch("/api/study", { signal: ab.signal, cache: "no-store" })
-      .then((r) => r.json())
-      .then((result) => {
-        if (result.owner === user.id) receive(result);
-        else warn("Không đọc được sổ học.");
-      })
-      .catch(() => {
-        if (!ab.signal.aborted) warn("Mất kết nối với Học phủ.");
-      });
-    return () => ab.abort();
-  }, [user.id, user.totalCompletedSessions, user.realmLevel, minutes]);
+    const runFetch = () => {
+      studyLoadedRef.current = true;
+      fetch("/api/study", { signal: ab.signal, cache: "no-store" })
+        .then((r) => r.json())
+        .then((result) => {
+          if (result.owner === user.id) receive(result);
+          else warn("Không đọc được sổ học.");
+        })
+        .catch(() => {
+          if (!ab.signal.aborted) warn("Mất kết nối với Học phủ.");
+        });
+    };
+    if (visible || studyLoadedRef.current) {
+      runFetch();
+    } else {
+      idleTimer = setTimeout(runFetch, 4000);
+    }
+    return () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      ab.abort();
+    };
+  }, [user.id, user.totalCompletedSessions, user.realmLevel, minutes, visible]);
   useEffect(() => {
     if (!data) return;
     try {
@@ -696,43 +712,65 @@ export function ExpandedVisuals({
     };
   }, []);
   useEffect(() => {
-    const link = document.head.querySelector<HTMLLinkElement>(
-      "link[data-v15-icon]",
-    );
-    const sec =
-      session && session.status === "IN_PROGRESS"
+    const updateDomTick = () => {
+      const link = document.head.querySelector<HTMLLinkElement>(
+        "link[data-v15-icon]",
+      );
+      const nowMs = Date.now();
+      const activeInProgress = session && session.status === "IN_PROGRESS";
+      const sec = activeInProgress
         ? Math.max(
             0,
             Math.ceil(
               (Date.parse(session.startedAt) +
                 session.plannedMinutes * 60000 -
-                (session.pausedAt ? Date.parse(session.pausedAt) : clock)) /
+                (session.pausedAt ? Date.parse(session.pausedAt) : nowMs)) /
                 1000,
             ),
           )
         : null;
-    document.title =
-      sec === null
-        ? "Tĩnh Tâm Tiên Lộ"
-        : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} · Tu luyện`;
-    const glyph = sec === null ? "道" : "靜";
-    if (link && link.dataset.glyph !== glyph) {
-      link.dataset.glyph = glyph;
-      link.href =
-        "data:image/svg+xml," +
-        encodeURIComponent(
-          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#142239"/><circle cx="32" cy="32" r="23" fill="none" stroke="#e7ca83" stroke-width="4"/><text x="32" y="44" text-anchor="middle" font-size="32" fill="#e7ca83">${glyph}</text></svg>`,
-        );
-    }
-  }, [clock, session]);
+      document.title =
+        sec === null
+          ? "Tĩnh Tâm Tiên Lộ"
+          : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} · Tu luyện`;
+      const glyph = sec === null ? "道" : "靜";
+      if (link && link.dataset.glyph !== glyph) {
+        link.dataset.glyph = glyph;
+        link.href =
+          "data:image/svg+xml," +
+          encodeURIComponent(
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#142239"/><circle cx="32" cy="32" r="23" fill="none" stroke="#e7ca83" stroke-width="4"/><text x="32" y="44" text-anchor="middle" font-size="32" fill="#e7ca83">${glyph}</text></svg>`,
+          );
+      }
+      if (atmosphereRef.current) {
+        const nextRatio =
+          activeInProgress && session.mode === "FOCUS" && !session.pausedAt
+            ? Math.max(
+                0,
+                Math.min(
+                  1,
+                  (nowMs - Date.parse(session.startedAt)) /
+                    (session.plannedMinutes * 60000),
+                ),
+              )
+            : 0;
+        atmosphereRef.current.style.setProperty("--v15-power", String(nextRatio));
+      }
+    };
+    updateDomTick();
+    if (!session || session.status !== "IN_PROGRESS" || session.pausedAt) return;
+    const id = setInterval(updateDomTick, 1000);
+    return () => clearInterval(id);
+  }, [session]);
   return (
     <>
       <div
+        ref={atmosphereRef}
         aria-hidden
         className={
           "v15-atmosphere weather-" + weather + (running ? " v15-running" : "")
         }
-        style={{ "--v15-power": ratio } as React.CSSProperties}
+        style={{ "--v15-power": 0 } as React.CSSProperties}
       >
         <div className="v15-aura" />
         <div className={"root-aura16 el" + element}>
@@ -1272,6 +1310,7 @@ export function ExpandedVisuals({
                             warn("Không lưu được con trỏ.");
                           }
                           applyPointer(user.id, friend.art, minutes, master);
+                          void onUpdatePreferences?.({ cursorArt: friend.art }, false, true);
                         }}
                       >
                         Dùng làm chuột
@@ -1279,7 +1318,7 @@ export function ExpandedVisuals({
                     </div>
                   </div>
                 </div>
-                <div role="status" style={{minHeight:"1.6em"}}>{pointerMessage}</div>
+                <CursorStatusLine />
                 <div className="size16">
                   <small>Thử kích thước thật · Nhấn để dùng</small>
                   {[48, 64, 80].map((n) => (
@@ -1305,6 +1344,7 @@ export function ExpandedVisuals({
                           warn("Không lưu được con trỏ.");
                         }
                         applyPointer(user.id, friend.art, minutes, master);
+                        void onUpdatePreferences?.({ cursorArt: friend.art, cursorSize: String(n) }, false, true);
                       }}
                     >
                       <CursorSample art={friend.art} px={n} />
@@ -1356,6 +1396,12 @@ export function ExpandedVisuals({
                   owner={user.id}
                   minutes={minutes}
                   master={master}
+                  savedCursor={user.preferences.cursorArt}
+                  savedSize={user.preferences.cursorSize}
+                  savedFx={user.preferences.cursorFx}
+                  onPersistCursor={(patch) => {
+                    void onUpdatePreferences?.(patch, false, true);
+                  }}
                 />
               </>
             )}

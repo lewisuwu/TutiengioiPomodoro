@@ -75,6 +75,186 @@ interface PomodoroAltarProps {
 
 const FOCUS_PRESETS = [15, 25, 30, 45, 60];
 
+function computeSessionRemainingSec(session: FocusSessionItem | null): number {
+  if (!session) return 0;
+  const asOf = session.pausedAt ? Date.parse(session.pausedAt) : Date.now();
+  const left = Math.max(0, Date.parse(session.startedAt) + session.plannedMinutes * 60000 - asOf);
+  return Math.ceil(left / 1000);
+}
+
+/** Isolated 1s countdown ring: only this leaf re-renders each second during an active session. */
+const AltarTimerRing = React.memo(function AltarTimerRing({
+  activeSession,
+  mode,
+  plannedMinutes,
+  shortBreakMinutes,
+  longBreakMinutes,
+  isRunning,
+  zenMode,
+  isMiniOpen,
+  technique,
+  expectedExp,
+  onQuarterChange,
+  onExpiredChange,
+}: {
+  activeSession: FocusSessionItem | null;
+  mode: "FOCUS" | "SHORT_BREAK" | "LONG_BREAK";
+  plannedMinutes: number;
+  shortBreakMinutes: number;
+  longBreakMinutes: number;
+  isRunning: boolean;
+  zenMode: boolean;
+  isMiniOpen?: boolean;
+  technique: string;
+  expectedExp: number;
+  onQuarterChange: (quarter: number) => void;
+  onExpiredChange: (expired: boolean) => void;
+}) {
+  const idleSec =
+    60 *
+    (mode === "FOCUS"
+      ? plannedMinutes
+      : mode === "SHORT_BREAK"
+        ? shortBreakMinutes
+        : longBreakMinutes);
+
+  const [liveSec, setLiveSec] = useState<number>(() =>
+    activeSession ? computeSessionRemainingSec(activeSession) : idleSec
+  );
+
+  useEffect(() => {
+    if (!activeSession) {
+      onExpiredChange(false);
+      onQuarterChange(0);
+      return;
+    }
+    const deadline = Date.parse(activeSession.startedAt) + activeSession.plannedMinutes * 60000;
+    const total = activeSession.plannedMinutes * 60;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const tick = () => {
+      if (timer) clearTimeout(timer);
+      const asOf = activeSession.pausedAt ? Date.parse(activeSession.pausedAt) : Date.now();
+      const left = Math.max(0, deadline - asOf);
+      const nextSec = Math.ceil(left / 1000);
+      setLiveSec(nextSec);
+      onExpiredChange(nextSec === 0);
+      const ratio = total > 0 ? Math.min(1, Math.max(0, (total - nextSec) / total)) : 0;
+      onQuarterChange(Math.floor(ratio * 4) / 4);
+      if (left > 0 && !activeSession.pausedAt) {
+        timer = setTimeout(tick, left % 1000 || 1000);
+      }
+    };
+
+    tick();
+    if (!activeSession.pausedAt) {
+      document.addEventListener("visibilitychange", tick);
+    }
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [activeSession, onExpiredChange, onQuarterChange]);
+
+  const remainingSeconds = activeSession ? liveSec : idleSec;
+  const totalSec = (isRunning && activeSession ? activeSession.plannedMinutes : idleSec / 60) * 60;
+  const progressRatio = totalSec > 0 ? (totalSec - remainingSeconds) / totalSec : 0;
+  const clampedProgress = Math.min(1, Math.max(0, progressRatio));
+  const radius = 118;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference * (1 - clampedProgress);
+  const leadAngle = clampedProgress * Math.PI * 2;
+  const leadX = 132 + radius * Math.cos(leadAngle);
+  const leadY = 132 + radius * Math.sin(leadAngle);
+  const mm = String(Math.floor(remainingSeconds / 60)).padStart(2, "0");
+  const ss = String(remainingSeconds % 60).padStart(2, "0");
+
+  return (
+    <div className={`timer-ring-wrap ${isRunning ? "is-meditating" : ""} ${zenMode ? "is-zen-ring" : ""}`}>
+      <span className="timer-qi-halo" aria-hidden="true" />
+      <svg className="timer-formation-ring" viewBox="0 0 300 300" aria-hidden="true">
+        <circle cx="150" cy="150" r="144" fill="none" stroke="var(--accent-gold)" strokeWidth="0.9" strokeDasharray="3 7" opacity="0.55" />
+        <circle cx="150" cy="150" r="136" fill="none" stroke="var(--accent-gold)" strokeWidth="0.7" opacity="0.34" />
+        <polygon points="150,12 248,52 288,150 248,248 150,288 52,248 12,150 52,52" fill="none" stroke="var(--accent-gold)" strokeWidth="0.85" opacity="0.28" />
+        {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
+          <g key={deg} transform={`rotate(${deg} 150 150)`}>
+            <line x1="150" y1="4" x2="150" y2="13" stroke="var(--accent-gold)" strokeWidth="1.4" opacity="0.65" />
+            <circle cx="150" cy="18" r="2" fill="var(--accent-gold)" opacity="0.58" />
+          </g>
+        ))}
+      </svg>
+
+      {/* Counter-rotating Inner Spirit Meridian Ring */}
+      <svg className="timer-meridian-ring" viewBox="0 0 264 264" aria-hidden="true">
+        <circle cx="132" cy="132" r="102" fill="none" stroke="var(--accent-gold)" strokeWidth="0.7" strokeDasharray="2 10" opacity="0.4" />
+        {[0, 90, 180, 270].map((deg) => (
+          <g key={`m-${deg}`} transform={`rotate(${deg} 132 132)`}>
+            <polygon points="132,26 135,30 132,34 129,30" fill="var(--accent-gold)" opacity="0.58" />
+          </g>
+        ))}
+      </svg>
+
+      <svg className="timer-svg" viewBox="0 0 264 264">
+        <defs>
+          <linearGradient id="xianxiaRingFocus" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="var(--accent-gold)" />
+            <stop offset="55%" stopColor="var(--accent-primary)" />
+            <stop offset="100%" stopColor="var(--accent-gold)" />
+          </linearGradient>
+          <linearGradient id="xianxiaRingBreak" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="var(--accent-gold)" />
+            <stop offset="55%" stopColor="var(--accent-secondary)" />
+            <stop offset="100%" stopColor="var(--accent-gold)" />
+          </linearGradient>
+        </defs>
+        <circle cx="132" cy="132" r={radius} fill="none" stroke="var(--ring-track)" strokeWidth="8" />
+        <circle
+          cx="132"
+          cy="132"
+          r={radius}
+          fill="none"
+          stroke={mode === "FOCUS" ? "url(#xianxiaRingFocus)" : "url(#xianxiaRingBreak)"}
+          strokeWidth="8.5"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={strokeDashoffset}
+          style={{ transition: isMiniOpen ? "none" : "stroke-dashoffset 0.8s linear" }}
+        />
+        {clampedProgress > 0.004 && clampedProgress < 0.999 && (
+          <g className="timer-lead-orb">
+            <circle cx={leadX} cy={leadY} r="9" fill="var(--accent-gold)" opacity="0.28" />
+            <circle cx={leadX} cy={leadY} r="4.5" fill="#fffdf5" stroke="var(--accent-gold)" strokeWidth="2" />
+          </g>
+        )}
+      </svg>
+      <div className="timer-center">
+        <div className="timer-mode-badge">
+          {mode === "FOCUS" ? "BẾ QUAN" : mode === "SHORT_BREAK" ? "ĐIỀU TỨC" : "TĨNH DƯỠNG"}
+        </div>
+        <div className="timer-digits font-mono" id="timer-display">
+          {mm}:{ss}
+        </div>
+        <div className="timer-state-text">
+          {isRunning && remainingSeconds === 0
+            ? "Hết giờ • Đang ghi nhận…"
+            : isRunning
+              ? mode === "FOCUS"
+                ? "Đang vận chuyển chu thiên..."
+                : "Đang điều tức kinh mạch..."
+              : mode === "FOCUS"
+                ? technique
+                : "Thư giãn ổn định đạo tâm"}
+        </div>
+        {mode === "FOCUS" && (
+          <div className="timer-reward-hint">
+            Dự kiến +{expectedExp} Linh Khí
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
 export function PomodoroAltar({
   user,
   activeSession,
@@ -106,9 +286,14 @@ export function PomodoroAltar({
   const [selectedTaskId, setSelectedTaskId] = useState<string>(
     activeSession?.taskId || ""
   );
-  const [timerSeconds, setRemainingSeconds] = useState<number>(
-    plannedMinutes * 60
-  );
+  const [gardenProgress, setGardenProgress] = useState<number>(0);
+  const [timerExpired, setTimerExpired] = useState<boolean>(false);
+  const handleQuarterChange = useCallback((q: number) => {
+    setGardenProgress((prev) => (prev === q ? prev : q));
+  }, []);
+  const handleExpiredChange = useCallback((exp: boolean) => {
+    setTimerExpired((prev) => (prev === exp ? prev : exp));
+  }, []);
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sideTab, setSideTab] = useState<"journal" | "stats" | "tasks" | "fellows" | "leaderboard">("tasks");
@@ -268,6 +453,17 @@ export function PomodoroAltar({
   const [activeLocalSoundId, setActiveLocalSoundId] = useState<string | null>(null);
   const localAudioInputRef = useRef<HTMLInputElement | null>(null);
 
+  const localSoundUrlsRef = useRef<string[]>([]);
+  useEffect(() => {
+    const urls = localSoundUrlsRef.current;
+    return () => {
+      for (const u of urls) {
+        try { URL.revokeObjectURL(u); } catch {}
+      }
+      urls.length = 0;
+    };
+  }, []);
+
   // Reconcile server snapshots before painting, without resetting a chosen idle preset on polling.
   const snapshot=[activeSession?.id,activeSession?.startedAt,activeSession?.pausedAt,activeSession?.mode,user.preferences.defaultFocusMinutes].join("/")
   const [previous,remember]=useState("")
@@ -277,25 +473,8 @@ export function PomodoroAltar({
       setMode(activeSession.mode)
       setPlannedMinutes(activeSession.plannedMinutes)
       setSelectedTaskId(activeSession.taskId||"")
-      const asOf=activeSession.pausedAt?Date.parse(activeSession.pausedAt):Date.parse(activeSession.startedAt)
-      setRemainingSeconds(Math.max(0,Math.ceil((Date.parse(activeSession.startedAt)+activeSession.plannedMinutes*60000-asOf)/1000)))
     }else setPlannedMinutes(user.preferences.defaultFocusMinutes||25)
   }
-  const remainingSeconds=activeSession?timerSeconds:60*(mode==="FOCUS"?plannedMinutes:mode==="SHORT_BREAK"?user.preferences.shortBreakMinutes:user.preferences.longBreakMinutes)
-  useEffect(()=>{
-    if(!activeSession||activeSession.pausedAt)return;
-    const deadline=Date.parse(activeSession.startedAt)+activeSession.plannedMinutes*60000;
-    let timer:ReturnType<typeof setTimeout>;
-    const tick=()=>{
-      clearTimeout(timer);
-      const left=Math.max(0,deadline-Date.now());
-      setRemainingSeconds(Math.ceil(left/1000));
-      if(left)timer=setTimeout(tick,left%1000||1000);
-    };
-    tick();
-    document.addEventListener("visibilitychange",tick);
-    return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",tick)};
-  },[activeSession]);
 
   // Sync volume
   useEffect(() => {
@@ -424,7 +603,7 @@ export function PomodoroAltar({
     finally{markSession(false);setBusy(false)}
   }
   function requestCancel() {
-    if (!activeSession || busy || sessionLocked() || remainingSeconds===0 || activeSession.id.startsWith("temp_")) return;
+    if (!activeSession || busy || sessionLocked() || timerExpired || computeSessionRemainingSec(activeSession) === 0 || activeSession.id.startsWith("temp_")) return;
     const isFocus = activeSession.mode === "FOCUS";
     const breakLabel =
       activeSession.mode === "LONG_BREAK" ? "Tĩnh Dưỡng" : "Điều Tức";
@@ -440,7 +619,7 @@ export function PomodoroAltar({
 
   async function handleCancel() {
     cancelDialog.current?.close();
-    if (!activeSession || activeSession.id !== cancelTarget.current || busy || sessionLocked() || remainingSeconds===0) return;
+    if (!activeSession || activeSession.id !== cancelTarget.current || busy || sessionLocked() || timerExpired || computeSessionRemainingSec(activeSession) === 0) return;
     const isFocus = activeSession.mode === "FOCUS";
     const breakLabel = activeSession.mode === "LONG_BREAK" ? "Tĩnh Dưỡng" : "Điều Tức";
 
@@ -583,27 +762,6 @@ export function PomodoroAltar({
   }
 
   const isRunning = Boolean(activeSession && activeSession.status === "IN_PROGRESS");
-  const totalSec =
-    (isRunning
-      ? activeSession!.plannedMinutes
-      : mode === "FOCUS"
-      ? plannedMinutes
-      : mode === "SHORT_BREAK"
-      ? user.preferences.shortBreakMinutes
-      : user.preferences.longBreakMinutes) * 60;
-
-  const progressRatio = totalSec > 0 ? (totalSec - remainingSeconds) / totalSec : 0;
-  const clampedProgress = Math.min(1, Math.max(0, progressRatio));
-  const radius = 118;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference * (1 - clampedProgress);
-  // Leading glowing Spirit Pearl coordinates in the -90deg rotated SVG coordinate space
-  const leadAngle = clampedProgress * Math.PI * 2;
-  const leadX = 132 + radius * Math.cos(leadAngle);
-  const leadY = 132 + radius * Math.sin(leadAngle);
-
-  const mm = String(Math.floor(remainingSeconds / 60)).padStart(2, "0");
-  const ss = String(remainingSeconds % 60).padStart(2, "0");
 
   const expectedExp = calculateFocusExp(
     isRunning && activeSession ? activeSession.plannedMinutes : plannedMinutes
@@ -656,12 +814,12 @@ export function PomodoroAltar({
       <div className={`grid-meditation ${zenMode ? "is-zen" : ""}`}>
         {/* Left: Sculpted Celestial Pomodoro Altar */}
         <section className={`surface altar-panel ${zenMode ? "is-zen-altar" : ""}`}>
-          <Garden key={user.id} user={user} progress={clampedProgress} running={isRunning && mode === "FOCUS"} />
+          <Garden key={user.id} user={user} progress={gardenProgress} running={isRunning && mode === "FOCUS"} />
           <Guardian
             master={!!user.isThienDao}
             key={user.id}
             owner={user.id}
-            running={isRunning && !activeSession?.pausedAt && remainingSeconds > 0}
+            running={isRunning && !activeSession?.pausedAt && !timerExpired}
             rest={!!activeSession && activeSession.mode !== "FOCUS"}
             minutes={user.totalFocusMinutes}
             savedChoice={user.preferences.selectedCompanion}
@@ -712,173 +870,20 @@ export function PomodoroAltar({
             )}
           </div>
 
-          <div className={`timer-ring-wrap ${isRunning ? "is-meditating" : ""} ${zenMode ? "is-zen-ring" : ""}`}>
-            <span className="timer-qi-halo" aria-hidden="true" />
-            <svg
-              className="timer-formation-ring"
-              viewBox="0 0 300 300"
-              aria-hidden="true"
-            >
-              <circle
-                cx="150"
-                cy="150"
-                r="144"
-                fill="none"
-                stroke="var(--accent-gold)"
-                strokeWidth="0.9"
-                strokeDasharray="3 7"
-                opacity="0.55"
-              />
-              <circle
-                cx="150"
-                cy="150"
-                r="136"
-                fill="none"
-                stroke="var(--accent-gold)"
-                strokeWidth="0.7"
-                opacity="0.34"
-              />
-              <polygon
-                points="150,12 248,52 288,150 248,248 150,288 52,248 12,150 52,52"
-                fill="none"
-                stroke="var(--accent-gold)"
-                strokeWidth="0.85"
-                opacity="0.28"
-              />
-              {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 150 150)`}>
-                  <line
-                    x1="150"
-                    y1="4"
-                    x2="150"
-                    y2="13"
-                    stroke="var(--accent-gold)"
-                    strokeWidth="1.4"
-                    opacity="0.65"
-                  />
-                  <circle
-                    cx="150"
-                    cy="18"
-                    r="2"
-                    fill="var(--accent-gold)"
-                    opacity="0.58"
-                  />
-                </g>
-              ))}
-            </svg>
-
-            {/* Counter-rotating Inner Spirit Meridian Ring */}
-            <svg
-              className="timer-meridian-ring"
-              viewBox="0 0 264 264"
-              aria-hidden="true"
-            >
-              <circle
-                cx="132"
-                cy="132"
-                r="102"
-                fill="none"
-                stroke="var(--accent-gold)"
-                strokeWidth="0.7"
-                strokeDasharray="2 10"
-                opacity="0.4"
-              />
-              {[0, 90, 180, 270].map((deg) => (
-                <g key={`m-${deg}`} transform={`rotate(${deg} 132 132)`}>
-                  <polygon
-                    points="132,26 135,30 132,34 129,30"
-                    fill="var(--accent-gold)"
-                    opacity="0.58"
-                  />
-                </g>
-              ))}
-            </svg>
-
-            <svg className="timer-svg" viewBox="0 0 264 264">
-              <defs>
-                <linearGradient id="xianxiaRingFocus" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="var(--accent-gold)" />
-                  <stop offset="55%" stopColor="var(--accent-primary)" />
-                  <stop offset="100%" stopColor="var(--accent-gold)" />
-                </linearGradient>
-                <linearGradient id="xianxiaRingBreak" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="var(--accent-gold)" />
-                  <stop offset="55%" stopColor="var(--accent-secondary)" />
-                  <stop offset="100%" stopColor="var(--accent-gold)" />
-                </linearGradient>
-              </defs>
-              <circle
-                cx="132"
-                cy="132"
-                r={radius}
-                fill="none"
-                stroke="var(--ring-track)"
-                strokeWidth="8"
-              />
-              <circle
-                cx="132"
-                cy="132"
-                r={radius}
-                fill="none"
-                stroke={
-                  mode === "FOCUS"
-                    ? "url(#xianxiaRingFocus)"
-                    : "url(#xianxiaRingBreak)"
-                }
-                strokeWidth="8.5"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeDashoffset}
-                style={{ transition: isMiniOpen ? "none" : "stroke-dashoffset 0.8s linear" }}
-              />
-              {/* Live Orbiting Luminous Spirit Pearl riding the tip of the Pomodoro progress arc */}
-              {clampedProgress > 0.004 && clampedProgress < 0.999 && (
-                <g className="timer-lead-orb">
-                  <circle
-                    cx={leadX}
-                    cy={leadY}
-                    r="9"
-                    fill="var(--accent-gold)"
-                    opacity="0.28"
-                  />
-                  <circle
-                    cx={leadX}
-                    cy={leadY}
-                    r="4.5"
-                    fill="#fffdf5"
-                    stroke="var(--accent-gold)"
-                    strokeWidth="2"
-                  />
-                </g>
-              )}
-            </svg>
-            <div className="timer-center">
-              <div className="timer-mode-badge">
-                {mode === "FOCUS"
-                  ? "BẾ QUAN"
-                  : mode === "SHORT_BREAK"
-                  ? "ĐIỀU TỨC"
-                  : "TĨNH DƯỠNG"}
-              </div>
-              <div className="timer-digits font-mono" id="timer-display">
-                {mm}:{ss}
-              </div>
-              <div className="timer-state-text">
-                {isRunning && remainingSeconds===0 ? "Hết giờ • Đang ghi nhận…" : isRunning
-                  ? mode === "FOCUS"
-                    ? "Đang vận chuyển chu thiên..."
-                    : "Đang điều tức kinh mạch..."
-                  : mode === "FOCUS"
-                  ? `${user.elementInfo.technique}`
-                  : "Thư giãn ổn định đạo tâm"}
-              </div>
-              {mode === "FOCUS" && (
-                <div className="timer-reward-hint">
-                  Dự kiến +{expectedExp} Linh Khí
-                </div>
-              )}
-            </div>
-          </div>
+          <AltarTimerRing
+            activeSession={activeSession}
+            mode={mode}
+            plannedMinutes={plannedMinutes}
+            shortBreakMinutes={user.preferences.shortBreakMinutes}
+            longBreakMinutes={user.preferences.longBreakMinutes}
+            isRunning={isRunning}
+            zenMode={zenMode}
+            isMiniOpen={isMiniOpen}
+            technique={user.elementInfo.technique}
+            expectedExp={expectedExp}
+            onQuarterChange={handleQuarterChange}
+            onExpiredChange={handleExpiredChange}
+          />
 
           {/* Center Frame: Thiên Đạo Ban Thánh Ngôn Hôm Nay (stays until 00:00 new day) */}
           {(activeDailyQuote || user.isThienDao) && (
@@ -1100,12 +1105,12 @@ export function PomodoroAltar({
                   : "Bắt Đầu Điều Tức"}
               </button>
             ) : (
-              <><button type="button" className="btn btn-gold" disabled={busy||!remainingSeconds||activeSession?.id.startsWith("temp_")} id="pause16" onClick={pause}>{activeSession?.pausedAt?"Tiếp tục":"Tạm dừng"}</button>
+              <><button type="button" className="btn btn-gold" disabled={busy||timerExpired||activeSession?.id.startsWith("temp_")} id="pause16" onClick={pause}>{activeSession?.pausedAt?"Tiếp tục":"Tạm dừng"}</button>
               <button
                 type="button"
                 className="btn btn-secondary altar-start-btn"
                 onClick={requestCancel}
-                disabled={busy || remainingSeconds===0 || !!activeSession?.id.startsWith("temp_")}
+                disabled={busy || timerExpired || !!activeSession?.id.startsWith("temp_")}
                 id="btn-cancel-session"
               >
                 <Square size={16} />
@@ -1301,11 +1306,15 @@ export function PomodoroAltar({
                   onChange={(e) => {
                     const files = Array.from(e.target.files || []);
                     if (files.length === 0) return;
-                    const added = files.map((file) => ({
-                      id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                      name: file.name.replace(/\.[^/.]+$/, ""),
-                      url: URL.createObjectURL(file),
-                    }));
+                    const added = files.map((file) => {
+                      const blobUrl = URL.createObjectURL(file);
+                      localSoundUrlsRef.current.push(blobUrl);
+                      return {
+                        id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                        name: file.name.replace(/\.[^/.]+$/, ""),
+                        url: blobUrl,
+                      };
+                    });
                     setLocalSounds((prev) => [...prev, ...added]);
                     setActiveLocalSoundId(added[0].id);
                     if (user.preferences.ambientMode !== "silent") {
@@ -1706,13 +1715,14 @@ export function PomodoroAltar({
                   <div className="stack-sm companion-scroll">
                     {(() => {
                       const list: ActiveBotItem[] = [...activeBots];
+                      const selfRemainingSec = computeSessionRemainingSec(activeSession);
                       if (
                         isRunning &&
                         activeSession &&
                         !list.some((b) => b.id === user.id)
                       ) {
                         const totalSecSelf = activeSession.plannedMinutes * 60;
-                        const elapsedSelf = Math.max(0, totalSecSelf - remainingSeconds);
+                        const elapsedSelf = Math.max(0, totalSecSelf - selfRemainingSec);
                         list.unshift({
                           id: user.id,
                           daoHieu: user.daoHieu,
@@ -1724,7 +1734,7 @@ export function PomodoroAltar({
                           isRealUser: true,
                           plannedMinutes: activeSession.plannedMinutes,
                           elapsedSeconds: elapsedSelf,
-                          remainingSeconds,
+                          remainingSeconds: selfRemainingSec,
                           activityText: activeSession.task
                             ? `Đang bế quan: ${activeSession.task.title}`
                             : "Đang tọa thiền hấp thu linh khí",
@@ -1738,7 +1748,7 @@ export function PomodoroAltar({
                         const totalBotSec = bot.plannedMinutes * 60;
                         const isMe = bot.id === user.id;
                         const liveElapsed = isMe
-                          ? Math.max(0, totalBotSec - remainingSeconds)
+                          ? Math.max(0, totalBotSec - selfRemainingSec)
                           : (bot.elapsedSeconds + botTickSec) % totalBotSec;
                         const liveRem = Math.max(0, totalBotSec - liveElapsed);
                         const pct = Math.min(100, Math.round((liveElapsed / totalBotSec) * 100));

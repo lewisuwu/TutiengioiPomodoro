@@ -3,6 +3,7 @@ type Asset = { image: HTMLImageElement; ready: boolean; decoded: Promise<void> }
 const cache = new Map<string, Asset>();
 const listeners = new Set<() => void>();
 let status = "";
+
 export const cursorStatus = {
   read: () => status,
   empty: () => "",
@@ -16,6 +17,7 @@ export const cursorStatus = {
     listeners.forEach(listener => listener());
   },
 };
+
 export function framesFor(art: string, size: string): Frame[] {
   const px = size === "48" ? 48 : size === "80" ? 80 : 64;
   return [0, 1, 2, 3].map(i => ({
@@ -23,6 +25,7 @@ export function framesFor(art: string, size: string): Frame[] {
     point: px / 2,
   }));
 }
+
 async function embedded(frame: Frame) {
   const match = /^\/cursors\/(\d+)-(48|64|80)-([0-3])\.png$/.exec(frame.url);
   if (!match || Number(match[1]) >= 27) throw Error("Mã mẫu không hợp lệ");
@@ -61,9 +64,11 @@ function load(frame: Frame, retry = false, priority: "high" | "low" = "low"): As
   void asset.decoded.catch(() => {});
   return asset;
 }
+
 export function warm(art: string, size: string) {
   return load(framesFor(art, size)[0]);
 }
+
 let preloadVersion = 0;
 export function preloadGallery(arts: string[], size: string) {
   const version = ++preloadVersion;
@@ -86,12 +91,39 @@ export function preloadGallery(arts: string[], size: string) {
   if (typeof requestIdleCallback === "function") requestIdleCallback(start, { timeout: 200 });
   else requestAnimationFrame(start);
 }
+
 let revision = 0;
-let active: { owner: string; art: string; size: string; frames: Frame[]; fx: string } | undefined;
+let active: { owner: string; art: string; size: string; frames: Frame[]; fx: string; src: string } | undefined;
 let listening = false;
+
+// Single stable animated cursor overlay (outer = immediate pointer position,
+// inner = independent decorative vertical bob, img = click squish pulse + asset).
+let overlayOuter: HTMLDivElement | null = null;
+let overlayImg: HTMLImageElement | null = null;
+let overlayUsingPopover = false;
+let overlayLive = false;
+let overlayVisible = false;
+let overlayNativeHidden = false;
+let ptrX = -9999;
+let ptrY = -9999;
+let rafId = 0;
+let lastTarget: EventTarget | null = null;
+let lastTargetNative = false;
+let dialogObserver: MutationObserver | null = null;
+let reducedMotionQuery: MediaQueryList | null = null;
+
 const FX_POOL_SIZE = 8;
 let fxPool: HTMLElement[] = [];
 let fxCursor = 0;
+
+function isReducedMotion(): boolean {
+  if (typeof document === "undefined") return true;
+  if (document.documentElement.dataset.motion === "off") return true;
+  if (!reducedMotionQuery && typeof matchMedia === "function") {
+    reducedMotionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+  }
+  return Boolean(reducedMotionQuery?.matches);
+}
 
 function setRootCursor(src: string, point: number) {
   const root = document.documentElement;
@@ -99,12 +131,197 @@ function setRootCursor(src: string, point: number) {
 }
 
 function getFxHost(): HTMLElement {
-  const openDialog = document.querySelector<HTMLDialogElement>("dialog[open]");
-  if (openDialog) {
-    const allOpen = document.querySelectorAll<HTMLDialogElement>("dialog[open]");
-    return allOpen[allOpen.length - 1] ?? openDialog;
+  const allOpen = document.querySelectorAll<HTMLDialogElement>("dialog[open]");
+  if (allOpen.length > 0) {
+    return allOpen[allOpen.length - 1];
   }
   return document.body;
+}
+
+function isNativeCursorElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") {
+    const type = (target as HTMLInputElement).type;
+    if (type !== "checkbox" && type !== "radio" && type !== "range" && type !== "button" && type !== "submit" && type !== "reset") {
+      return true;
+    }
+  }
+  if ((target as HTMLButtonElement).disabled) return true;
+  // Check closest disabled button/fieldset or contenteditable ancestor without layout reads.
+  const disabledAncestor = target.closest(":disabled, [contenteditable='true']");
+  return Boolean(disabledAncestor);
+}
+
+function promoteOverlayLayer() {
+  if (!overlayOuter || !overlayOuter.isConnected) return;
+  if (overlayUsingPopover) {
+    try {
+      const pop = overlayOuter as HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void };
+      if (overlayOuter.matches(":popover-open")) {
+        pop.hidePopover?.();
+      }
+      pop.showPopover?.();
+      return;
+    } catch {
+      overlayUsingPopover = false;
+      overlayOuter.removeAttribute("popover");
+    }
+  }
+  const host = getFxHost();
+  if (overlayOuter.parentElement !== host) {
+    host.appendChild(overlayOuter);
+  }
+}
+
+function ensureOverlay(): HTMLDivElement {
+  if (overlayOuter && overlayOuter.isConnected) return overlayOuter;
+
+  const outer = document.createElement("div");
+  outer.className = "pal-cursor-outer";
+  outer.setAttribute("aria-hidden", "true");
+  outer.dataset.palCursorOverlay = "1";
+  outer.dataset.visible = "0";
+
+  const bob = document.createElement("div");
+  bob.className = "pal-cursor-bob";
+
+  const img = document.createElement("img");
+  img.className = "pal-cursor-img";
+  img.alt = "";
+  img.draggable = false;
+
+  bob.appendChild(img);
+  outer.appendChild(bob);
+
+  // Prefer Top-Layer Popover API so the cursor renders above native <dialog> modals
+  // without reparenting DOM nodes or restarting the decorative bob animation.
+  if (typeof (outer as HTMLDivElement & { showPopover?: () => void }).showPopover === "function") {
+    outer.setAttribute("popover", "manual");
+    overlayUsingPopover = true;
+  } else {
+    overlayUsingPopover = false;
+  }
+
+  document.body.appendChild(outer);
+  if (overlayUsingPopover) {
+    try {
+      (outer as HTMLDivElement & { showPopover: () => void }).showPopover();
+    } catch {
+      overlayUsingPopover = false;
+      outer.removeAttribute("popover");
+    }
+  }
+
+  overlayOuter = outer;
+  overlayImg = img;
+  return outer;
+}
+
+function syncOverlayVisual(src: string, size: string) {
+  if (!overlayOuter || !overlayImg) return;
+  const px = size === "48" ? 48 : size === "80" ? 80 : 64;
+  const amp = px === 48 ? "-2.5px" : px === 80 ? "-4px" : "-3.5px";
+  if (overlayOuter.style.width !== `${px}px`) {
+    overlayOuter.style.width = `${px}px`;
+    overlayOuter.style.height = `${px}px`;
+    overlayOuter.style.setProperty("--pal-bob-amp", amp);
+  }
+  if (overlayImg.src !== src) {
+    overlayImg.src = src;
+  }
+}
+
+function setOverlayVisible(visible: boolean) {
+  if (overlayVisible === visible) return;
+  overlayVisible = visible;
+  if (overlayOuter) {
+    overlayOuter.dataset.visible = visible && !overlayNativeHidden ? "1" : "0";
+  }
+}
+
+function setOverlayNativeHidden(hidden: boolean) {
+  if (overlayNativeHidden === hidden) return;
+  overlayNativeHidden = hidden;
+  if (overlayOuter) {
+    overlayOuter.dataset.visible = overlayVisible && !hidden ? "1" : "0";
+  }
+}
+
+function disableOverlayMode() {
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+  overlayLive = false;
+  setOverlayVisible(false);
+  document.documentElement.classList.remove("pal-cursor-overlay");
+  if (active) {
+    setRootCursor(active.src, active.frames[0].point);
+  }
+}
+
+function flushCursorPosition() {
+  rafId = 0;
+  if (!active || !overlayOuter || !overlayLive) return;
+  const half = active.frames[0].point;
+  overlayOuter.style.transform = `translate3d(${ptrX - half}px, ${ptrY - half}px, 0)`;
+}
+
+function onPointerMove(event: PointerEvent) {
+  if (!active || document.hidden || event.pointerType !== "mouse") return;
+
+  if (isReducedMotion()) {
+    if (overlayLive) disableOverlayMode();
+    return;
+  }
+
+  ptrX = event.clientX;
+  ptrY = event.clientY;
+
+  if (!overlayLive) {
+    ensureOverlay();
+    syncOverlayVisual(active.src, active.size);
+    overlayLive = true;
+    document.documentElement.classList.add("pal-cursor-overlay");
+    // Write initial coordinates immediately so frame 0 has zero jump.
+    flushCursorPosition();
+  }
+
+  if (event.target !== lastTarget) {
+    lastTarget = event.target;
+    lastTargetNative = isNativeCursorElement(event.target);
+    setOverlayNativeHidden(lastTargetNative);
+  }
+
+  setOverlayVisible(true);
+
+  if (!rafId) {
+    rafId = requestAnimationFrame(flushCursorPosition);
+  }
+}
+
+function onPointerLeaveWindow() {
+  lastTarget = null;
+  setOverlayVisible(false);
+}
+
+function onVisibilityChange() {
+  if (document.hidden) {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    setOverlayVisible(false);
+  }
+}
+
+function onReducedMotionChange() {
+  if (isReducedMotion() && overlayLive) {
+    disableOverlayMode();
+  }
 }
 
 function spawnClickFx(x: number, y: number, symbol: string, point: number) {
@@ -144,39 +361,119 @@ function spawnClickFx(x: number, y: number, symbol: string, point: number) {
   };
 }
 
+function playClickSquish() {
+  if (!overlayImg || !overlayLive || !overlayVisible || overlayNativeHidden) return;
+  // Runs strictly on the inner <img> leaf so outer coordinates and inner bobbing never conflict.
+  overlayImg.getAnimations().forEach(a => a.cancel());
+  overlayImg.animate(
+    [
+      { transform: "scale(var(--pal-visual-scale, 1.12))" },
+      { transform: "scale(calc(var(--pal-visual-scale, 1.12) * 1.06), calc(var(--pal-visual-scale, 1.12) * 0.90))", offset: 0.32 },
+      { transform: "scale(calc(var(--pal-visual-scale, 1.12) * 0.96), calc(var(--pal-visual-scale, 1.12) * 1.05))", offset: 0.68 },
+      { transform: "scale(var(--pal-visual-scale, 1.12))" },
+    ],
+    { duration: 185, easing: "ease-out" },
+  );
+}
+
 function effect(event: PointerEvent) {
   if (
     !active ||
     document.hidden ||
     event.pointerType !== "mouse" ||
     event.button !== 0 ||
-    document.documentElement.dataset.motion === "off" ||
-    matchMedia("(prefers-reduced-motion:reduce)").matches
+    isReducedMotion()
   ) {
     return;
   }
 
-  // Keep the native CSS cursor stable on --pal-cursor (zero full-document style
-  // recalc on click) and render only the compositor-driven floating click symbol.
+  playClickSquish();
   if (active.fx !== "off") {
     spawnClickFx(event.clientX, event.clientY, active.fx, active.frames[0].point);
   }
 }
 
-function attachClickEffects() {
+function attachListeners() {
   if (listening) return;
+  window.addEventListener("pointermove", onPointerMove, { passive: true });
   window.addEventListener("pointerdown", effect, { passive: true, capture: true });
+  document.documentElement.addEventListener("pointerleave", onPointerLeaveWindow, { passive: true });
+  window.addEventListener("blur", onPointerLeaveWindow, { passive: true });
+  document.addEventListener("visibilitychange", onVisibilityChange, { passive: true });
+  if (!reducedMotionQuery && typeof matchMedia === "function") {
+    reducedMotionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+  }
+  reducedMotionQuery?.addEventListener?.("change", onReducedMotionChange);
+
+  // Re-promote overlay above newly opened <dialog> modals only when dialog[open] mutates.
+  if (typeof MutationObserver === "function" && !dialogObserver) {
+    dialogObserver = new MutationObserver(records => {
+      if (!overlayLive || !overlayOuter) return;
+      for (const r of records) {
+        if (r.type === "attributes" && r.target instanceof HTMLDialogElement && r.target.open) {
+          promoteOverlayLayer();
+          return;
+        }
+        if (r.type === "childList" && r.addedNodes.length > 0) {
+          for (const node of r.addedNodes) {
+            if (node instanceof HTMLDialogElement && node.open) {
+              promoteOverlayLayer();
+              return;
+            }
+          }
+        }
+      }
+    });
+    dialogObserver.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["open"],
+    });
+  }
   listening = true;
+}
+
+function detachListeners() {
+  if (!listening) return;
+  window.removeEventListener("pointermove", onPointerMove);
+  window.removeEventListener("pointerdown", effect, true);
+  document.documentElement.removeEventListener("pointerleave", onPointerLeaveWindow);
+  window.removeEventListener("blur", onPointerLeaveWindow);
+  document.removeEventListener("visibilitychange", onVisibilityChange);
+  reducedMotionQuery?.removeEventListener?.("change", onReducedMotionChange);
+  dialogObserver?.disconnect();
+  dialogObserver = null;
+  listening = false;
 }
 
 export function clearCursor() {
   revision++;
   preloadVersion++;
   active = undefined;
-  if (listening) {
-    window.removeEventListener("pointerdown", effect, true);
-    listening = false;
+  lastTarget = null;
+  lastTargetNative = false;
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = 0;
   }
+  detachListeners();
+  if (overlayOuter) {
+    if (overlayUsingPopover) {
+      try {
+        (overlayOuter as HTMLDivElement & { hidePopover?: () => void }).hidePopover?.();
+      } catch {
+        // ignore
+      }
+    }
+    overlayImg?.getAnimations().forEach(a => a.cancel());
+    overlayOuter.remove();
+    overlayOuter = null;
+    overlayImg = null;
+  }
+  overlayLive = false;
+  overlayVisible = false;
+  overlayNativeHidden = false;
   for (const el of fxPool) {
     el.getAnimations().forEach(a => a.cancel());
     el.remove();
@@ -184,7 +481,7 @@ export function clearCursor() {
   fxPool = [];
   fxCursor = 0;
   const root = document.documentElement;
-  root.classList.remove("pal-cursor");
+  root.classList.remove("pal-cursor", "pal-cursor-overlay");
   root.style.removeProperty("--pal-cursor");
   root.style.removeProperty("--pal-size");
   cursorStatus.set("");
@@ -215,8 +512,12 @@ export function selectCursor(owner: string, art: string, size: string, fx: strin
     const f0 = cache.get(active.frames[0].url);
     if (f0?.ready) {
       document.documentElement.classList.add("pal-cursor");
-      setRootCursor(f0.image.src, active.frames[0].point);
-      attachClickEffects();
+      if (overlayLive && !isReducedMotion()) {
+        syncOverlayVisual(f0.image.src, normalizedSize);
+      } else {
+        setRootCursor(f0.image.src, active.frames[0].point);
+      }
+      attachListeners();
       cursorStatus.set("");
       return;
     }
@@ -229,12 +530,24 @@ export function selectCursor(owner: string, art: string, size: string, fx: strin
   function apply(asset: Asset) {
     if (ticket !== revision) return;
     const point = frames[0].point;
-    setRootCursor(asset.image.src, point);
-    root.style.setProperty("--pal-size", `${point * 2}px`);
-    root.classList.add("pal-cursor");
-    active = { owner, art, size: normalizedSize, frames, fx };
+    const src = asset.image.src;
+    active = { owner, art, size: normalizedSize, frames, fx, src };
+
+    if (overlayLive && !isReducedMotion()) {
+      // Zero full-document style recalculation: update ONLY the single overlay node.
+      syncOverlayVisual(src, normalizedSize);
+      if (overlayVisible) {
+        flushCursorPosition();
+      }
+    } else {
+      // Native cursor fallback (reduced-motion or pre-pointermove).
+      setRootCursor(src, point);
+      root.style.setProperty("--pal-size", `${point * 2}px`);
+      root.classList.add("pal-cursor");
+    }
+
     window.dispatchEvent(new CustomEvent("cursor-applied", { detail: { owner, art, size: normalizedSize } }));
-    attachClickEffects();
+    attachListeners();
     cursorStatus.set("");
   }
 

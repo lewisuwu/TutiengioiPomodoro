@@ -113,7 +113,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
   });
 }
 
-function SimpleMarkdownView({ content }: { content: string }) {
+const SimpleMarkdownView = React.memo(function SimpleMarkdownView({ content }: { content: string }) {
   const lines = content.split(/\r?\n/);
   const blocks: React.ReactNode[] = [];
   let i = 0;
@@ -226,7 +226,7 @@ function SimpleMarkdownView({ content }: { content: string }) {
   }
 
   return <div className="advisor-md">{blocks}</div>;
-}
+});
 
 export const AiAdvisorChat = React.memo(function AiAdvisorChat({
   userId,
@@ -287,9 +287,18 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const sendingRef = useRef(false);
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const didMountRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      sendingRef.current = false;
+    };
+  }, []);
 
   // Fetch verified free model list & live cooldown status (non-blocking)
   useEffect(() => {
@@ -404,6 +413,7 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
   function handleStop() {
     abortRef.current?.abort();
     abortRef.current = null;
+    sendingRef.current = false;
     setSending(false);
     setStatusNotice(null);
   }
@@ -429,7 +439,8 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
 
   async function sendMessage(overrideText?: string, resumeCheckpointId?: string) {
     const text = (overrideText ?? draft).trim();
-    if ((!text && !pastedImage && !resumeCheckpointId) || sending) return;
+    if ((!text && !pastedImage && !resumeCheckpointId) || sendingRef.current || sending) return;
+    sendingRef.current = true;
 
     const requestId = (resumeCheckpointId && pendingCheckpoint?.requestId) || `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -540,6 +551,7 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;
+        sendingRef.current = false;
         setSending(false);
       }
     }

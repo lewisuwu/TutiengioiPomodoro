@@ -46,81 +46,173 @@ export function tone16(
     clear();
   };
 }
-export function audio16(p: Mix) {
-  mix = p;
-  let beat = 0,
-    timer = 0,
-    started = false;
-  const start = () => {
-    if (started || !window.AudioContext || p.mute) return;
-    started = true;
-    const c = (ctx = new AudioContext());
+let ambientBuffer: AudioBuffer | null = null;
+let ambientSrc: AudioBufferSourceNode | null = null;
+let ambientFilter: BiquadFilterNode | null = null;
+let ambientGain: GainNode | null = null;
+let musicTimer = 0;
+let musicBeat = 0;
+let audioUnlockAttached = false;
+let activeRefs = 0;
+
+const LAND_FREQ: Record<string, number> = {
+  rain: 1450,
+  wind: 260,
+  stream: 840,
+  bamboo: 490,
+};
+
+function stopAmbientChain() {
+  if (ambientSrc) {
+    try { ambientSrc.stop(); } catch {}
+    try { ambientSrc.disconnect(); } catch {}
+    ambientSrc = null;
+  }
+  if (ambientFilter) {
+    try { ambientFilter.disconnect(); } catch {}
+    ambientFilter = null;
+  }
+  if (ambientGain) {
+    try { ambientGain.disconnect(); } catch {}
+    ambientGain = null;
+  }
+}
+
+function stopMusicLoop() {
+  if (musicTimer) {
+    clearInterval(musicTimer);
+    musicTimer = 0;
+  }
+}
+
+function syncAudio16Graph() {
+  if (mix.mute) {
+    stopAmbientChain();
+    stopMusicLoop();
+    return;
+  }
+  if (!ctx && typeof window !== "undefined" && window.AudioContext) {
+    ctx = new AudioContext();
+  }
+  const c = ctx;
+  if (!c) return;
+  if (c.state === "suspended") {
     void c.resume().catch(() => {});
-    if (p.land !== "off" && p.ambient) {
-      const b = c.createBuffer(1, c.sampleRate * 5, c.sampleRate),
-        data = b.getChannelData(0);
-      let previous = 0;
-      for (let i = 0; i < data.length; i++) {
-        previous = 0.88 * previous + (Math.random() - 0.5) * 0.12;
-        data[i] = previous;
+  }
+
+  // Update or start ambient chain in-place without recreating AudioContext or PCM buffer
+  if (mix.land !== "off" && mix.ambient > 0) {
+    const targetFreq = LAND_FREQ[mix.land] || 350;
+    const targetGain = volume16("ambient") * 0.8;
+    if (ambientSrc && ambientFilter && ambientGain) {
+      const t = c.currentTime;
+      ambientFilter.frequency.setTargetAtTime(targetFreq, t, 0.04);
+      ambientGain.gain.setTargetAtTime(targetGain, t, 0.04);
+    } else {
+      if (!ambientBuffer || ambientBuffer.sampleRate !== c.sampleRate) {
+        const b = c.createBuffer(1, c.sampleRate * 5, c.sampleRate);
+        const data = b.getChannelData(0);
+        let previous = 0;
+        for (let i = 0; i < data.length; i++) {
+          previous = 0.88 * previous + (Math.random() - 0.5) * 0.12;
+          data[i] = previous;
+        }
+        ambientBuffer = b;
       }
-      const src = c.createBufferSource(),
-        g = c.createGain(),
-        filter = c.createBiquadFilter();
-      src.buffer = b;
+      const src = c.createBufferSource();
+      const g = c.createGain();
+      const filter = c.createBiquadFilter();
+      src.buffer = ambientBuffer;
       src.loop = true;
       filter.type = "bandpass";
-      filter.frequency.value =
-        (
-          { rain: 1450, wind: 260, stream: 840, bamboo: 490 } as Record<
-            string,
-            number
-          >
-        )[p.land] || 350;
-      g.gain.value = volume16("ambient") * 0.8;
+      filter.frequency.value = targetFreq;
+      g.gain.value = targetGain;
       src.connect(filter).connect(g).connect(c.destination);
       src.start();
+      ambientSrc = src;
+      ambientFilter = filter;
+      ambientGain = g;
     }
-    if (p.music || p.land === "bamboo" || p.land === "stream")
-      timer = window.setInterval(() => {
-        if (document.hidden) return;
-        const f = [
-          293.66, 440, 493.88, 587.33, 0, 659.25, 587.33, 440, 392, 293.66, 0,
-          220, 293.66, 392, 440, 0,
-        ][beat++ % 16];
-        if (f) {
-          tone16("music", f, 2.8);
-          tone16("music", f * 2, 0.42);
-          if (beat % 4 === 1) tone16("music", f / 2, 4);
-        }
-        if (p.land === "bamboo" || p.land === "stream") {
-          const osc = c.createOscillator(),
-            g = c.createGain();
-          osc.connect(g).connect(c.destination);
-          const t = c.currentTime;
-          osc.frequency.value =
-            p.land === "bamboo" ? 310 : 760 + Math.random() * 350;
-          g.gain.setValueAtTime(0.024 * volume16("ambient"), t);
-          g.gain.linearRampToValueAtTime(0, t + 0.22);
-          osc.start();
-          osc.stop(t + 0.22);
-          osc.onended = () => {
-            osc.disconnect();
-            g.disconnect();
-          };
-        }
-      }, 840);
-  };
-  if (navigator.userActivation?.hasBeenActive) start();
-  window.addEventListener("pointerdown", start);
-  window.addEventListener("keydown", start);
+  } else {
+    stopAmbientChain();
+  }
+
+  const wantsLoop = Boolean(mix.music || mix.land === "bamboo" || mix.land === "stream");
+  if (wantsLoop && !musicTimer) {
+    musicTimer = window.setInterval(() => {
+      if (document.hidden || !ctx || ctx.state !== "running" || mix.mute) return;
+      const f = [
+        293.66, 440, 493.88, 587.33, 0, 659.25, 587.33, 440, 392, 293.66, 0,
+        220, 293.66, 392, 440, 0,
+      ][musicBeat++ % 16];
+      if (f && mix.music > 0) {
+        tone16("music", f, 2.8);
+        tone16("music", f * 2, 0.42);
+        if (musicBeat % 4 === 1) tone16("music", f / 2, 4);
+      }
+      if (mix.land === "bamboo" || mix.land === "stream") {
+        const osc = ctx.createOscillator(),
+          g = ctx.createGain();
+        osc.connect(g).connect(ctx.destination);
+        const t = ctx.currentTime;
+        osc.frequency.value =
+          mix.land === "bamboo" ? 310 : 760 + Math.random() * 350;
+        g.gain.setValueAtTime(0.024 * volume16("ambient"), t);
+        g.gain.linearRampToValueAtTime(0, t + 0.22);
+        osc.start();
+        osc.stop(t + 0.22);
+        osc.onended = () => {
+          osc.disconnect();
+          g.disconnect();
+        };
+      }
+    }, 840);
+  } else if (!wantsLoop) {
+    stopMusicLoop();
+  }
+}
+
+function handleUserGestureUnlock() {
+  syncAudio16Graph();
+  if (ctx && ctx.state === "running") {
+    detachUnlockListeners();
+  }
+}
+
+function detachUnlockListeners() {
+  if (!audioUnlockAttached) return;
+  window.removeEventListener("pointerdown", handleUserGestureUnlock);
+  window.removeEventListener("keydown", handleUserGestureUnlock);
+  audioUnlockAttached = false;
+}
+
+export function audio16(p: Mix) {
+  mix = p;
+  activeRefs++;
+  if (typeof window !== "undefined") {
+    if (navigator.userActivation?.hasBeenActive || ctx) {
+      syncAudio16Graph();
+    } else if (!audioUnlockAttached) {
+      window.addEventListener("pointerdown", handleUserGestureUnlock, { passive: true });
+      window.addEventListener("keydown", handleUserGestureUnlock, { passive: true });
+      audioUnlockAttached = true;
+    }
+  }
   return () => {
-    window.removeEventListener("pointerdown", start);
-    window.removeEventListener("keydown", start);
-    clearInterval(timer);
-    void ctx?.close();
-    ctx = undefined;
-    mix = mixDefault;
+    activeRefs = Math.max(0, activeRefs - 1);
+    if (activeRefs === 0) {
+      // Defer full teardown to microtask so mix-change re-runs reuse the live graph seamlessly
+      queueMicrotask(() => {
+        if (activeRefs > 0) return;
+        detachUnlockListeners();
+        stopAmbientChain();
+        stopMusicLoop();
+        ambientBuffer = null;
+        void ctx?.close();
+        ctx = undefined;
+        mix = mixDefault;
+      });
+    }
   };
 }
 

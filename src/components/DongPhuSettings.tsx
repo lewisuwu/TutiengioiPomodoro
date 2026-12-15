@@ -18,7 +18,7 @@ interface DongPhuSettingsProps {
   user: UserProfile;
   recentSessions: FocusSessionItem[];
   onRefreshAll: () => Promise<void>;
-  onUpdateProfile: (payload: Record<string, unknown>) => Promise<void>;
+  onUpdateProfile: (payload: Record<string, unknown>, immediate?: boolean, silent?: boolean) => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
@@ -79,7 +79,7 @@ export function DongPhuSettings({
   }
 
   async function handleThemePick(themeId: UserPreferences["theme"]) {
-    await onUpdateProfile({ preferences: { theme: themeId } });
+    await onUpdateProfile({ preferences: { theme: themeId } }, false);
 
   }
 
@@ -140,7 +140,17 @@ export function DongPhuSettings({
   return (
     <div className="stack-lg">
       <PasswordSettings minimum={user.isThienDao?4:8}/>
-      <PointerPicker owner={user.id} minutes={user.totalFocusMinutes} master={!!user.isThienDao}/>
+      <PointerPicker
+        owner={user.id}
+        minutes={user.totalFocusMinutes}
+        master={!!user.isThienDao}
+        savedCursor={user.preferences.cursorArt}
+        savedSize={user.preferences.cursorSize}
+        savedFx={user.preferences.cursorFx}
+        onPersistCursor={(patch) => {
+          void onUpdateProfile({ preferences: patch }, false, true);
+        }}
+      />
       {/* Row 1: Theme Picker + Profile & Timer Options */}
       <div className="grid-two-col">
         <section className="surface stack-md">
