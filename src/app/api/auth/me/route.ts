@@ -4,7 +4,6 @@ import { getCurrentUser } from "@/lib/auth";
 import { recordUserJoinedOnce } from "@/lib/joinDedup";
 import { prisma } from "@/lib/prisma";
 import { parsePreferences } from "@/lib/realms";
-import { ensureWorldSeeded } from "@/lib/seedData";
 import { buildUserSessionPayload } from "@/lib/userProfile";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +12,6 @@ export const revalidate = 0;
 export async function GET(request: Request) {
   const headers = { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" };
   try {
-    await ensureWorldSeeded();
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ user: null }, { headers });
@@ -25,24 +23,19 @@ export async function GET(request: Request) {
     }
     const isBoot = new URL(request.url).searchParams.get("boot") === "1";
 
-    const logReturnIfBoot = async () => {
-      if (!isBoot || user.isBot) return;
+    if (isBoot && !user.isBot) {
       const isThienDao = user.username.toLowerCase() === "lewis";
-      await recordUserJoinedOnce({
+      void recordUserJoinedOnce({
         userId: user.id,
         sectName: user.sect?.name ?? null,
         message: isThienDao
           ? "Thiên Đạo Lewis vừa xuất trần!"
           : `Đạo hữu ${user.daoHieu} vừa quay trở lại tu luyện!`,
         cooldownMs: 90_000,
-      });
-    };
+      }).catch(() => {});
+    }
 
-    const [payload] = await Promise.all([
-      buildUserSessionPayload(user),
-      logReturnIfBoot(),
-    ]);
-
+    const payload = await buildUserSessionPayload(user);
     return NextResponse.json(payload, { headers });
   } catch (err) {
     console.error("GET /api/auth/me error:", err);

@@ -1,5 +1,4 @@
 import {gallery,accessible} from "./gallery";
-import {CompanionSprite} from "./CompanionSprite";
 import {warm,preloadGallery,selectCursor,clearCursor,cursorStatus} from "./cursor16";
 import {useState,useSyncExternalStore,useEffect} from "react";
 
@@ -109,15 +108,19 @@ export function applyPointer(owner?:string,id?:string,minutes=0,master=false){
  let last=0;
  const pool=Array.from({length:9},()=>{
    const star=document.createElement("i");star.className="qi-star";star.style.color=c.color;
+   star.style.left="0px";star.style.top="0px";
    star.setAttribute("aria-hidden","true");document.body.append(star);return star;
  });
  let index=0;
  const move=(e:PointerEvent)=>{
-   if(e.pointerType!=="mouse"||performance.now()-last<75||e.buttons)return;
+   if(document.hidden||e.pointerType!=="mouse"||performance.now()-last<75||e.buttons)return;
    last=performance.now();
    const star=pool[index++%pool.length];
-   star.style.left=e.clientX+"px";star.style.top=e.clientY+"px";
-   star.animate([{opacity:.66,transform:"scale(.95)"},{opacity:0,transform:"translateY(5px) rotate(95deg) scale(.12)"}],320);
+   const x=Math.round(e.clientX),y=Math.round(e.clientY);
+   star.animate([
+     {opacity:.66,transform:`translate3d(${x}px,${y}px,0) scale(.95)`},
+     {opacity:0,transform:`translate3d(${x}px,${y+5}px,0) rotate(95deg) scale(.12)`}
+   ],320);
  };
  window.addEventListener("pointermove",move,{passive:true});
  cleanup=()=>{window.removeEventListener("pointermove",move);pool.forEach(s=>s.remove());cleanup=()=>{}};
@@ -146,13 +149,14 @@ export function PointerPicker({owner,minutes,master}:{owner:string;minutes:numbe
  <details className="cursor-collection" onToggle={e=>{
    const open=e.currentTarget.open;
    setCollectionOpen(open);
-   if(open)preloadGallery(gallery.filter(c=>master||minutes>=c.at).map(c=>c.art),readPointerPref("cursor-size."+owner,"64"));
+   if(open)preloadGallery(gallery.filter(c=>master||minutes>=c.at).map(c=>c.art),scale);
  }}><summary>Con trỏ bạn đồng hành · {gallery.filter(c=>master||minutes>=c.at).length}/{gallery.length}</summary>
  {collectionOpen && <>
  <div style={{minHeight:"1.6em"}} role="status" aria-live="polite">{status}</div>
  <p>Chọn một bạn đã mở để đồng hóa trực tiếp thành con trỏ chuột. Khung con trỏ 48–80 px · nhún và thả tim ngay khi nhấn chuột trái.</p>
  <div className="pointer-list" role="list">{gallery.map(c=>{
    const ready=master||minutes>=c.at;
+   const num=Number(c.art.slice(5));
    return <button type="button" role="listitem" data-companion-id={c.art} key={c.art} onPointerEnter={()=>ready&&warm(c.art,scale)} onFocus={()=>ready&&warm(c.art,scale)} disabled={!ready} aria-pressed={chosen===c.art&&ready} onClick={()=>{
      // Card, canvas portrait and decorative layers must resolve to this card's
      // immutable id, not event target/index from a neighbouring card.
@@ -160,7 +164,7 @@ export function PointerPicker({owner,minutes,master}:{owner:string;minutes:numbe
      choose(c.art);
      try{localStorage.setItem("pointer."+owner,c.art)}catch{cursorStatus.set("Không lưu được lựa chọn trên thiết bị này.")}
      applyPointer(owner,c.art,minutes,master);
-   }}><CompanionSprite id={Number(c.art.slice(5))}/>{c.name}<small>{ready?(chosen===c.art?"Đang dùng":"Chọn"):"🔒 "+c.at/60+" giờ"}</small></button>
+   }}><img src={`/cursors/${num}-80-0.png`} alt="" width={80} height={80} loading="lazy" decoding="async" className="companion-sprite"/>{c.name}<small>{ready?(chosen===c.art?"Đang dùng":"Chọn"):"🔒 "+c.at/60+" giờ"}</small></button>
  })}</div></>}
  </details>
  <label className="trail-toggle"><input type="checkbox" checked={spark} onChange={e=>{

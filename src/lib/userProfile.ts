@@ -11,7 +11,10 @@ import {
 export type UserWithSect = Prisma.UserGetPayload<{ include: { sect: true } }>;
 
 export async function buildUserSessionPayload(user: UserWithSect) {
-  const [activeSession, recentSessions, completedSessions] = await Promise.all([
+  const now = Date.now();
+  const recentWindowStart = new Date(now - 8 * 86400000);
+
+  const [activeSession, recentSessions, focusTotals, recentCompletedFocus] = await Promise.all([
     prisma.focusSession.findFirst({
       where: { userId: user.id, status: "IN_PROGRESS" },
       orderBy: { startedAt: "desc" },
@@ -23,24 +26,34 @@ export async function buildUserSessionPayload(user: UserWithSect) {
       take: 25,
       include: { task: { select: { id: true, title: true } } },
     }),
-    prisma.focusSession.findMany({
+    prisma.focusSession.aggregate({
       where: { userId: user.id, status: "COMPLETED", mode: "FOCUS" },
+      _sum: { plannedMinutes: true },
+      _count: { id: true },
+    }),
+    prisma.focusSession.findMany({
+      where: {
+        userId: user.id,
+        status: "COMPLETED",
+        mode: "FOCUS",
+        OR: [
+          { endedAt: { gte: recentWindowStart } },
+          { endedAt: null, startedAt: { gte: recentWindowStart } },
+        ],
+      },
       select: { plannedMinutes: true, startedAt: true, endedAt: true },
     }),
   ]);
 
-  const totalFocusMinutes = completedSessions.reduce(
-    (sum, s) => sum + s.plannedMinutes,
-    0
-  );
+  const totalFocusMinutes = focusTotals._sum.plannedMinutes ?? 0;
+  const totalCompletedSessions = focusTotals._count.id ?? 0;
 
   // Build 7-day focus minutes summary
   const byDay = new Map<string, number>();
-  for (const session of completedSessions) {
+  for (const session of recentCompletedFocus) {
     const day = getVietnamDateKey(session.endedAt ?? session.startedAt);
     byDay.set(day, (byDay.get(day) ?? 0) + session.plannedMinutes);
   }
-  const now = Date.now();
   const dailyStats = Array.from({ length: 7 }, (_, i) => {
     const date = getVietnamDateKey(new Date(now - (6 - i) * 86400000));
     return { date, label: Number(date.slice(8)) + "/" + Number(date.slice(5,7)), minutes: byDay.get(date) ?? 0 };
@@ -72,7 +85,7 @@ export async function buildUserSessionPayload(user: UserWithSect) {
       preferences: parsePreferences(user.preferences),
       createdAt: user.createdAt,
       totalFocusMinutes,
-      totalCompletedSessions: completedSessions.length,
+      totalCompletedSessions,
       dailyStats,
     },
     activeSession,

@@ -308,7 +308,7 @@ body:has(dialog[open]) {
 .friends16 {
   grid-template-columns: repeat(auto-fit, minmax(94px, 1fr));
 }
-.friends16 canvas.companion-sprite {
+.friends16 .companion-sprite {
   position: static;
   width: auto;
   height: 66px;

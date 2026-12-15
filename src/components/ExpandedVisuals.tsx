@@ -1329,7 +1329,15 @@ export function ExpandedVisuals({
                       }}
                       onClick={() => pick(x.art)}
                     >
-                      <CompanionSprite id={Number(x.art.slice(5))} />
+                      <img
+                        src={`/cursors/${Number(x.art.slice(5))}-80-0.png`}
+                        alt=""
+                        width={80}
+                        height={80}
+                        loading="lazy"
+                        decoding="async"
+                        className="companion-sprite"
+                      />
                       <small>
                         {x.name.split(" •")[0]} · {x.at / 60}h
                       </small>

@@ -48,18 +48,19 @@ export async function POST(request: Request) {
 
     const isThienDao = user.username.toLowerCase() === "lewis";
 
-    const payload = await buildUserSessionPayload(user);
-    await Promise.all([
+    const [payload] = await Promise.all([
+      buildUserSessionPayload(user),
       setAuthCookie(user.id),
-      recordUserJoinedOnce({
-        userId: user.id,
-        sectName: user.sect?.name ?? null,
-        message: isThienDao
-          ? "Thiên Đạo Lewis vừa xuất trần!"
-          : `Đạo hữu ${user.daoHieu} vừa vào tu luyện!`,
-        cooldownMs: 25_000,
-      }),
     ]);
+
+    void recordUserJoinedOnce({
+      userId: user.id,
+      sectName: user.sect?.name ?? null,
+      message: isThienDao
+        ? "Thiên Đạo Lewis vừa xuất trần!"
+        : `Đạo hữu ${user.daoHieu} vừa vào tu luyện!`,
+      cooldownMs: 25_000,
+    }).catch(() => {});
 
     return NextResponse.json(payload);
   } catch (err) {

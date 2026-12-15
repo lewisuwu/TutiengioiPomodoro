@@ -68,29 +68,30 @@ let preloadVersion = 0;
 export function preloadGallery(arts: string[], size: string) {
   const version = ++preloadVersion;
   let index = 0;
-  function next() {
+  const CONCURRENCY = 4;
+
+  function worker() {
     if (version !== preloadVersion || document.hidden || index >= arts.length) return;
     const asset = warm(arts[index++], size);
     void asset.decoded.catch(() => {}).then(() => {
-      if (typeof requestIdleCallback === "function") requestIdleCallback(next);
-      else requestAnimationFrame(next);
+      if (version !== preloadVersion || document.hidden || index >= arts.length) return;
+      if (typeof requestIdleCallback === "function") requestIdleCallback(worker, { timeout: 300 });
+      else requestAnimationFrame(worker);
     });
   }
-  if (typeof requestIdleCallback === "function") requestIdleCallback(next);
-  else requestAnimationFrame(next);
+
+  const start = () => {
+    for (let i = 0; i < CONCURRENCY && index < arts.length; i++) worker();
+  };
+  if (typeof requestIdleCallback === "function") requestIdleCallback(start, { timeout: 200 });
+  else requestAnimationFrame(start);
 }
 let revision = 0;
 let active: { owner: string; art: string; size: string; frames: Frame[]; fx: string } | undefined;
 let listening = false;
-let bounceTimers: number[] = [];
 const FX_POOL_SIZE = 8;
 let fxPool: HTMLElement[] = [];
 let fxCursor = 0;
-
-function clearBounceTimers() {
-  for (const id of bounceTimers) window.clearTimeout(id);
-  bounceTimers = [];
-}
 
 function setRootCursor(src: string, point: number) {
   const root = document.documentElement;
@@ -98,19 +99,22 @@ function setRootCursor(src: string, point: number) {
 }
 
 function getFxHost(): HTMLElement {
-  const openDialogs = document.querySelectorAll<HTMLDialogElement>("dialog[open]");
-  if (openDialogs.length > 0) {
-    return openDialogs[openDialogs.length - 1];
+  const openDialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (openDialog) {
+    const allOpen = document.querySelectorAll<HTMLDialogElement>("dialog[open]");
+    return allOpen[allOpen.length - 1] ?? openDialog;
   }
   return document.body;
 }
 
 function spawnClickFx(x: number, y: number, symbol: string, point: number) {
-  if (!symbol || symbol === "off") return;
+  if (!symbol || symbol === "off" || document.hidden) return;
   if (fxPool.length < FX_POOL_SIZE) {
     const el = document.createElement("i");
     el.className = "pal-click-fx";
     el.setAttribute("aria-hidden", "true");
+    el.style.left = "0px";
+    el.style.top = "0px";
     el.hidden = true;
     fxPool.push(el);
   }
@@ -121,14 +125,14 @@ function spawnClickFx(x: number, y: number, symbol: string, point: number) {
   }
   particle.textContent = symbol;
   particle.hidden = false;
-  particle.style.left = `${x + Math.round(point * 0.35)}px`;
-  particle.style.top = `${y - Math.round(point * 0.45)}px`;
+  const px = Math.round(x + point * 0.35);
+  const py = Math.round(y - point * 0.45);
   particle.getAnimations().forEach(a => a.cancel());
   const anim = particle.animate(
     [
-      { opacity: 0, transform: "translate3d(-50%, 6px, 0) scale(0.55)" },
-      { opacity: 1, transform: "translate3d(-50%, -6px, 0) scale(1.06)", offset: 0.24 },
-      { opacity: 0, transform: "translate3d(-50%, -28px, 0) scale(1.16)" },
+      { opacity: 0, transform: `translate3d(${px}px, ${py + 6}px, 0) translateX(-50%) scale(0.55)` },
+      { opacity: 1, transform: `translate3d(${px}px, ${py - 6}px, 0) translateX(-50%) scale(1.06)`, offset: 0.24 },
+      { opacity: 0, transform: `translate3d(${px}px, ${py - 28}px, 0) translateX(-50%) scale(1.16)` },
     ],
     { duration: 360, easing: "ease-out" },
   );
@@ -143,6 +147,7 @@ function spawnClickFx(x: number, y: number, symbol: string, point: number) {
 function effect(event: PointerEvent) {
   if (
     !active ||
+    document.hidden ||
     event.pointerType !== "mouse" ||
     event.button !== 0 ||
     document.documentElement.dataset.motion === "off" ||
@@ -151,42 +156,11 @@ function effect(event: PointerEvent) {
     return;
   }
 
-  const current = active;
-  const { frames, fx } = current;
-  const point = frames[0].point;
-
-  // Decorative floating heart/symbol decoupled from interaction & cursor tracking.
-  if (fx !== "off") {
-    spawnClickFx(event.clientX, event.clientY, fx, point);
+  // Keep the native CSS cursor stable on --pal-cursor (zero full-document style
+  // recalc on click) and render only the compositor-driven floating click symbol.
+  if (active.fx !== "off") {
+    spawnClickFx(event.clientX, event.clientY, active.fx, active.frames[0].point);
   }
-
-  // Native CSS cursor bounce using pre-decoded frames (same hotspot, zero drift, zero lag).
-  const f1 = cache.get(frames[1].url);
-  const f2 = cache.get(frames[2].url);
-  const f3 = cache.get(frames[3].url);
-  const f0 = cache.get(frames[0].url);
-  if (!f0?.ready || !f1?.ready) return;
-
-  const ticket = revision;
-  clearBounceTimers();
-  setRootCursor(f1.image.src, point);
-
-  if (f2?.ready) {
-    bounceTimers.push(window.setTimeout(() => {
-      if (ticket !== revision || active !== current) return;
-      setRootCursor(f2.image.src, point);
-    }, 55));
-  }
-  if (f3?.ready) {
-    bounceTimers.push(window.setTimeout(() => {
-      if (ticket !== revision || active !== current) return;
-      setRootCursor(f3.image.src, point);
-    }, 113));
-  }
-  bounceTimers.push(window.setTimeout(() => {
-    if (ticket !== revision || active !== current) return;
-    setRootCursor(f0.image.src, point);
-  }, 178));
 }
 
 function attachClickEffects() {
@@ -199,7 +173,6 @@ export function clearCursor() {
   revision++;
   preloadVersion++;
   active = undefined;
-  clearBounceTimers();
   if (listening) {
     window.removeEventListener("pointerdown", effect, true);
     listening = false;
@@ -250,7 +223,6 @@ export function selectCursor(owner: string, art: string, size: string, fx: strin
   }
 
   const ticket = ++revision;
-  clearBounceTimers();
   const frames = framesFor(art, normalizedSize);
   const root = document.documentElement;
 
@@ -264,7 +236,6 @@ export function selectCursor(owner: string, art: string, size: string, fx: strin
     window.dispatchEvent(new CustomEvent("cursor-applied", { detail: { owner, art, size: normalizedSize } }));
     attachClickEffects();
     cursorStatus.set("");
-    for (const frame of frames.slice(1)) load(frame);
   }
 
   const asset = load(frames[0], false, "high");

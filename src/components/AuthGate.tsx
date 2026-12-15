@@ -40,7 +40,12 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
   const [recCode, setRecCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
 
+  const submitInFlightRef = React.useRef(false);
+  const sectsFetchedRef = React.useRef(false);
+
   useEffect(() => {
+    if (tab !== "register" || sectsFetchedRef.current) return;
+    sectsFetchedRef.current = true;
     fetch("/api/sects", { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
@@ -49,11 +54,15 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
           if (data.sects.length > 0) setSectId(data.sects[0].id);
         }
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        sectsFetchedRef.current = false;
+      });
+  }, [tab]);
 
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
+    if (submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     setError(null);
     setLoading(true);
     try {
@@ -90,12 +99,15 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
     } catch {
       setError("Lỗi kết nối máy chủ.");
     } finally {
+      submitInFlightRef.current = false;
       setLoading(false);
     }
   }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    if (submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     setError(null);
     setLoading(true);
     try {
@@ -114,12 +126,15 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
     } catch {
       setError("Lỗi kết nối máy chủ.");
     } finally {
+      submitInFlightRef.current = false;
       setLoading(false);
     }
   }
 
   async function handleRecover(e: React.FormEvent) {
     e.preventDefault();
+    if (submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     setError(null);
     setLoading(true);
     try {
@@ -142,6 +157,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
     } catch {
       setError("Lỗi kết nối máy chủ.");
     } finally {
+      submitInFlightRef.current = false;
       setLoading(false);
     }
   }

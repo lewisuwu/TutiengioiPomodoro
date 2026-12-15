@@ -5822,7 +5822,7 @@ html.pal-cursor ::backdrop{cursor:var(--pal-cursor),auto!important}
 html.pal-cursor :is(textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable=true]){cursor:text!important}
 html.pal-cursor :disabled{cursor:not-allowed!important}
 }
-.pointer-list button canvas.companion-sprite,.friends16 button canvas.companion-sprite{pointer-events:none}
+.pointer-list button .companion-sprite,.friends16 button .companion-sprite{pointer-events:none}
 .pal-click-fx{position:fixed;z-index:2147483647;pointer-events:none;user-select:none;font-style:normal;font-weight:700;font-size:19px;line-height:1;color:#ff84b5;text-shadow:0 1px 6px rgba(255,255,255,.85),0 1px 3px rgba(10,18,32,.55);will-change:transform,opacity}
 .cursor-pal,.pal-love{position:fixed;z-index:2147483647;pointer-events:none;transform-origin:50% 85%;filter:drop-shadow(0 2px 4px #14203880)}
 
