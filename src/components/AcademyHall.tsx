@@ -165,6 +165,7 @@ export const AcademyHall = React.memo(function AcademyHall({
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "official" | "projected" | "pending" | "failed" | "exempt" | "dual">("all");
   const [sortBy, setSortBy] = useState<"default" | "score_desc" | "score_asc" | "credits_desc" | "name_asc">("default");
+  const [planScoreOverrides, setPlanScoreOverrides] = useState<Record<string, Record<string, number>>>({});
 
   // Study Planner state
   const [studyProfile, setStudyProfile] = useState<StudyPlannerProfile>(
@@ -2889,36 +2890,180 @@ export const AcademyHall = React.memo(function AcademyHall({
           {optimizer.plans.length > 0 ? (
             <div className="academy-plans-grid">
               {optimizer.plans.some(p=>p.duplicateOf) && <p>Các phương án có cùng tổ hợp điểm được gộp lại.</p>}
-              {optimizer.plans.filter(p=>!p.duplicateOf).map((plan) => (
+              {optimizer.plans.filter(p=>!p.duplicateOf).map((plan) => {
+                const overrides = planScoreOverrides[plan.id] ?? {};
+                const hasPlanEdits = Object.keys(overrides).length > 0;
+                const effectiveProposals = plan.proposals.map((p) => {
+                  const customScore = overrides[p.courseId];
+                  if (customScore === undefined) return p;
+                  const rounded = round1(clampScore10(customScore));
+                  const tier =
+                    UIT_GRADE_TABLE.find((t) => rounded >= t.min10 - 1e-9) ??
+                    UIT_GRADE_TABLE[UIT_GRADE_TABLE.length - 1];
+                  return {
+                    ...p,
+                    targetScore10: rounded,
+                    targetLetter: tier.letter,
+                  };
+                });
+
+                let displayGpa4 = plan.achievedGpa4;
+                let displayRawGpa4 = plan.achievedRawGpa4;
+                let displayMeetsTarget = plan.meetsTarget;
+                let displayBuffer = plan.bufferToTarget;
+                let displayCreditsPassed = plan.creditsPassed;
+
+                if (hasPlanEdits) {
+                  const propMap = new Map(effectiveProposals.map((p) => [p.courseId, p.targetScore10]));
+                  const simCourses = courses.map((c) => {
+                    const target10 = propMap.get(c.id);
+                    if (target10 === undefined || c.locked || c.status === "official") return c;
+                    return { ...c, manualFinal10: target10, status: "projected" as const };
+                  });
+                  const simRep = computeFullGpaReport(simCourses);
+                  const bucket =
+                    scope === "dtbctl"
+                      ? simRep.projectedDtbctl
+                      : scope === "dtbc" || scope === "cumulative"
+                        ? simRep.projectedDtbc
+                        : simRep.semesters.find((s) => s.semester === scope)?.projected ?? simRep.projectedDtbc;
+                  displayGpa4 = bucket.gpa4;
+                  displayRawGpa4 = bucket.rawGpa4;
+                  displayMeetsTarget = bucket.rawGpa4 !== null && bucket.rawGpa4 >= targetGpa4 - 1e-9;
+                  displayBuffer = bucket.rawGpa4 !== null ? bucket.rawGpa4 - targetGpa4 : plan.bufferToTarget;
+                  displayCreditsPassed = bucket.creditsPassed;
+                }
+
+                const setPlanCourseScore = (courseId: string, val: number) => {
+                  const nextVal = round1(clampScore10(val));
+                  setPlanScoreOverrides((prev) => ({
+                    ...prev,
+                    [plan.id]: { ...(prev[plan.id] ?? {}), [courseId]: nextVal },
+                  }));
+                };
+
+                const clearPlanCourseScore = (courseId: string) => {
+                  setPlanScoreOverrides((prev) => {
+                    const current = { ...(prev[plan.id] ?? {}) };
+                    delete current[courseId];
+                    if (Object.keys(current).length === 0) {
+                      const rest = { ...prev };
+                      delete rest[plan.id];
+                      return rest;
+                    }
+                    return { ...prev, [plan.id]: current };
+                  });
+                };
+
+                return (
                 <div className={`academy-plan-card is-${plan.id}`} key={plan.id}>
                   <div className="academy-plan-head">
-                    <div>
-                      <h4>{plan.title}</h4>
+                    <div className="academy-plan-title-wrap">
+                      <h4>
+                        {plan.title}
+                        {hasPlanEdits && <span className="academy-plan-edited-tag">Đã tùy chỉnh</span>}
+                      </h4>
                       <p>{plan.subtitle}</p>
                     </div>
                     <div className="academy-plan-gpa font-mono">
-                      <strong>{fmtGpa(plan.achievedGpa4)}</strong>
+                      <strong>{fmtGpa(displayGpa4)}</strong>
                       <small>
-                        Thô: {fmtGpa(plan.achievedRawGpa4, 4)} · {plan.meetsTarget ? "Đạt mục tiêu" : "Tối đa khả thi"} · Dự phòng{" "}
-                        {plan.bufferToTarget >= 0 ? `+${plan.bufferToTarget.toFixed(2)}` : plan.bufferToTarget.toFixed(2)} · {plan.creditsPassed} TC đạt
+                        Thô: {fmtGpa(displayRawGpa4, 4)} · {displayMeetsTarget ? "✓ Đạt mục tiêu" : "Chưa đạt mục tiêu"} · Dự phòng{" "}
+                        {displayBuffer >= 0 ? `+${displayBuffer.toFixed(2)}` : displayBuffer.toFixed(2)} · {displayCreditsPassed} TC đạt
                       </small>
                     </div>
                   </div>
 
                   <div className="academy-plan-table">
-                    {plan.proposals.map((p) => (
-                      <div className="academy-plan-row-wrap" key={p.courseId}>
+                    {effectiveProposals.map((p) => {
+                      const courseObj = courses.find((c) => c.id === p.courseId);
+                      const secKind = courseObj ? detectUitSectionKind(courseObj, courses) : null;
+                      const isEdited = overrides[p.courseId] !== undefined;
+                      return (
+                      <div className={`academy-plan-row-wrap ${isEdited ? "is-edited" : ""}`} key={p.courseId}>
                         <div className="academy-plan-row">
-                          <span className="exam-code-badge font-mono">{p.courseCode}</span>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                            <span className="exam-code-badge font-mono">{p.courseCode}</span>
+                            {secKind && (
+                              <span className={`uit-sec-badge ${secKind === "TH" ? "is-th" : "is-lt"} font-mono`}>
+                                {secKind}
+                              </span>
+                            )}
+                          </span>
                           <span className="academy-plan-cname">
                             {p.name} ({p.credits} TC)
                           </span>
-                          <span className="font-mono">
-                            <strong>{p.targetScore10.toFixed(1)}</strong> ({p.targetLetter})
-                          </span>
+                          <div className="academy-plan-score-editor" aria-label={`Điểm dự kiến ${p.courseCode}`}>
+                            <button
+                              type="button"
+                              className="academy-step-btn font-mono"
+                              onClick={() => setPlanCourseScore(p.courseId, p.targetScore10 - 0.5)}
+                              title="Giảm 0.5 điểm"
+                              aria-label={`Giảm điểm ${p.courseCode}`}
+                            >
+                              −
+                            </button>
+                            <input
+                              type="number"
+                              min={0}
+                              max={10}
+                              step={0.1}
+                              className="input font-mono academy-plan-score-in"
+                              value={p.targetScore10}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === "") {
+                                  clearPlanCourseScore(p.courseId);
+                                  return;
+                                }
+                                setPlanCourseScore(p.courseId, Number(raw));
+                              }}
+                              aria-label={`Chỉnh điểm dự kiến ${p.courseCode}`}
+                            />
+                            <button
+                              type="button"
+                              className="academy-step-btn font-mono"
+                              onClick={() => setPlanCourseScore(p.courseId, p.targetScore10 + 0.5)}
+                              title="Tăng 0.5 điểm"
+                              aria-label={`Tăng điểm ${p.courseCode}`}
+                            >
+                              +
+                            </button>
+                            <span className="font-mono academy-plan-letter">({p.targetLetter})</span>
+                            {isEdited && (
+                              <button
+                                type="button"
+                                className="icon-only-btn"
+                                onClick={() => clearPlanCourseScore(p.courseId)}
+                                title="Khôi phục điểm gợi ý"
+                                aria-label={`Đặt lại điểm ${p.courseCode}`}
+                              >
+                                <RotateCcw size={11} />
+                              </button>
+                            )}
+                          </div>
                           <span className={`academy-diff-pill is-${p.difficulty === "Dễ" ? "easy" : p.difficulty === "Khó" || p.difficulty === "Rất khó" ? "hard" : "med"}`}>
                             {p.difficulty}
                           </span>
+                        </div>
+                        <div className="academy-plan-quick-row">
+                          <span className="academy-muted" style={{ fontSize: "0.7rem" }}>Chọn nhanh:</span>
+                          {([
+                            ["C", 5.5],
+                            ["B", 6.5],
+                            ["B+", 7.5],
+                            ["A", 8.5],
+                            ["A+", 9.5],
+                          ] as const).map(([lbl, sc]) => (
+                            <button
+                              key={lbl}
+                              type="button"
+                              className={`academy-mini-grade-chip font-mono ${p.targetLetter === lbl ? "is-active" : ""}`}
+                              onClick={() => setPlanCourseScore(p.courseId, sc)}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
                         </div>
                         <div className="academy-plan-subrow">
                           {p.hasValidWeights && p.missingComponents.length > 0 ? (
@@ -2947,7 +3092,8 @@ export const AcademyHall = React.memo(function AcademyHall({
                           <span className="academy-muted"> · {p.rationale}</span>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {plan.assumptions.length > 0 && (
@@ -2956,17 +3102,36 @@ export const AcademyHall = React.memo(function AcademyHall({
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={!plan.meetsTarget} onClick={() => handleApplyPlan(plan.proposals, `Phương án ${plan.title}`)}
-                    id={`btn-apply-plan-${plan.id}`}
-                  >
-                    <Check size={14} />
-                    Áp dụng phương án {plan.title}
-                  </button>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={!displayMeetsTarget && !hasPlanEdits}
+                      onClick={() => handleApplyPlan(effectiveProposals, `Phương án ${plan.title}${hasPlanEdits ? " (tùy chỉnh)" : ""}`)}
+                      id={`btn-apply-plan-${plan.id}`}
+                    >
+                      <Check size={14} />
+                      Áp dụng phương án {plan.title}{hasPlanEdits ? " (đã chỉnh)" : ""}
+                    </button>
+                    {hasPlanEdits && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() =>
+                          setPlanScoreOverrides((prev) => {
+                            const next = { ...prev };
+                            delete next[plan.id];
+                            return next;
+                          })
+                        }
+                      >
+                        <RotateCcw size={13} /> Đặt lại mặc định
+                      </button>
+                    )}
+                  </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="academy-empty">
