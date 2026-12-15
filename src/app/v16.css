@@ -4444,3 +4444,9 @@ dialog.ascension-dialog .realm-restore-card-btn{
   .weights-course-sidebar{max-height:180px;}
   .weights-comp-row{grid-template-columns:1fr 84px auto;}
 }
+
+.weights-dropzone{border:1.5px dashed var(--line16,#d8b47e70);border-radius:10px;padding:12px;margin-bottom:12px;background:rgba(10,34,42,.42);display:flex;flex-direction:column;gap:8px;transition:border-color .15s ease,background-color .15s ease}
+.weights-dropzone.is-drag{border-color:#82f6da;background:rgba(22,129,119,.24)}
+.weights-dropzone-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--ivory16,#ffedc0)}
+.weights-syllabus-textarea{width:100%;min-height:54px;resize:vertical;font-size:13px}
+.weights-dropzone-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}

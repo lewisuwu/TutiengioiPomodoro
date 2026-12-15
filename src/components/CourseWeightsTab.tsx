@@ -1,6 +1,7 @@
 "use client";
 
 import {isOfficialUitUrl} from "@/lib/uit/source-registry";
+import { canonicalComponentKey, parseSyllabusWeightsText } from "@/lib/syllabusParser";
 import React, { useMemo, useRef, useState } from "react";
 import {
   getEffectiveComponents,
@@ -75,6 +76,9 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
   const [lookupPreview, setLookupPreview] = useState<LookupPreview | null>(null);
   const [consentFile, setConsentFile] = useState<File | null>(null);
   const [consentNotice, setConsentNotice] = useState<string | null>(null);
+  const [syllabusText, setSyllabusText] = useState("");
+  const [dragActive, setDragActive] = useState(false);
+  const [autoApplyAi, setAutoApplyAi] = useState(true);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const selectedCourse = useMemo(
@@ -108,6 +112,81 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
         userConfirmed: meta?.userConfirmed ?? false,
       },
     }));
+  }
+
+  function tryAutoApplyComponents(
+    course: UitCourseRecord,
+    rawComponents: Array<{ name: string; weight: number; isFinal?: boolean }>,
+    meta: Partial<WeightSourceMeta>
+  ): boolean {
+    if (course.locked) {
+      onNotify("Môn học đang khóa: đã hiển thị kết quả trích xuất để bạn đối chiếu.");
+      return false;
+    }
+    const sum = rawComponents.reduce((s, c) => s + (Number(c.weight) || 0), 0);
+    if (Math.abs(sum - 100) > 0.5 || rawComponents.length === 0) return false;
+    const currentList = toEditableList(course);
+    const byName = new Map(currentList.map((c) => [c.name.trim().toLowerCase(), c]));
+    const byCanonical = new Map<string, EvaluationComponentItem>();
+    for (const c of currentList) {
+      const k = canonicalComponentKey(c.name);
+      if (k && !byCanonical.has(k)) byCanonical.set(k, c);
+    }
+    const matchExisting = (rawName: string) =>
+      byName.get(rawName.trim().toLowerCase()) ?? byCanonical.get(canonicalComponentKey(rawName));
+
+    const matchedIds = new Set(
+      rawComponents.map((item) => matchExisting(item.name)?.id).filter((id): id is string => Boolean(id))
+    );
+    const hasScoreConflict = currentList.some(
+      (c) => (c.score != null || c.subItems?.length) && !matchedIds.has(c.id)
+    );
+    if (hasScoreConflict) {
+      onNotify("Đã trích xuất tỷ trọng nhưng môn đã có điểm thành phần cũ — vui lòng kiểm tra trước khi áp dụng.");
+      return false;
+    }
+    const next: EvaluationComponentItem[] = rawComponents.map((c, idx) => {
+      const existing = matchExisting(c.name);
+      return {
+        ...existing,
+        id: existing?.id ?? `cmp_${idx}_${Date.now()}`,
+        name: existing ? existing.name : c.name,
+        weight: c.weight,
+        score: existing?.score ?? null,
+        isFinal: existing ? existing.isFinal : Boolean(c.isFinal),
+      };
+    });
+    saveComponents(course, next, meta);
+    setLookupPreview(null);
+    return true;
+  }
+
+  function handleAnalyzeSyllabusText(raw: string) {
+    if (!selectedCourse) return;
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const parsed = parseSyllabusWeightsText(trimmed);
+    if (parsed.found) {
+      const applied = tryAutoApplyComponents(selectedCourse, parsed.components, {
+        status: "user_confirmed",
+        sourceTitle: "Đề cương dán/thả trực tiếp",
+        verifiedAt: new Date().toISOString(),
+        userConfirmed: true,
+      });
+      if (applied) {
+        onNotify(`Đã tự động nhận diện & áp dụng ${parsed.components.length} thành phần (100%) cho ${selectedCourse.courseCode}!`);
+        return;
+      }
+    }
+    setLookupPreview({
+      courseId: selectedCourse.id,
+      found: parsed.components.length > 0,
+      components: parsed.components,
+      totalWeight: parsed.totalWeight,
+      sourceTitle: "Đề cương dán/thả trực tiếp",
+      verificationStatus: "unverified",
+      note: parsed.note,
+    });
   }
 
   async function handleLookupUit() {
@@ -153,6 +232,13 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
 
   async function handleSyllabusUpload(file: File, allowAi: boolean) {
     if (!selectedCourse) return;
+    // Fast 0ms local path for plain text syllabus files
+    if (file.type.startsWith("text/") || /\.(txt|md|csv)$/i.test(file.name)) {
+      const text = await file.text();
+      setSyllabusText(text);
+      handleAnalyzeSyllabusText(text);
+      return;
+    }
     setLookingUp(true);
     setConsentFile(null);
     setConsentNotice(null);
@@ -171,10 +257,24 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
         setConsentNotice(data.notice);
         return;
       }
+      const comps = Array.isArray(data.components) ? data.components : [];
+      if (autoApplyAi && data.found && comps.length > 0) {
+        const applied = tryAutoApplyComponents(selectedCourse, comps, {
+          status: "syllabus_ai",
+          sourceTitle: data.sourceTitle || file.name,
+          syllabusVersion: data.syllabusVersion,
+          verifiedAt: new Date().toISOString(),
+          userConfirmed: false,
+        });
+        if (applied) {
+          onNotify(`Đã tự động trích xuất & áp dụng tỷ trọng từ đề cương cho ${selectedCourse.courseCode}!`);
+          return;
+        }
+      }
       setLookupPreview({
         courseId: selectedCourse.id,
         found: Boolean(data.found),
-        components: Array.isArray(data.components) ? data.components : [],
+        components: comps,
         totalWeight: Number(data.totalWeight) || 0,
         sourceTitle: data.sourceTitle,
         syllabusVersion: data.syllabusVersion,
@@ -197,16 +297,30 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
       if (!ok) return;
     }
     const byName = new Map(activeComponents.map(c=>[c.name.trim().toLowerCase(),c]));
-    if (activeComponents.some(c=>(c.score!=null || c.subItems?.length) && !lookupPreview.components.some(item=>item.name.trim().toLowerCase()===c.name.trim().toLowerCase())))
+    const byCanonical = new Map<string, EvaluationComponentItem>();
+    for (const c of activeComponents) {
+      const k = canonicalComponentKey(c.name);
+      if (k && !byCanonical.has(k)) byCanonical.set(k, c);
+    }
+    const matchExisting = (rawName: string) =>
+      byName.get(rawName.trim().toLowerCase()) ?? byCanonical.get(canonicalComponentKey(rawName));
+
+    const matchedIds = new Set(
+      lookupPreview.components.map((item) => matchExisting(item.name)?.id).filter((id): id is string => Boolean(id))
+    );
+    if (activeComponents.some(c=>(c.score!=null || c.subItems?.length) && !matchedIds.has(c.id)))
       return onNotify("Có điểm chưa khớp tên thành phần. Hãy đối chiếu và sửa tỷ trọng thủ công.");
-    const next: EvaluationComponentItem[] = lookupPreview.components.map((c, idx) => ({
-      ...byName.get(c.name.trim().toLowerCase()),
-      id: byName.get(c.name.trim().toLowerCase())?.id ?? `cmp_${idx}_${Date.now()}`,
-      name: c.name,
-      weight: c.weight,
-      score: byName.get(c.name.trim().toLowerCase())?.score ?? null,
-      isFinal: Boolean(c.isFinal),
-    }));
+    const next: EvaluationComponentItem[] = lookupPreview.components.map((c, idx) => {
+      const existing = matchExisting(c.name);
+      return {
+        ...existing,
+        id: existing?.id ?? `cmp_${idx}_${Date.now()}`,
+        name: existing ? existing.name : c.name,
+        weight: c.weight,
+        score: existing?.score ?? null,
+        isFinal: existing ? existing.isFinal : Boolean(c.isFinal),
+      };
+    });
     saveComponents(selectedCourse, next, {
       status: "user_confirmed",
       sourceTitle: lookupPreview.sourceTitle,
@@ -227,7 +341,7 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
         const file = items[i].getAsFile();
         if (file) {
           e.preventDefault();
-          void handleSyllabusUpload(file, false);
+          void handleSyllabusUpload(file, autoApplyAi);
           return;
         }
       }
@@ -317,6 +431,91 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
             </div>
           )}
 
+          {/* Auto Syllabus Dropzone & Text Paste */}
+          <div
+            className={`weights-dropzone ${dragActive ? "is-drag" : ""}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (!dragActive) setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragActive(false);
+              const f = e.dataTransfer.files?.[0];
+              if (f) {
+                void handleSyllabusUpload(f, autoApplyAi);
+                return;
+              }
+              const droppedText = e.dataTransfer.getData("text/plain");
+              if (droppedText) {
+                setSyllabusText(droppedText);
+                handleAnalyzeSyllabusText(droppedText);
+              }
+            }}
+          >
+            <div className="weights-dropzone-head">
+              <strong>Ném / dán phần đề cương môn học vào đây — tự động trích xuất %</strong>
+              <label className="academy-check-inline">
+                <input
+                  type="checkbox"
+                  checked={autoApplyAi}
+                  onChange={(e) => setAutoApplyAi(e.target.checked)}
+                />
+                <span>Tự áp dụng % ngay khi ném ảnh/PDF (gửi Gemini AI)</span>
+              </label>
+            </div>
+            <textarea
+              className="input weights-syllabus-textarea"
+              rows={2}
+              placeholder="Dán đoạn đánh giá từ đề cương (vd: Quá trình: 20%, Thực hành: 20%, Giữa kỳ: 20%, Cuối kỳ: 40%) hoặc kéo thả tệp .pdf / ảnh / .txt / bấm Ctrl+V..."
+              value={syllabusText}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSyllabusText(v);
+              }}
+              onPaste={(e) => {
+                const text = e.clipboardData?.getData("text/plain");
+                if (text && text.trim()) {
+                  e.preventDefault();
+                  setSyllabusText(text);
+                  handleAnalyzeSyllabusText(text);
+                }
+              }}
+              id="textarea-syllabus-drop"
+            />
+            <div className="weights-dropzone-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!syllabusText.trim() || lookingUp}
+                onClick={() => handleAnalyzeSyllabusText(syllabusText)}
+                id="btn-auto-parse-syllabus"
+              >
+                <Sparkles size={13} />
+                Phân tích & Tự điền %
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => fileRef.current?.click()}
+                disabled={lookingUp}
+              >
+                <FileUp size={14} />
+                Chọn / Kéo thả ảnh, PDF, TXT
+              </button>
+              {syllabusText && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setSyllabusText("")}
+                >
+                  Xóa nháp
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* Smart Weight Lookup Controls */}
           <div className="weights-lookup-bar">
             <input
@@ -348,23 +547,14 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
             <input
               ref={fileRef}
               type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv"
               className="sr-only"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) void handleSyllabusUpload(f, false);
+                if (f) void handleSyllabusUpload(f, autoApplyAi);
                 e.target.value = "";
               }}
             />
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => fileRef.current?.click()}
-              disabled={lookingUp}
-            >
-              <FileUp size={14} />
-              Tải / Ctrl+V ảnh/PDF đề cương
-            </button>
           </div>
 
           {consentFile && consentNotice && (

@@ -61,10 +61,21 @@ import {
   Unlock,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { SubjectBadgeIcon } from "./SubjectBadgeIcon";
-import { AiAdvisorChat, type AdvisorMessage } from "./AiAdvisorChat";
-import { StudyPlannerTab } from "./StudyPlannerTab";
-import { CourseWeightsTab } from "./CourseWeightsTab";
+import type { AdvisorMessage } from "./AiAdvisorChat";
+const AiAdvisorChat = dynamic(() => import("./AiAdvisorChat").then((m) => m.AiAdvisorChat), {
+  ssr: false,
+  loading: () => <div className="academy-muted">Đang mở Thiên Đạo Quân Sư…</div>,
+});
+const StudyPlannerTab = dynamic(() => import("./StudyPlannerTab").then((m) => m.StudyPlannerTab), {
+  ssr: false,
+  loading: () => <div className="academy-muted">Đang mở Lập lịch ôn thi…</div>,
+});
+const CourseWeightsTab = dynamic(() => import("./CourseWeightsTab").then((m) => m.CourseWeightsTab), {
+  ssr: false,
+  loading: () => <div className="academy-muted">Đang mở Cấu hình tỷ trọng…</div>,
+});
 import { UitKnowledgeDashboard } from "./UitKnowledgeDashboard";
 import { classifyUitCourse } from "@/lib/uit/course-classifier";
 
