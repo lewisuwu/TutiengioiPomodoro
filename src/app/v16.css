@@ -4520,8 +4520,199 @@ dialog.ascension-dialog .realm-restore-card-btn{
 .academy-plan-score-in{width:54px;padding:2px 4px;text-align:center;font-size:.8rem;height:24px}
 .academy-plan-letter{font-size:.76rem;font-weight:700;min-width:30px;text-align:center}
 .academy-plan-quick-row{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:4px}
-.academy-mini-grade-chip{padding:1px 6px;border-radius:6px;font-size:.68rem;border:1px solid rgba(148,163,184,.25);background:rgba(15,23,42,.35);color:inherit;cursor:pointer}
-.academy-mini-grade-chip:hover,.academy-mini-grade-chip.is-active{border-color:#818cf8;background:rgba(99,102,241,.28);color:#e0e7ff}
+.academy-mini-grade-chip{padding:1px 6px;border-radius:6px;font-size:.68rem;border:1px solid rgba(148,163,184,.25);background:rgba(15,23,42,.35);color:inherit;cursor:pointer;transition:background-color .15s ease,border-color .15s ease}
+.academy-mini-grade-chip:hover,.academy-mini-grade-chip.is-active{border-color:var(--ac-gold,#e2c07d);background:rgba(217,179,108,.22);color:var(--ac-fg)}
+
+/* ==========================================================================
+   THIÊN CƠ CÁC — PREMIUM ACADEMIC SAAS DESIGN SYSTEM LAYER
+   Aligned with saas-academic-design-system & academic-dashboard-ux skills
+   ========================================================================== */
+.academy-hall{
+  --ac-surface-shadow:0 1px 2px rgba(0,0,0,.18),0 12px 28px -16px rgba(0,0,0,.48);
+  --ac-hairline:rgba(216,180,126,.22);
+  --ac-focus-ring:0 0 0 2px rgba(217,179,108,.48);
+  --ac-radius-md:12px;
+  --ac-radius-sm:8px;
+  gap:16px;
+  padding:20px 22px;
+  border-radius:16px;
+  box-shadow:var(--ac-surface-shadow);
+}
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-hall{
+  --ac-surface-shadow:0 1px 3px rgba(30,25,21,.06),0 10px 24px -14px rgba(30,25,21,.12);
+  --ac-hairline:rgba(130,92,52,.2);
+  --ac-focus-ring:0 0 0 2px rgba(148,65,18,.35);
+}
+
+/* Header & Scannable Segmented Navigation */
+.academy-header{
+  padding-bottom:14px;
+  border-bottom:1px solid var(--ac-hairline);
+}
+.academy-title{
+  font-size:1.22rem;
+  font-weight:700;
+  letter-spacing:-0.015em;
+  line-height:1.25;
+}
+.academy-subtitle{
+  font-size:.8rem;
+  line-height:1.4;
+  opacity:.86;
+}
+.academy-subtabs{
+  max-width:100%;
+  overflow-x:auto;
+  scrollbar-width:none;
+  padding:4px;
+  gap:3px;
+  border-radius:11px;
+  border-color:var(--ac-hairline);
+}
+.academy-subtabs::-webkit-scrollbar{display:none}
+.academy-subtab{
+  white-space:nowrap;
+  padding:7px 13px;
+  border-radius:8px;
+  font-size:.81rem;
+  transition:background-color .16s ease,color .16s ease,box-shadow .16s ease;
+}
+.academy-subtab:hover:not(.is-active){
+  background:rgba(148,163,184,.12);
+  color:var(--ac-fg);
+}
+.academy-subtab.is-active{
+  box-shadow:0 1px 4px rgba(0,0,0,.22);
+}
+
+/* KPI Strip — Tabular Numbers & Calm Hierarchy */
+.academy-kpi-card{
+  border-color:var(--ac-hairline);
+  border-radius:var(--ac-radius-md);
+  padding:14px 16px;
+  gap:5px;
+  transition:border-color .16s ease,transform .16s ease;
+}
+.academy-kpi-card:hover{
+  border-color:var(--ac-border);
+}
+.academy-kpi-val,
+.analytics-stat-card strong,
+.academy-plan-gpa strong{
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-0.02em;
+}
+.academy-kpi-label{
+  font-size:.74rem;
+  font-weight:600;
+  letter-spacing:.01em;
+  color:var(--ac-muted);
+}
+
+/* Sticky-Header Spreadsheet Grade Table */
+.academy-excel-wrap{
+  border-radius:var(--ac-radius-md);
+  border:1px solid var(--ac-hairline);
+  background:var(--ac-sub);
+  padding:10px 12px;
+}
+.academy-excel-table{
+  border-collapse:separate;
+  border-spacing:0;
+  font-variant-numeric:tabular-nums;
+}
+.academy-excel-table thead th{
+  position:sticky;
+  top:0;
+  z-index:2;
+  background:var(--ac-card);
+  border-bottom:1px solid var(--ac-hairline);
+  padding:9px 8px;
+  font-size:.73rem;
+  font-weight:700;
+  letter-spacing:.02em;
+  text-transform:uppercase;
+  color:var(--ac-muted);
+}
+.academy-excel-table tbody tr{
+  transition:background-color .12s ease;
+}
+.academy-excel-table tbody tr:hover{
+  background:rgba(148,163,184,.08);
+}
+.academy-excel-table tbody td{
+  padding:8px 7px;
+  border-bottom:1px solid rgba(148,163,184,.1);
+  vertical-align:middle;
+}
+
+/* Focus-Visible Accessibility across all Thiên Cơ controls */
+.academy-hall :is(button,input,select,textarea,summary,[tabindex="0"]):focus-visible{
+  outline:none;
+  box-shadow:var(--ac-focus-ring);
+}
+
+/* Light-Theme Contrast Parity for Badges & Analytical Surfaces */
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .uit-sec-badge.is-lt{
+  background:#e0e7ff;
+  color:#312e81;
+  border-color:#a5b4fc;
+}
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .uit-sec-badge.is-th{
+  background:#fef3c7;
+  color:#92400e;
+  border-color:#fcd34d;
+}
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-plan-edited-tag{
+  background:#e0f2fe;
+  color:#075985;
+  border-color:#7dd3fc;
+}
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-collapsible,
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-credit-strip,
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .analytics-stat-card,
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .analytics-panel{
+  background:var(--ac-card);
+  border-color:var(--ac-hairline);
+}
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-import-dropzone,
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-search-wrap,
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-step-btn,
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-mini-grade-chip{
+  background:var(--ac-sub);
+  border-color:var(--ac-hairline);
+}
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-bulk-sem-bar,
+:is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .analytics-whatif-banner{
+  background:rgba(31,111,91,.09);
+  border-color:rgba(31,111,91,.28);
+}
+
+/* Mobile & Tablet Ergonomics */
+@media (max-width:900px){
+  .academy-hall{padding:14px 12px;gap:12px}
+  .academy-filter-bar{gap:6px}
+  .academy-filter-select{flex:1 1 140px;min-width:0}
+  .academy-plan-score-editor{flex-wrap:wrap}
+}
+@media (max-width:640px){
+  .academy-subtab{padding:8px 11px;min-height:38px}
+  .academy-step-btn{width:28px;height:28px}
+  .academy-plan-score-in{height:28px}
+  .analytics-whatif-controls{width:100%;justify-content:space-between}
+  .analytics-whatif-controls input[type="range"]{flex:1;width:auto}
+}
+
+/* Reduced Motion Compliance */
+@media (prefers-reduced-motion:reduce){
+  .academy-hall *,
+  .academy-hall *::before,
+  .academy-hall *::after{
+    transition-duration:0.01ms !important;
+    animation-duration:0.01ms !important;
+  }
+}
+
 
 
 

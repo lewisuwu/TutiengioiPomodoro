@@ -18,8 +18,8 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const RATE_WINDOW_MS = 10 * 60 * 1000;
-const MAX_CALLS_PER_WINDOW = 8;
-const MAX_CALLS_PER_DAY = 30;
+const MAX_CALLS_PER_WINDOW = 20;
+const MAX_CALLS_PER_DAY = 60;
 const GEMINI_TIMEOUT_MS = 24_000;
 
 interface ExtractedWeightItem {
@@ -190,6 +190,9 @@ export async function POST(request: Request) {
         sourceTitle: `Đề cương tải lên (${file.name.slice(0, 40)})`,
         syllabusVersion: typeof parsed.syllabusVersion === "string" ? parsed.syllabusVersion.slice(0, 60) : undefined,
         verificationStatus: "syllabus_ai",
+        modelUsed: ai.modelUsed,
+        switched: Boolean(ai.switched),
+        switchReason: ai.switchReason,
         usageMetadata: ai.usageMetadata,
       });
     }
@@ -364,6 +367,9 @@ export async function POST(request: Request) {
       syllabusVersion: typeof parsed.syllabusVersion === "string" ? parsed.syllabusVersion.slice(0, 60) : undefined,
       verificationStatus: "unverified",
       note: typeof parsed.note === "string" ? parsed.note.slice(0, 240) : undefined,
+      modelUsed: ai.modelUsed,
+      switched: Boolean(ai.switched),
+      switchReason: ai.switchReason,
       usageMetadata: ai.usageMetadata,
     });
   } catch (err) {

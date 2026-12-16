@@ -3149,6 +3149,7 @@ export const AcademyHall = React.memo(function AcademyHall({
           optimizer={optimizer}
           scope={scope}
           targetGpa4={targetGpa4}
+          examDeadlines={user.preferences.examDeadlines}
         />
       )}
 

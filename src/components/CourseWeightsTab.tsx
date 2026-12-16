@@ -267,7 +267,8 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
           userConfirmed: false,
         });
         if (applied) {
-          onNotify(`Đã tự động trích xuất & áp dụng tỷ trọng từ đề cương cho ${selectedCourse.courseCode}!`);
+          const switchNote = data.switched && data.modelUsed ? ` (tự chuyển sang ${data.modelUsed})` : "";
+          onNotify(`Đã tự động trích xuất & áp dụng tỷ trọng từ đề cương cho ${selectedCourse.courseCode}${switchNote}!`);
           return;
         }
       }
@@ -506,6 +507,31 @@ export const CourseWeightsTab = React.memo(function CourseWeightsTab({
               Tổng: {totalWeight}%
             </span>
           </div>
+
+          {/* Visual Weight Progress Bar & Automatic Score Preview */}
+          {(() => {
+            const pctClamped = Math.max(0, Math.min(100, totalWeight));
+            const isExact = Math.abs(totalWeight - 100) < 1e-6 && activeComponents.some((c) => c.isFinal && c.weight > 0);
+            const scoredItems = activeComponents.filter((c) => c.score != null && c.weight > 0);
+            const knownSum = scoredItems.reduce((s, c) => s + (Number(c.score) * c.weight) / 100, 0);
+            const knownWeight = scoredItems.reduce((s, c) => s + c.weight, 0);
+            return (
+              <div style={{ display: "flex", flexDirection: "column", gap: "4px", marginBottom: "8px" }}>
+                <div className="analytics-bar-track" style={{ height: 6 }} aria-label={`Tiến độ tổng tỷ trọng ${totalWeight}%`}>
+                  <div
+                    className={`analytics-bar-fill ${totalWeight > 100.01 ? "is-fail" : isExact ? "is-official" : "is-exempt"}`}
+                    style={{ width: `${pctClamped}%` }}
+                  />
+                </div>
+                {scoredItems.length > 0 && (
+                  <small className="academy-muted font-mono" style={{ fontSize: "0.73rem" }}>
+                    Xem trước điểm theo tỷ trọng: đã tích lũy <strong>{knownSum.toFixed(2)}</strong> / 10 (từ {knownWeight}% đã có điểm
+                    {knownWeight === 100 && isExact ? ` · Tổng kết ≈ ${(Math.round(knownSum * 10) / 10).toFixed(1)}` : ""})
+                  </small>
+                )}
+              </div>
+            );
+          })()}
 
           {selectedCourse.weightMeta?.sourceTitle && (
             <div className="weights-source-bar">

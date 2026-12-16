@@ -13,7 +13,8 @@ import {
   type UitCourseRecord,
 } from "@/lib/uitGpaEngine";
 import { detectUitSectionKind } from "@/lib/syllabusParser";
-import { BarChart3, RotateCcw, Sparkles, TrendingUp } from "lucide-react";
+import type { ExamDeadlineItem } from "@/lib/realms";
+import { AlertTriangle, BarChart3, CalendarClock, RotateCcw, Sparkles, TrendingUp } from "lucide-react";
 
 interface AcademyAnalyticsTabProps {
   courses: UitCourseRecord[];
@@ -21,6 +22,7 @@ interface AcademyAnalyticsTabProps {
   optimizer: ReturnType<typeof optimizeGpaTarget>;
   scope: GpaScopeType;
   targetGpa4: number;
+  examDeadlines?: ExamDeadlineItem[];
 }
 
 const LETTER_ORDER = ["A+", "A", "B+", "B", "C+", "C", "D+", "D", "F", "M", "BL"] as const;
@@ -36,6 +38,7 @@ export function AcademyAnalyticsTab({
   optimizer,
   scope,
   targetGpa4,
+  examDeadlines = [],
 }: AcademyAnalyticsTabProps) {
   const [distMode, setDistMode] = useState<"projected" | "official">("projected");
   const [simOverrides, setSimOverrides] = useState<Record<string, number | null>>({});
@@ -163,6 +166,26 @@ export function AcademyAnalyticsTab({
     );
   }
 
+  const creditOfficialPct = credits.listed > 0 ? Math.min(100, Math.round((credits.accumulated / credits.listed) * 100)) : 0;
+  const creditPredictedPct = credits.listed > 0 ? Math.min(100, Math.round((credits.predicted / credits.listed) * 100)) : 0;
+
+  const attentionCourses = scopedCourses
+    .map((c) => {
+      const ev = report.evaluatedById[c.id];
+      const reasons: string[] = [];
+      if (!c.excludedFromGpa && !c.specialGrade && ev && !ev.hasValidWeights) reasons.push("Thiếu tỷ trọng 100%");
+      if (ev?.passed === false) reasons.push(`Chưa đạt (${ev.score10?.toFixed(1)})`);
+      else if (ev?.score10 !== null && ev?.score10 !== undefined && ev.score10 < 6.5 && !c.excludedFromGpa) reasons.push(`Điểm thấp (${ev.score10.toFixed(1)})`);
+      return { course: c, reasons };
+    })
+    .filter((item) => item.reasons.length > 0)
+    .slice(0, 5);
+
+  const upcomingExams = examDeadlines
+    .filter((ex) => !ex.done && ex.date)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 5);
+
   return (
     <div className="academy-analytics-pane" id="academy-analytics-pane">
       {/* 1. Course Status Overview */}
@@ -175,7 +198,11 @@ export function AcademyAnalyticsTab({
         <div className="analytics-stat-card">
           <span className="academy-kpi-label">Tiến độ Tín chỉ</span>
           <strong className="font-mono">{credits.accumulated} / {credits.listed} TC</strong>
-          <small className="academy-muted">Dự kiến tích lũy: {credits.predicted} TC · Miễn/BL: {courseStats.exempt} môn</small>
+          <div className="analytics-bar-track" style={{ height: 7, margin: "2px 0" }} aria-label="Tiến độ tín chỉ">
+            <div className="analytics-bar-fill is-projected" style={{ width: `${creditPredictedPct}%` }} title={`Dự kiến tích lũy: ${credits.predicted} TC`} />
+            <div className="analytics-bar-fill is-official" style={{ width: `${creditOfficialPct}%` }} title={`Tích lũy chính thức: ${credits.accumulated} TC`} />
+          </div>
+          <small className="academy-muted">Dự kiến: {credits.predicted} TC ({creditPredictedPct}%) · Miễn/BL: {courseStats.exempt} môn</small>
         </div>
         <div className="analytics-stat-card">
           <span className="academy-kpi-label">Khoảng cách tới mục tiêu ({targetGpa4.toFixed(2)})</span>
@@ -191,6 +218,57 @@ export function AcademyAnalyticsTab({
           </small>
         </div>
       </div>
+
+      {/* 1.5. Actionable Alerts: Courses Needing Attention & Upcoming Exams */}
+      {(attentionCourses.length > 0 || upcomingExams.length > 0) && (
+        <div className="analytics-two-col">
+          <section className="analytics-panel">
+            <div className="analytics-panel-head">
+              <h4><AlertTriangle size={15} /> Môn cần lưu ý ({attentionCourses.length})</h4>
+            </div>
+            {attentionCourses.length === 0 ? (
+              <p className="academy-muted">Tất cả học phần trong phạm vi đều ổn định.</p>
+            ) : (
+              <ul className="analytics-course-list">
+                {attentionCourses.map(({ course, reasons }) => {
+                  const secKind = detectUitSectionKind(course, courses);
+                  return (
+                    <li key={course.id}>
+                      <span>
+                        <span className="exam-code-badge font-mono">{course.courseCode}</span>{" "}
+                        {secKind && <span className={`uit-sec-badge ${secKind === "TH" ? "is-th" : "is-lt"} font-mono`}>{secKind}</span>}{" "}
+                        <strong>{course.name}</strong>
+                      </span>
+                      <span className="academy-muted" style={{ fontSize: "0.74rem" }}>{reasons.join(" · ")}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="analytics-panel">
+            <div className="analytics-panel-head">
+              <h4><CalendarClock size={15} /> Lịch thi &amp; hạn sắp tới ({upcomingExams.length})</h4>
+            </div>
+            {upcomingExams.length === 0 ? (
+              <p className="academy-muted">Chưa có lịch thi nào được đồng bộ từ Học Lịch.</p>
+            ) : (
+              <ul className="analytics-course-list">
+                {upcomingExams.map((ex) => (
+                  <li key={ex.id}>
+                    <span>
+                      {ex.courseCode && <span className="exam-code-badge font-mono">{ex.courseCode}</span>}{" "}
+                      <strong>{ex.name}</strong>
+                    </span>
+                    <span className="font-mono academy-muted">{ex.date}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
 
       {/* 2. GPA by Semester Progression + Letter Grade Distribution */}
       <div className="analytics-two-col">
