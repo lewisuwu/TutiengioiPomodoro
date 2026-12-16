@@ -918,16 +918,19 @@ export const AcademyHall = React.memo(function AcademyHall({
       }}
       onDrop={handlePanelDrop}
     >
-      {/* Header + 5 Main Sub-tabs of Thiên Cơ Các */}
+      {/* Header + Main Sub-tabs of 天機閣 · Thiên Cơ Các */}
       <div className="academy-header">
         <div className="academy-title-row">
           <span className="academy-emblem" aria-hidden="true">
             <GraduationCap size={20} />
           </span>
           <div>
-            <h2 className="academy-title">Thiên Cơ Các — UIT GPA & AI Quân Sư</h2>
+            <h2 className="academy-title">
+              <span className="xianxia-seal-mark" aria-hidden="true">天機閣</span>
+              <span>Thiên Cơ Các</span>
+            </h2>
             <p className="academy-subtitle">
-              Mô phỏng theo QĐ 790 và 1393 · Hệ 4 chỉ để tham khảo. Đang đối chiếu quy định chuyển tiếp cho từng chương trình khóa 2026.
+              Trung tâm học vụ &amp; tu vi GPA UIT (QĐ 790 &amp; 1393 · Hệ 4 tham khảo · Phân tách Chính thức / Dự kiến).
             </p>
           </div>
         </div>
@@ -942,7 +945,7 @@ export const AcademyHall = React.memo(function AcademyHall({
             id="tab-academy-grades"
           >
             <Calculator size={14} />
-            Bảng điểm & GPA ({courses.length})
+            Học vụ &amp; Điểm ({courses.length})
           </button>
           <button
             type="button"
@@ -953,7 +956,7 @@ export const AcademyHall = React.memo(function AcademyHall({
             id="tab-academy-weights"
           >
             <SlidersHorizontal size={14} />
-            Tỷ trọng học phần
+            Trọng số
           </button>
           <button
             type="button"
@@ -964,7 +967,7 @@ export const AcademyHall = React.memo(function AcademyHall({
             id="tab-academy-optimizer"
           >
             <Target size={14} />
-            Tối ưu GPA
+            Thiên Cơ suy diễn (GPA)
           </button>
           <button
             type="button"
@@ -986,7 +989,7 @@ export const AcademyHall = React.memo(function AcademyHall({
             id="tab-academy-planner"
           >
             <CalendarClock size={14} />
-            Thời khóa biểu ({todayStudySessions.length} hôm nay)
+            Nhiệm vụ học ({todayStudySessions.length})
           </button>
           <button
             type="button"
@@ -997,7 +1000,7 @@ export const AcademyHall = React.memo(function AcademyHall({
             id="tab-academy-advisor"
           >
             <Bot size={14} />
-            AI Quân Sư
+            Quân Sư AI
           </button>
         </div>
       </div>

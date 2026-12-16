@@ -4524,42 +4524,100 @@ dialog.ascension-dialog .realm-restore-card-btn{
 .academy-mini-grade-chip:hover,.academy-mini-grade-chip.is-active{border-color:var(--ac-gold,#e2c07d);background:rgba(217,179,108,.22);color:var(--ac-fg)}
 
 /* ==========================================================================
-   THIÊN CƠ CÁC — PREMIUM ACADEMIC SAAS DESIGN SYSTEM LAYER
-   Aligned with saas-academic-design-system & academic-dashboard-ux skills
+   天機閣 — THIÊN CƠ CÁC · XIANXIA SCHOLARLY DESIGN SYSTEM
+   Aligned with gemini-frontend-design & ui-ux-pro-max skills
+   Dark: Obsidian (#0a0f14), Deep Jade (#0f1e1d), Emerald (#10b981), Antique Gold (#d4af68), Muted Ivory (#f1eadc)
+   Light: Jade White (#f6f9f7), Warm Ivory (#fbf8f1), Soft Emerald (#1b6b56), Antique Gold (#9a7128), Ink (#1c2320)
    ========================================================================== */
 .academy-hall{
-  --ac-surface-shadow:0 1px 2px rgba(0,0,0,.18),0 12px 28px -16px rgba(0,0,0,.48);
-  --ac-hairline:rgba(216,180,126,.22);
-  --ac-focus-ring:0 0 0 2px rgba(217,179,108,.48);
+  --xx-obsidian:#0a0f14;
+  --xx-jade-deep:#0f1e1d;
+  --xx-emerald:#10b981;
+  --xx-gold:#d4af68;
+  --xx-ivory:#f1eadc;
+  --ac-bg:linear-gradient(180deg,rgba(10,15,20,.94) 0%,rgba(15,30,29,.92) 100%);
+  --ac-sub:rgba(10,18,22,.78);
+  --ac-card:rgba(15,28,30,.82);
+  --ac-fg:#f1eadc;
+  --ac-muted:#b9c5c0;
+  --ac-border:rgba(212,175,104,.34);
+  --ac-accent:#10b981;
+  --ac-gold:#d4af68;
+  --ac-surface-shadow:0 2px 6px rgba(0,0,0,.28),0 16px 36px -20px rgba(0,0,0,.62);
+  --ac-hairline:rgba(212,175,104,.22);
+  --ac-focus-ring:0 0 0 2px rgba(212,175,104,.52);
   --ac-radius-md:12px;
   --ac-radius-sm:8px;
+  background:var(--ac-bg);
+  border:1px solid var(--ac-hairline);
   gap:16px;
-  padding:20px 22px;
+  padding:22px 24px;
   border-radius:16px;
   box-shadow:var(--ac-surface-shadow);
+  position:relative;
+}
+.academy-hall::before{
+  content:"";
+  position:absolute;
+  inset:0 24px auto 24px;
+  height:1px;
+  background:linear-gradient(90deg,transparent,rgba(212,175,104,.55),transparent);
+  pointer-events:none;
 }
 :is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-hall{
-  --ac-surface-shadow:0 1px 3px rgba(30,25,21,.06),0 10px 24px -14px rgba(30,25,21,.12);
-  --ac-hairline:rgba(130,92,52,.2);
-  --ac-focus-ring:0 0 0 2px rgba(148,65,18,.35);
+  --ac-bg:linear-gradient(180deg,#fbf8f1 0%,#f6f9f7 100%);
+  --ac-sub:#f1f4f0;
+  --ac-card:#ffffff;
+  --ac-fg:#1c2320;
+  --ac-muted:#4a5852;
+  --ac-border:rgba(154,113,40,.3);
+  --ac-accent:#1b6b56;
+  --ac-gold:#9a7128;
+  --ac-surface-shadow:0 1px 3px rgba(28,35,32,.06),0 12px 28px -16px rgba(28,35,32,.14);
+  --ac-hairline:rgba(154,113,40,.2);
+  --ac-focus-ring:0 0 0 2px rgba(27,107,86,.35);
 }
 
-/* Header & Scannable Segmented Navigation */
+/* Header & Xianxia Seal Wordmark */
 .academy-header{
   padding-bottom:14px;
   border-bottom:1px solid var(--ac-hairline);
 }
+.academy-emblem{
+  width:42px;
+  height:42px;
+  border-radius:11px;
+  background:linear-gradient(145deg,rgba(212,175,104,.16),rgba(16,185,129,.12));
+  border:1px solid rgba(212,175,104,.42);
+  color:var(--ac-gold);
+}
 .academy-title{
-  font-size:1.22rem;
+  font-size:1.28rem;
   font-weight:700;
-  letter-spacing:-0.015em;
+  letter-spacing:-0.02em;
   line-height:1.25;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.xianxia-seal-mark{
+  font-size:.76rem;
+  font-weight:600;
+  letter-spacing:.08em;
+  padding:2px 8px;
+  border-radius:6px;
+  border:1px solid rgba(212,175,104,.45);
+  color:var(--ac-gold);
+  background:rgba(212,175,104,.1);
 }
 .academy-subtitle{
-  font-size:.8rem;
-  line-height:1.4;
-  opacity:.86;
+  font-size:.82rem;
+  line-height:1.45;
+  color:var(--ac-muted);
 }
+
+/* Scannable Segmented Navigation */
 .academy-subtabs{
   max-width:100%;
   overflow-x:auto;
@@ -4567,31 +4625,36 @@ dialog.ascension-dialog .realm-restore-card-btn{
   padding:4px;
   gap:3px;
   border-radius:11px;
-  border-color:var(--ac-hairline);
+  background:var(--ac-sub);
+  border:1px solid var(--ac-hairline);
 }
 .academy-subtabs::-webkit-scrollbar{display:none}
 .academy-subtab{
   white-space:nowrap;
   padding:7px 13px;
   border-radius:8px;
-  font-size:.81rem;
+  font-size:.82rem;
+  font-weight:600;
   transition:background-color .16s ease,color .16s ease,box-shadow .16s ease;
 }
 .academy-subtab:hover:not(.is-active){
-  background:rgba(148,163,184,.12);
+  background:rgba(212,175,104,.1);
   color:var(--ac-fg);
 }
 .academy-subtab.is-active{
+  background:var(--ac-accent);
+  color:#fff;
   box-shadow:0 1px 4px rgba(0,0,0,.22);
 }
 
-/* KPI Strip — Tabular Numbers & Calm Hierarchy */
+/* KPI Strip — Jade-Slip Cards with Tabular Numbers */
 .academy-kpi-card{
-  border-color:var(--ac-hairline);
+  background:var(--ac-card);
+  border:1px solid var(--ac-hairline);
   border-radius:var(--ac-radius-md);
   padding:14px 16px;
   gap:5px;
-  transition:border-color .16s ease,transform .16s ease;
+  transition:border-color .16s ease;
 }
 .academy-kpi-card:hover{
   border-color:var(--ac-border);
@@ -4603,13 +4666,12 @@ dialog.ascension-dialog .realm-restore-card-btn{
   letter-spacing:-0.02em;
 }
 .academy-kpi-label{
-  font-size:.74rem;
+  font-size:.76rem;
   font-weight:600;
-  letter-spacing:.01em;
   color:var(--ac-muted);
 }
 
-/* Sticky-Header Spreadsheet Grade Table */
+/* Sticky-Header Spreadsheet Grade Table (Sentence-Case Headers) */
 .academy-excel-wrap{
   border-radius:var(--ac-radius-md);
   border:1px solid var(--ac-hairline);
@@ -4628,17 +4690,15 @@ dialog.ascension-dialog .realm-restore-card-btn{
   background:var(--ac-card);
   border-bottom:1px solid var(--ac-hairline);
   padding:9px 8px;
-  font-size:.73rem;
-  font-weight:700;
-  letter-spacing:.02em;
-  text-transform:uppercase;
+  font-size:.76rem;
+  font-weight:600;
   color:var(--ac-muted);
 }
 .academy-excel-table tbody tr{
   transition:background-color .12s ease;
 }
 .academy-excel-table tbody tr:hover{
-  background:rgba(148,163,184,.08);
+  background:rgba(212,175,104,.07);
 }
 .academy-excel-table tbody td{
   padding:8px 7px;
@@ -4654,9 +4714,9 @@ dialog.ascension-dialog .realm-restore-card-btn{
 
 /* Light-Theme Contrast Parity for Badges & Analytical Surfaces */
 :is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .uit-sec-badge.is-lt{
-  background:#e0e7ff;
-  color:#312e81;
-  border-color:#a5b4fc;
+  background:#e0f2fe;
+  color:#075985;
+  border-color:#7dd3fc;
 }
 :is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .uit-sec-badge.is-th{
   background:#fef3c7;
@@ -4664,9 +4724,9 @@ dialog.ascension-dialog .realm-restore-card-btn{
   border-color:#fcd34d;
 }
 :is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-plan-edited-tag{
-  background:#e0f2fe;
-  color:#075985;
-  border-color:#7dd3fc;
+  background:#dcfce7;
+  color:#14532d;
+  border-color:#86efac;
 }
 :is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-collapsible,
 :is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-credit-strip,
@@ -4684,8 +4744,38 @@ dialog.ascension-dialog .realm-restore-card-btn{
 }
 :is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .academy-bulk-sem-bar,
 :is([data-theme="ink"],[data-theme="lotus"],[data-theme="sun"]) .analytics-whatif-banner{
-  background:rgba(31,111,91,.09);
-  border-color:rgba(31,111,91,.28);
+  background:rgba(27,107,86,.08);
+  border-color:rgba(27,107,86,.26);
+}
+
+/* AI Quân Sư — Structured Academic Context Bar */
+.advisor-context-strip{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:8px 12px;
+  border-radius:10px;
+  border:1px solid var(--ac-hairline);
+  background:var(--ac-sub);
+  font-size:.76rem;
+}
+.advisor-context-pills{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+.advisor-ctx-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:2px 8px;
+  border-radius:999px;
+  border:1px solid var(--ac-hairline);
+  background:var(--ac-card);
+  font-variant-numeric:tabular-nums;
 }
 
 /* Mobile & Tablet Ergonomics */
@@ -4696,9 +4786,9 @@ dialog.ascension-dialog .realm-restore-card-btn{
   .academy-plan-score-editor{flex-wrap:wrap}
 }
 @media (max-width:640px){
-  .academy-subtab{padding:8px 11px;min-height:38px}
-  .academy-step-btn{width:28px;height:28px}
-  .academy-plan-score-in{height:28px}
+  .academy-subtab{padding:8px 11px;min-height:40px}
+  .academy-step-btn{width:30px;height:30px}
+  .academy-plan-score-in{height:30px}
   .analytics-whatif-controls{width:100%;justify-content:space-between}
   .analytics-whatif-controls input[type="range"]{flex:1;width:auto}
 }
@@ -4712,6 +4802,7 @@ dialog.ascension-dialog .realm-restore-card-btn{
     animation-duration:0.01ms !important;
   }
 }
+
 
 
 

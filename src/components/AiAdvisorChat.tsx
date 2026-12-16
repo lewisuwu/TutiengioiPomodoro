@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { OptimizerCourseProposal, UitCourseRecord } from "@/lib/uitGpaEngine";
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { computeFullGpaReport, type OptimizerCourseProposal, type UitCourseRecord } from "@/lib/uitGpaEngine";
 import type { StudyMode, StudySessionSlot } from "@/lib/studyPlannerEngine";
 import {
   Bot,
@@ -90,10 +90,11 @@ interface AiAdvisorChatProps {
 }
 
 const QUICK_PROMPTS = [
-  "Tôi muốn đạt mục tiêu GPA hiện tại thì mỗi môn cần bao nhiêu điểm?",
-  "Nếu một môn chỉ đạt 7.5 thì ảnh hưởng gì đến GPA?",
-  "Môn nào cần ưu tiên nhất và cuối kỳ cần tối thiểu bao nhiêu?",
-  "Tôi chỉ có 3 tiếng mỗi ngày, hãy lập lịch ôn thi & Pomodoro",
+  "Phân tích tình trạng GPA hiện tại (Chính thức vs Dự kiến) và chỉ ra môn cần ưu tiên nhất",
+  "Để đạt mục tiêu GPA hiện tại, mỗi môn còn lại cần tối thiểu bao nhiêu điểm?",
+  "Giả sử tất cả môn còn lại đạt B+ (7.5) hoặc A (8.5) thì GPA thay đổi thế nào?",
+  "Môn nào đang sát ngưỡng nâng bậc điểm chữ và cuối kỳ cần bao nhiêu điểm?",
+  "Tôi có 3 tiếng tự học mỗi ngày, hãy lập lịch ôn thi & Pomodoro theo độ ưu tiên",
 ];
 
 function renderInlineMarkdown(text: string): React.ReactNode[] {
@@ -567,6 +568,27 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
   const activeModelSpec = availableModels.find((m) => m.id === activeModel);
   const fallbackList = availableModels.filter((m) => m.available && m.id !== activeModel);
 
+  const advisorContext = useMemo(() => {
+    const rep = computeFullGpaReport(courses);
+    let missingCount = 0;
+    let unconfiguredWeights = 0;
+    for (const c of courses) {
+      if (c.excludedFromGpa || c.specialGrade) continue;
+      const ev = rep.evaluatedById[c.id];
+      if (!ev || ev.score10 === null) missingCount += 1;
+      if (ev && !ev.hasValidWeights) unconfiguredWeights += 1;
+    }
+    const off4 = rep.officialDtbc.gpa4;
+    const proj4 = rep.projectedDtbc.gpa4;
+    return {
+      total: courses.length,
+      off4: off4 !== null && Number.isFinite(off4) ? off4.toFixed(2) : "—",
+      proj4: proj4 !== null && Number.isFinite(proj4) ? proj4.toFixed(2) : "—",
+      missingCount,
+      unconfiguredWeights,
+    };
+  }, [courses]);
+
   return (
     <div
       className={`advisor-chat ${compact ? "is-compact" : ""}`}
@@ -577,9 +599,9 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
         <div className="advisor-chat-title">
           <Bot size={16} aria-hidden="true" />
           <div>
-            <strong>Thiên Đạo Quân Sư</strong>
+            <strong>Thiên Đạo Quân Sư — Cố vấn học vụ AI</strong>
             <span className="advisor-chat-sub">
-              Khi gửi, Gemini có thể nhận điểm, lịch thi, thống kê học, tin nhắn và ảnh đính kèm. Hãy che thông tin cá nhân.
+              Phân tích dựa trên lõi tính toán UIT thực tế. Khi gửi, Gemini nhận ngữ cảnh điểm, lịch thi và tin nhắn (hãy che thông tin cá nhân).
             </span>
           </div>
         </div>
@@ -594,6 +616,38 @@ export const AiAdvisorChat = React.memo(function AiAdvisorChat({
           Mới
         </button>
       </div>
+
+      {/* Live Structured Academic Context Strip (Source of Truth) */}
+      {!compact && (
+        <div className="advisor-context-strip" aria-label="Ngữ cảnh học vụ đang gửi cho Quân Sư AI">
+          <div className="advisor-context-pills">
+            <span className="advisor-ctx-pill">
+              <ShieldCheck size={12} aria-hidden="true" />
+              <span>Lõi UIT ({advisorContext.total} môn)</span>
+            </span>
+            <span className="advisor-ctx-pill font-mono">
+              Chính thức: <strong>{advisorContext.off4}</strong>
+            </span>
+            <span className="advisor-ctx-pill font-mono">
+              Dự kiến: <strong>{advisorContext.proj4}</strong>
+            </span>
+            <span className="advisor-ctx-pill font-mono">
+              Mục tiêu: <strong>{targetGpa4.toFixed(2)}</strong>
+            </span>
+            {advisorContext.missingCount > 0 && (
+              <span className="advisor-ctx-pill font-mono">
+                Thiếu điểm: <strong>{advisorContext.missingCount}</strong>
+              </span>
+            )}
+            {advisorContext.unconfiguredWeights > 0 && (
+              <span className="advisor-ctx-pill font-mono">
+                Chưa đủ %: <strong>{advisorContext.unconfiguredWeights}</strong>
+              </span>
+            )}
+          </div>
+          <span className="academy-muted">Không tự ý sửa điểm chính thức</span>
+        </div>
+      )}
 
       {/* Thiên Cơ Luân Chuyển — Model Selector & Shared Context Status Bar */}
       <div
