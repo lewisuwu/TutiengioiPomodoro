@@ -18,6 +18,7 @@ export async function GET() {
       sects,
       topCultivators,
       realUsers,
+      realCompletedSessions,
       logs,
       todayQuote,
     ] = await Promise.all([
@@ -80,8 +81,22 @@ export async function GET() {
           realmLevel: true,
           currentExp: true,
           streakDays: true,
+          lastFocusDate: true,
           createdAt: true,
           sect: { select: { id: true, name: true, accentColor: true } },
+        },
+      }),
+      prisma.focusSession.findMany({
+        where: {
+          status: "COMPLETED",
+          mode: "FOCUS",
+          user: { isBot: false },
+        },
+        select: {
+          userId: true,
+          plannedMinutes: true,
+          startedAt: true,
+          endedAt: true,
         },
       }),
       prisma.worldLog.findMany({
@@ -106,6 +121,68 @@ export async function GET() {
     ]);
 
     const nowMs = Date.now();
+    const seriesDays = Array.from({ length: 14 }, (_, i) => {
+      const date = getVietnamDateKey(new Date(nowMs - (13 - i) * 86400000));
+      return { date, label: `${Number(date.slice(8))}/${Number(date.slice(5, 7))}` };
+    });
+    const weekStartKey = getVietnamDateKey(new Date(nowMs - 6 * 86400000));
+    const monthStartKey = getVietnamDateKey(new Date(nowMs - 29 * 86400000));
+
+    type MemberAgg = {
+      totalMinutes: number;
+      totalSessions: number;
+      dayMinutes: number;
+      weekMinutes: number;
+      monthMinutes: number;
+      lastActiveMs: number;
+      byDay: Map<string, number>;
+    };
+    const memberAggMap = new Map<string, MemberAgg>();
+    const ensureAgg = (userId: string): MemberAgg => {
+      let a = memberAggMap.get(userId);
+      if (!a) {
+        a = {
+          totalMinutes: 0,
+          totalSessions: 0,
+          dayMinutes: 0,
+          weekMinutes: 0,
+          monthMinutes: 0,
+          lastActiveMs: 0,
+          byDay: new Map(),
+        };
+        memberAggMap.set(userId, a);
+      }
+      return a;
+    };
+
+    for (const s of realCompletedSessions) {
+      const agg = ensureAgg(s.userId);
+      const mins = s.plannedMinutes || 0;
+      const ts = s.endedAt ?? s.startedAt;
+      const ms = ts.getTime();
+      const dayKey = getVietnamDateKey(ts);
+      agg.totalMinutes += mins;
+      agg.totalSessions += 1;
+      if (dayKey === todayKey) agg.dayMinutes += mins;
+      if (dayKey >= weekStartKey) agg.weekMinutes += mins;
+      if (dayKey >= monthStartKey) agg.monthMinutes += mins;
+      agg.byDay.set(dayKey, (agg.byDay.get(dayKey) ?? 0) + mins);
+      if (ms > agg.lastActiveMs) agg.lastActiveMs = ms;
+    }
+
+    for (const s of activeRealSessions) {
+      const agg = ensureAgg(s.user.id);
+      const ms = s.startedAt.getTime();
+      if (ms > agg.lastActiveMs) agg.lastActiveMs = ms;
+    }
+
+    for (const l of logs) {
+      if (!l.userId) continue;
+      const agg = memberAggMap.get(l.userId);
+      const ms = l.createdAt.getTime();
+      if (agg && ms > agg.lastActiveMs) agg.lastActiveMs = ms;
+    }
+
     const realMeditating = activeRealSessions
       .map((s) => {
         const totalSec = s.plannedMinutes * 60;
@@ -167,6 +244,8 @@ export async function GET() {
         }),
         realMembers: realUsers.map((u) => {
           const realm = getRealmByLevel(u.realmLevel);
+          const agg = memberAggMap.get(u.id);
+          const lastMs = Math.max(agg?.lastActiveMs ?? 0, u.createdAt.getTime());
           return {
             id: u.id,
             username: u.username,
@@ -178,6 +257,17 @@ export async function GET() {
             currentExp: u.currentExp,
             streakDays: u.streakDays,
             createdAt: u.createdAt,
+            lastActiveAt: new Date(lastMs).toISOString(),
+            totalFocusMinutes: agg?.totalMinutes ?? 0,
+            totalCompletedSessions: agg?.totalSessions ?? 0,
+            dayMinutes: agg?.dayMinutes ?? 0,
+            weekMinutes: agg?.weekMinutes ?? 0,
+            monthMinutes: agg?.monthMinutes ?? 0,
+            dailySeries: seriesDays.map((d) => ({
+              date: d.date,
+              label: d.label,
+              minutes: agg?.byDay.get(d.date) ?? 0,
+            })),
           };
         }),
         worldLogs: logs,

@@ -1,9 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { SPIRIT_ELEMENTS } from "@/lib/realms";
-import type { UserProfile, WorldSyncData } from "@/lib/types";
-import { Crown, RefreshCw, ScrollText, Shield, UserPlus, Users } from "lucide-react";
+import type { RealMemberItem, UserProfile, WorldSyncData } from "@/lib/types";
+import { Clock, Crown, Flame, RefreshCw, ScrollText, Shield, UserPlus, Users } from "lucide-react";
+import {
+  formatHoursMins,
+  formatLastActive,
+  MemberProfileModal,
+} from "./MemberProfileModal";
 
 interface WorldPlazaProps {
   user: UserProfile;
@@ -21,6 +26,8 @@ export function WorldPlaza({
   onNotify,
 }: WorldPlazaProps) {
   const [syncing, setSyncing] = useState(false);
+  const [memberPeriod, setMemberPeriod] = useState<"all" | "day" | "week" | "month">("all");
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [showFoundForm, setShowFoundForm] = useState(false);
   const [newSectName, setNewSectName] = useState("");
   const [newSectSlogan, setNewSectSlogan] = useState("");
@@ -31,6 +38,24 @@ export function WorldPlaza({
   // Recruit single extra bot
   const [botNameInput, setBotNameInput] = useState("");
   const [botArchetype, setBotArchetype] = useState<"TRYHARD" | "STEADY" | "CASUAL">("STEADY");
+
+  const rankedMembers = useMemo(() => {
+    const list = [...(world?.realMembers || [])];
+    list.sort((a, b) => {
+      if (memberPeriod === "day") return (b.dayMinutes ?? 0) - (a.dayMinutes ?? 0) || b.currentExp - a.currentExp;
+      if (memberPeriod === "week") return (b.weekMinutes ?? 0) - (a.weekMinutes ?? 0) || b.currentExp - a.currentExp;
+      if (memberPeriod === "month") return (b.monthMinutes ?? 0) - (a.monthMinutes ?? 0) || b.currentExp - a.currentExp;
+      return b.currentExp - a.currentExp || (b.totalFocusMinutes ?? 0) - (a.totalFocusMinutes ?? 0);
+    });
+    return list;
+  }, [world?.realMembers, memberPeriod]);
+
+  const selectedMemberInfo = useMemo<{ member: RealMemberItem; rank: number } | null>(() => {
+    if (!selectedMemberId) return null;
+    const idx = rankedMembers.findIndex((m) => m.id === selectedMemberId);
+    if (idx === -1) return null;
+    return { member: rankedMembers[idx], rank: idx + 1 };
+  }, [selectedMemberId, rankedMembers]);
 
   async function handleSync() {
     setSyncing(true);
@@ -427,43 +452,90 @@ export function WorldPlaza({
 
       {/* All Real Accounts Joined */}
       <section className="surface">
-        <div className="surface-header">
+        <div className="surface-header" style={{ flexWrap: "wrap", gap: 12 }}>
           <div>
-            <h2>Danh Sách Đạo Hữu Đã Tham Gia ({(world?.realMembers || []).length})</h2>
+            <h2>Danh Sách Đạo Hữu Đã Tham Gia ({rankedMembers.length})</h2>
             <p className="surface-subtitle">
-              Toàn bộ các tài khoản người thật đã nhập môn & đăng nhập thành công trên hệ thống
+              Bấm vào từng tài khoản để xem hồ sơ game, streak, tổng giờ và biểu đồ phong độ kiểu chứng khoán
             </p>
           </div>
-          <Users size={18} color="var(--accent-primary)" />
+          <div className="bxh-period-tabs" role="tablist" aria-label="Bảng xếp hạng theo thời gian">
+            {(
+              [
+                ["all", "Tổng"],
+                ["day", "Ngày"],
+                ["week", "Tuần"],
+                ["month", "Tháng"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={memberPeriod === key}
+                className={`bxh-period-btn ${memberPeriod === key ? "active" : ""}`}
+                onClick={() => setMemberPeriod(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="stack-sm">
-          {(world?.realMembers || []).length === 0 ? (
+          {rankedMembers.length === 0 ? (
             <p className="surface-subtitle">Chưa có đạo hữu nào tham gia.</p>
           ) : (
-            (world?.realMembers || []).map((m) => {
+            rankedMembers.map((m, idx) => {
               const isMe = m.id === user.id;
+              const periodMins =
+                memberPeriod === "day"
+                  ? m.dayMinutes ?? 0
+                  : memberPeriod === "week"
+                  ? m.weekMinutes ?? 0
+                  : memberPeriod === "month"
+                  ? m.monthMinutes ?? 0
+                  : m.totalFocusMinutes ?? 0;
               return (
                 <div
                   key={m.id}
-                  className={`list-item ${isMe ? "selected" : ""}`}
+                  role="button"
+                  tabIndex={0}
+                  className={`list-item member-row-clickable ${isMe ? "selected" : ""}`}
+                  onClick={() => setSelectedMemberId(m.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedMemberId(m.id);
+                    }
+                  }}
                 >
                   <div className="bot-name-line">
+                    <span className="font-mono member-row-rank">#{idx + 1}</span>
                     <span className="sect-dot" style={{ background: m.sectColor }} />
                     <strong>{m.daoHieu}</strong>
-                    <span className="font-mono" style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                    <span className="font-mono" style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
                       @{m.username}
                     </span>
                     {isMe && <span className="tag">Bạn</span>}
                     <span className="list-item-sub">· {m.sectName}</span>
                   </div>
-                  <div className="row-wrap" style={{ gap: 8 }}>
-                    <span className="tag">{m.realmName}</span>
-                    <span className="font-mono" style={{ fontSize: "0.82rem", fontWeight: 600 }}>
-                      {m.currentExp.toLocaleString("vi-VN")} Linh Khí
+                  <div className="row-wrap member-row-meta">
+                    <span className="member-streak-chip" title="Chuỗi ngày tu luyện liên tiếp">
+                      <Flame size={12} /> {m.streakDays}d
                     </span>
-                    <span className="list-item-sub">
-                      Nhập môn: {new Date(m.createdAt).toLocaleDateString("vi-VN")}
+                    <span className="tag">{m.realmName}</span>
+                    {memberPeriod === "all" ? (
+                      <span className="font-mono member-row-metric">
+                        {m.currentExp.toLocaleString("vi-VN")} Linh Khí
+                      </span>
+                    ) : (
+                      <span className="font-mono member-row-metric is-time">
+                        {formatHoursMins(periodMins)}
+                      </span>
+                    )}
+                    <span className="member-lastseen" title={m.lastActiveAt ? new Date(m.lastActiveAt).toLocaleString("vi-VN") : undefined}>
+                      <Clock size={11} /> {formatLastActive(m.lastActiveAt)}
                     </span>
                   </div>
                 </div>
@@ -472,6 +544,15 @@ export function WorldPlaza({
           )}
         </div>
       </section>
+
+      {selectedMemberInfo && (
+        <MemberProfileModal
+          member={selectedMemberInfo.member}
+          rank={selectedMemberInfo.rank}
+          isMe={selectedMemberInfo.member.id === user.id}
+          onClose={() => setSelectedMemberId(null)}
+        />
+      )}
 
       {/* Cultivator Leaderboard */}
       <section className="surface">

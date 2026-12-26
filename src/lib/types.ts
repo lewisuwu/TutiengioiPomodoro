@@ -101,6 +101,12 @@ export interface WorldLogItem {
   createdAt: string;
 }
 
+export interface MemberDailyPoint {
+  date: string;
+  label: string;
+  minutes: number;
+}
+
 export interface RealMemberItem {
   id: string;
   username: string;
@@ -112,6 +118,13 @@ export interface RealMemberItem {
   currentExp: number;
   streakDays: number;
   createdAt: string;
+  lastActiveAt?: string | null;
+  totalFocusMinutes?: number;
+  totalCompletedSessions?: number;
+  dayMinutes?: number;
+  weekMinutes?: number;
+  monthMinutes?: number;
+  dailySeries?: MemberDailyPoint[];
 }
 
 export interface RecentLoginItem {
