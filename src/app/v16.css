@@ -5269,3 +5269,105 @@ dialog.ascension-dialog .realm-restore-card-btn{
 .stock-ohlc-row b {
   color: #f8fafc;
 }
+
+/* Premium study analytics — theme-aware cultivation dashboard */
+.progress-stats-panel {
+  gap: 15px;
+  padding: 14px 0 8px;
+  color: var(--text-primary);
+}
+.progress-stats-head { align-items: center; }
+.progress-stats-title { gap: 10px; }
+.pstat-title-mark {
+  width: 36px; height: 36px; display: grid; place-items: center;
+  border-radius: 11px; color: var(--accent-secondary);
+  background: color-mix(in srgb, var(--accent-secondary) 12%, var(--bg-surface-alt));
+  border: 1px solid var(--border-subtle);
+}
+.progress-stats-title h3 { font-size: 1rem !important; letter-spacing: .01em; }
+.progress-stats-title p { margin: 3px 0 0; color: var(--text-muted); font-size: .73rem; }
+.pstat-toolbar-actions { gap: 8px; }
+.pstat-icon-btn {
+  width: 32px; height: 32px; display: inline-grid; place-items: center;
+  border: 1px solid var(--border-subtle); border-radius: 9px;
+  color: var(--text-secondary); background: var(--bg-surface-alt); cursor: pointer;
+}
+.pstat-icon-btn:hover { color: var(--accent-secondary); border-color: var(--border-strong); }
+.pstat-overview-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 9px; }
+.pstat-overview-card {
+  position: relative; min-width: 0; display: flex; flex-direction: column; gap: 5px;
+  padding: 12px; overflow: hidden; border-radius: 13px;
+  background: linear-gradient(145deg,var(--bg-surface-alt),var(--bg-surface));
+  border: 1px solid var(--border-subtle); box-shadow: var(--shadow-card);
+}
+.pstat-overview-card::after {
+  content: ""; position: absolute; width: 72px; height: 72px; right: -27px; top: -34px;
+  border-radius: 50%; background: var(--pstat-accent); opacity: .09; filter: blur(2px);
+}
+.pstat-overview-card.is-jade { --pstat-accent: #35b995; }
+.pstat-overview-card.is-gold { --pstat-accent: var(--accent-gold); }
+.pstat-overview-card.is-blue { --pstat-accent: #60a5fa; }
+.pstat-overview-card.is-violet { --pstat-accent: #a78bfa; }
+.pstat-card-icon { color: var(--pstat-accent); display: inline-flex; margin-bottom: 2px; }
+.pstat-card-label { color: var(--text-secondary); font-size: .72rem; font-weight: 650; }
+.pstat-overview-card strong { color: var(--text-primary); font-size: clamp(1rem,2vw,1.3rem); line-height: 1.25; overflow-wrap: anywhere; }
+.pstat-overview-card small { color: var(--text-muted); font-size: .68rem; }
+.pstat-section { min-width: 0; padding: 13px; border: 1px solid var(--border-subtle); border-radius: 13px; background: var(--surface-glass, var(--bg-surface)); }
+.pstat-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.pstat-section-head h4 { display: flex; align-items: center; gap: 7px; margin: 3px 0; color: var(--text-primary); font-size: .9rem; }
+.pstat-section-head h4 svg { color: var(--accent-secondary); }
+.pstat-section-head p { margin: 2px 0 0; color: var(--text-muted); font-size: .7rem; }
+.pstat-eyebrow { color: var(--accent-gold); font-size: .58rem; font-weight: 800; letter-spacing: .14em; }
+.pstat-range-tabs { display: inline-flex; gap: 3px; padding: 3px; border-radius: 9px; background: var(--bg-surface-alt); border: 1px solid var(--border-subtle); }
+.pstat-range-tabs button { border: 0; border-radius: 6px; padding: 5px 8px; background: transparent; color: var(--text-secondary); font: inherit; font-size: .68rem; font-weight: 750; cursor: pointer; }
+.pstat-range-tabs button.is-active { color: var(--bg-surface); background: var(--accent-secondary); }
+.pstat-activity-section .pstat-chart { height: 142px; gap: 4px; padding: 12px 8px 7px; background: var(--bg-surface-alt); }
+.pstat-activity-section .pstat-bar-col { min-width: 15px; }
+.pstat-activity-section .pstat-bar-track { max-width: 25px; }
+.pstat-activity-section .pstat-bar-fill.has-val { background: linear-gradient(180deg,#9ce8c8 0%,#36ad87 55%,#16715f 100%); box-shadow: 0 3px 10px #159a7540; }
+.pstat-activity-section .pstat-bar-val { font-size: .58rem; }
+.pstat-insights-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; padding: 0; border: 0; background: transparent; }
+.pstat-insight-card { min-width: 0; padding: 11px; border: 1px solid var(--border-subtle); border-radius: 11px; background: var(--bg-surface-alt); display: flex; flex-direction: column; gap: 5px; }
+.pstat-insight-card span { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: .69rem; }
+.pstat-insight-card span svg { color: var(--accent-gold); }
+.pstat-insight-card strong { color: var(--text-primary); font-size: 1rem; }
+.pstat-insight-card small { color: var(--text-muted); font-size: .64rem; }
+.pstat-goal-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.pstat-goal-item { min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.pstat-goal-item > div:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.pstat-goal-item span { color: var(--text-secondary); font-size: .74rem; font-weight: 700; }
+.pstat-goal-item strong { color: var(--text-primary); font-size: .72rem; text-align: right; }
+.pstat-goal-item small { color: var(--text-muted); font-size: .65rem; }
+.pstat-goal-track { height: 8px; overflow: hidden; border-radius: 99px; background: var(--ring-track); }
+.pstat-goal-track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg,var(--accent-secondary),#8bd9b9,var(--accent-gold)); transition: width .3s ease; }
+.pstat-heatmap { display: grid; grid-template-rows: repeat(7,minmax(0,1fr)); grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 3px; overflow-x: auto; }
+.pstat-heat-cell { aspect-ratio: 1; min-width: 0; border-radius: 2px; background: var(--bg-surface-alt); border: 1px solid var(--border-subtle); }
+.pstat-heat-cell.level-1,.pstat-heat-legend .level-1 { background: color-mix(in srgb,#38a989 25%,var(--bg-surface-alt)); }
+.pstat-heat-cell.level-2,.pstat-heat-legend .level-2 { background: color-mix(in srgb,#38a989 45%,var(--bg-surface-alt)); }
+.pstat-heat-cell.level-3,.pstat-heat-legend .level-3 { background: color-mix(in srgb,#249b78 72%,var(--bg-surface-alt)); }
+.pstat-heat-cell.level-4,.pstat-heat-legend .level-4 { background: #168566; border-color: #45bd94; }
+.pstat-heat-legend { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 8px; color: var(--text-muted); font-size: .62rem; }
+.pstat-heat-legend i { width: 10px; height: 10px; border-radius: 2px; background: var(--bg-surface-alt); border: 1px solid var(--border-subtle); }
+.pstat-history-list { display: flex; flex-direction: column; }
+.pstat-history-row { display: flex; align-items: center; gap: 9px; padding: 8px 1px; border-bottom: 1px solid var(--border-subtle); }
+.pstat-history-row:last-child { border-bottom: 0; }
+.pstat-history-icon { width: 28px; height: 28px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 8px; color: var(--accent-secondary); background: var(--bg-surface-alt); }
+.pstat-history-row > div { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.pstat-history-row strong { color: var(--text-primary); font-size: .73rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pstat-history-row small { color: var(--text-muted); font-size: .65rem; }
+.pstat-history-row > b { color: var(--accent-gold); font-size: .75rem; white-space: nowrap; }
+.pstat-table-section { display: flex; flex-direction: column; gap: 8px; }
+.pstat-table-heading { margin-bottom: 0; }
+@media(max-width:640px) {
+  .pstat-overview-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .pstat-insights-grid { grid-template-columns: 1fr; }
+  .pstat-goal-grid { grid-template-columns: 1fr; }
+  .pstat-section { padding: 10px; }
+  .pstat-range-tabs button { padding-inline: 6px; }
+  .pstat-heatmap { grid-template-rows: repeat(7,minmax(0,1fr)); grid-template-columns: none; grid-auto-columns: 9px; }
+}
+@media(max-width:380px) {
+  .pstat-overview-card { padding: 9px; }
+  .pstat-overview-card strong { font-size: .95rem; }
+  .progress-stats-title p { max-width: 180px; }
+}

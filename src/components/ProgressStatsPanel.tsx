@@ -3,7 +3,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { Entry } from "@/lib/study16";
 import { load } from "@/lib/study16";
-import { BarChart3, Calendar, Download, RefreshCw } from "lucide-react";
+import {
+  Activity, BarChart3, Calendar, CalendarDays, Clock3, Download, Flame, RefreshCw,
+  Sparkles, Target, Trophy, Zap,
+} from "lucide-react";
 
 type PeriodMode = "day" | "month" | "year";
 
@@ -13,6 +16,11 @@ interface ProgressStatsPanelProps {
   revision?: string;
   externalRows?: Entry[];
   compact?: boolean;
+  streakDays?: number;
+  currentExp?: number;
+  realmName?: string;
+  totalFocusMinutes?: number;
+  totalCompletedSessions?: number;
 }
 
 interface StatRow {
@@ -66,8 +74,14 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
   revision = "",
   externalRows,
   compact = false,
+  streakDays = 0,
+  currentExp,
+  realmName,
+  totalFocusMinutes,
+  totalCompletedSessions,
 }: ProgressStatsPanelProps) {
   const [mode, setMode] = useState<PeriodMode>("day");
+  const [chartRange, setChartRange] = useState<"7" | "14" | "30" | "90" | "all">("14");
   const [selectedMonth, setSelectedMonth] = useState(() => today.slice(0, 7));
   const [selectedYear, setSelectedYear] = useState(() => today.slice(0, 4));
   const [fetchedRows, setFetchedRows] = useState<Entry[] | null>(null);
@@ -209,13 +223,79 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
   }, [tableRows]);
 
   const chartItems = useMemo(() => {
-    if (mode === "day") {
-      return [...tableRows].reverse().slice(-14);
+    const daily = new Map<string, { minutes: number; sessions: number }>();
+    for (const row of rows) {
+      const current = daily.get(row.date) ?? { minutes: 0, sessions: 0 };
+      current.minutes += row.minutes;
+      current.sessions += 1;
+      daily.set(row.date, current);
     }
-    return tableRows;
-  }, [tableRows, mode]);
-
+    if (chartRange === "all") {
+      const firstMonth = (Array.from(daily.keys()).sort()[0] ?? today).slice(0, 7);
+      const lastMonth = today.slice(0, 7);
+      const start = new Date(`${firstMonth}-01T00:00:00Z`);
+      const end = new Date(`${lastMonth}-01T00:00:00Z`);
+      const count = Math.max(1, (end.getUTCFullYear() - start.getUTCFullYear()) * 12 + end.getUTCMonth() - start.getUTCMonth() + 1);
+      return Array.from({ length: count }, (_, index) => {
+        const date = new Date(start);
+        date.setUTCMonth(date.getUTCMonth() + index);
+        const key = date.toISOString().slice(0, 7);
+        let minutes = 0, sessions = 0;
+        for (const [day, value] of daily) if (day.startsWith(key)) { minutes += value.minutes; sessions += value.sessions; }
+        return { key, label: key, minutes, sessions };
+      });
+    }
+    const span = Number(chartRange);
+    return Array.from({ length: span }, (_, index) => {
+      const dateObj = new Date(`${today}T00:00:00Z`);
+      dateObj.setUTCDate(dateObj.getUTCDate() - span + index + 1);
+      const key = dateObj.toISOString().slice(0, 10);
+      const value = daily.get(key) ?? { minutes: 0, sessions: 0 };
+      return { key, label: key, minutes: value.minutes, sessions: value.sessions };
+    });
+  }, [rows, chartRange, today]);
   const maxBar = Math.max(1, ...chartItems.map((r) => r.minutes));
+  const allDaily = useMemo(() => {
+    const map = new Map<string, { minutes: number; sessions: number }>();
+    for (const row of rows) {
+      const value = map.get(row.date) ?? { minutes: 0, sessions: 0 };
+      value.minutes += row.minutes;
+      value.sessions += 1;
+      map.set(row.date, value);
+    }
+    return map;
+  }, [rows]);
+  const todayMinutes = allDaily.get(today)?.minutes ?? 0;
+  const weekStartDate = new Date(`${today}T00:00:00Z`);
+  weekStartDate.setUTCDate(weekStartDate.getUTCDate() - ((weekStartDate.getUTCDay() + 6) % 7));
+  const weekStart = weekStartDate.toISOString().slice(0, 10);
+  const weekMinutes = Array.from(allDaily.entries()).reduce((sum, [date, value]) => sum + (date >= weekStart && date <= today ? value.minutes : 0), 0);
+  const weeklyGoal = dailyGoal * 7;
+  const dailyProgress = Math.min(100, Math.round((todayMinutes / dailyGoal) * 100));
+  const weeklyProgress = Math.min(100, Math.round((weekMinutes / weeklyGoal) * 100));
+  const activeDays = useMemo(() => Array.from(allDaily.entries()).filter(([, value]) => value.minutes > 0).map(([date]) => date).sort(), [allDaily]);
+  const longestStreak = useMemo(() => {
+    let best = 0, current = 0, previous = "";
+    for (const date of activeDays) {
+      const next = new Date(`${previous}T00:00:00Z`);
+      next.setUTCDate(next.getUTCDate() + 1);
+      current = previous && next.toISOString().slice(0, 10) === date ? current + 1 : 1;
+      best = Math.max(best, current);
+      previous = date;
+    }
+    return best;
+  }, [activeDays]);
+  const heatmap = useMemo(() => Array.from({ length: 364 }, (_, index) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 363 + index);
+    const date = d.toISOString().slice(0, 10);
+    const value = allDaily.get(date) ?? { minutes: 0, sessions: 0 };
+    const level = value.minutes === 0 ? 0 : value.minutes < 30 ? 1 : value.minutes < 60 ? 2 : value.minutes < 120 ? 3 : 4;
+    return { date, ...value, level };
+  }), [allDaily, today]);
+  const recentHistory = useMemo(() => [...rows].filter((row) => row.minutes > 0).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)).slice(0, 5), [rows]);
+  const allMinutes = totalFocusMinutes ?? rows.reduce((sum, row) => sum + row.minutes, 0);
+  const allSessions = totalCompletedSessions ?? rows.length;
   const periodTag =
     mode === "day" ? selectedMonth : mode === "month" ? selectedYear : "tat-ca-nam";
 
@@ -223,29 +303,10 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
     <section className={`progress-stats-panel ${compact ? "is-compact" : ""}`}>
       <div className="progress-stats-head">
         <div className="progress-stats-title">
-          <BarChart3 size={16} />
-          <h3>Thống kê tiến độ tu luyện</h3>
+          <span className="pstat-title-mark"><BarChart3 size={17} /></span>
+          <div><h3>Thống kê tiến độ tu luyện</h3><p>Theo dõi hành trình và hiệu suất bế quan</p></div>
         </div>
-        <div className="progress-stats-modes" role="tablist" aria-label="Chu kỳ thống kê">
-          {(
-            [
-              ["day", "Theo ngày"],
-              ["month", "Theo tháng"],
-              ["year", "Theo năm"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={mode === id}
-              className={`pstat-mode-btn ${mode === id ? "is-active" : ""}`}
-              onClick={() => setMode(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+
       </div>
 
       <div className="progress-stats-toolbar">
@@ -321,41 +382,25 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
         <p className="pstat-empty">Đang tổng hợp sổ tu luyện…</p>
       ) : (
         <>
-          <div className="pstat-kpi-grid">
-            <div className="pstat-kpi">
-              <span>Tổng thời gian</span>
-              <strong className="font-mono">{formatHours(summary.totalMinutes)}</strong>
-              <small>{summary.totalMinutes} phút</small>
-            </div>
-            <div className="pstat-kpi">
-              <span>Số phiên</span>
-              <strong className="font-mono">{summary.totalSessions}</strong>
-              <small>phiên bế quan</small>
-            </div>
-            <div className="pstat-kpi">
-              <span>Trung bình</span>
-              <strong className="font-mono">{formatHours(summary.avg)}</strong>
-              <small>
-                /{mode === "day" ? "ngày học" : mode === "month" ? "tháng học" : "năm"}
-              </small>
-            </div>
-            <div className="pstat-kpi">
-              <span>Đỉnh cao</span>
-              <strong className="font-mono">{formatHours(summary.peak)}</strong>
-              <small>cao nhất kỳ</small>
-            </div>
+          <div className="pstat-overview-grid">
+            <article className="pstat-overview-card is-jade"><span className="pstat-card-icon"><Clock3 size={16} /></span><span className="pstat-card-label">Tổng thời gian học</span><strong>{formatHours(allMinutes)}</strong><small>{allMinutes.toLocaleString("vi-VN")} phút tích lũy</small></article>
+            <article className="pstat-overview-card is-gold"><span className="pstat-card-icon"><Flame size={16} /></span><span className="pstat-card-label">Chuỗi học hiện tại</span><strong>{Math.max(0, streakDays)} ngày</strong><small>Kỷ lục: {longestStreak} ngày</small></article>
+            <article className="pstat-overview-card is-blue"><span className="pstat-card-icon"><Target size={16} /></span><span className="pstat-card-label">Phiên hoàn tất</span><strong>{allSessions.toLocaleString("vi-VN")}</strong><small>{rows.length.toLocaleString("vi-VN")} bản ghi học tập</small></article>
+            <article className="pstat-overview-card is-violet"><span className="pstat-card-icon"><Sparkles size={16} /></span><span className="pstat-card-label">Tu vi hiện tại</span><strong>{typeof currentExp === "number" ? currentExp.toLocaleString("vi-VN") : "—"}</strong><small>{realmName || "Cảnh giới hiện tại"}</small></article>
           </div>
 
+          <section className="pstat-section pstat-activity-section">
+            <div className="pstat-section-head">
+              <div><span className="pstat-eyebrow">ANALYTICS</span><h4><Activity size={15} /> Hoạt động học tập</h4><p>{formatHours(chartItems.reduce((sum, item) => sum + item.minutes, 0))} · {chartItems.filter((item) => item.minutes > 0).length} ngày có học</p></div>
+              <div className="pstat-range-tabs" role="group" aria-label="Khoảng thời gian biểu đồ">
+                {([["7", "7N"], ["14", "14N"], ["30", "30N"], ["90", "90N"], ["all", "Tất cả"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={chartRange === value} className={chartRange === value ? "is-active" : ""} onClick={() => setChartRange(value)}>{label}</button>)}
+              </div>
+            </div>
           {chartItems.length > 0 && (
-            <div className="pstat-chart" aria-label="Biểu đồ tiến độ">
+            <div className="pstat-chart" aria-label="Biểu đồ thời gian học">
               {chartItems.map((item) => {
                 const pct = Math.max(4, Math.round((item.minutes / maxBar) * 100));
-                const shortLbl =
-                  mode === "day"
-                    ? item.key.slice(8, 10)
-                    : mode === "month"
-                      ? `T${Number(item.key.slice(5, 7))}`
-                      : item.key;
+                const shortLbl = chartRange === "all" ? `T${Number(item.key.slice(5, 7))}` : item.key.slice(8, 10);
                 return (
                   <div
                     key={item.key}
@@ -377,7 +422,44 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
               })}
             </div>
           )}
+          </section>
 
+          <section className="pstat-section pstat-insights-grid">
+            <article className="pstat-insight-card"><span><Zap size={15} /> Trung bình/ngày học</span><strong>{formatHours(summary.avg)}</strong><small>Trong khoảng thời gian đang chọn</small></article>
+            <article className="pstat-insight-card"><span><Trophy size={15} /> Ngày năng suất nhất</span><strong>{formatHours(summary.peak)}</strong><small>{tableRows.find((row) => row.minutes === summary.peak && row.minutes > 0)?.label || "Chưa có dữ liệu"}</small></article>
+            <article className="pstat-insight-card"><span><CalendarDays size={15} /> Ngày có hoạt động</span><strong>{summary.activeCount}</strong><small>Ngày có ghi nhận trong kỳ đang chọn</small></article>
+          </section>
+
+          <section className="pstat-section pstat-goals">
+            <div className="pstat-section-head"><div><span className="pstat-eyebrow">GOAL TRACKING</span><h4><Target size={15} /> Mục tiêu tu luyện</h4><p>Mục tiêu ngày lấy từ cài đặt hiện tại; mục tiêu tuần = 7 ngày</p></div></div>
+            <div className="pstat-goal-grid">
+              <div className="pstat-goal-item"><div><span>Hôm nay</span><strong>{formatHours(todayMinutes)} / {formatHours(dailyGoal)}</strong></div><div className="pstat-goal-track"><i style={{ width: `${dailyProgress}%` }} /></div><small>{dailyProgress}% hoàn thành</small></div>
+              <div className="pstat-goal-item"><div><span>Tuần này</span><strong>{formatHours(weekMinutes)} / {formatHours(weeklyGoal)}</strong></div><div className="pstat-goal-track"><i style={{ width: `${weeklyProgress}%` }} /></div><small>{weeklyProgress}% hoàn thành · còn {formatHours(Math.max(0, weeklyGoal - weekMinutes))}</small></div>
+            </div>
+          </section>
+
+          <section className="pstat-section pstat-heatmap-section">
+            <div className="pstat-section-head"><div><span className="pstat-eyebrow">CONSISTENCY</span><h4><CalendarDays size={15} /> Bản đồ chuyên cần 52 tuần</h4><p>Mỗi ô là một ngày; màu đậm hơn thể hiện thời gian học nhiều hơn</p></div></div>
+            <div className="pstat-heatmap" role="img" aria-label="Bản đồ hoạt động học tập trong 52 tuần">
+              {heatmap.map((cell) => <span key={cell.date} className={`pstat-heat-cell level-${cell.level}`} title={`${cell.date} · ${formatHours(cell.minutes)} · ${cell.sessions} phiên`} />)}
+            </div>
+            <div className="pstat-heat-legend"><span>Ít</span>{[0,1,2,3,4].map((level) => <i key={level} className={`level-${level}`} />)}<span>Nhiều</span></div>
+          </section>
+
+          <section className="pstat-section pstat-history-section">
+            <div className="pstat-section-head"><div><span className="pstat-eyebrow">RECENT RECORDS</span><h4><Clock3 size={15} /> Phiên học gần đây</h4><p>Các phiên hoàn tất mới nhất trong sổ tu luyện</p></div></div>
+            <div className="pstat-history-list">
+              {recentHistory.map((item) => <div className="pstat-history-row" key={item.id}><span className="pstat-history-icon"><Clock3 size={14} /></span><div><strong>{item.code || "Phiên tập trung"}</strong><small>{item.date}{item.art ? ` · ${item.art}` : ""}</small></div><b>{formatShort(item.minutes)}</b></div>)}
+              {!recentHistory.length && <p className="pstat-empty">Chưa có phiên học nào được ghi nhận.</p>}
+            </div>
+          </section>
+
+          <div className="pstat-table-section">
+          <div className="pstat-section-head pstat-table-heading"><div><span className="pstat-eyebrow">FULL BREAKDOWN</span><h4><BarChart3 size={15} /> Chi tiết theo {mode === "day" ? "ngày" : mode === "month" ? "tháng" : "năm"}</h4></div>
+            <div className="progress-stats-modes" role="tablist" aria-label="Chu kỳ thống kê">
+              {([["day", "Ngày"], ["month", "Tháng"], ["year", "Năm"]] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={mode === id} className={`pstat-mode-btn ${mode === id ? "is-active" : ""}`} onClick={() => setMode(id)}>{label}</button>)}
+            </div>
+          </div>
           <div className="pstat-table-wrap">
             <table className="pstat-table">
               <thead>
@@ -426,6 +508,7 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
                 )}
               </tbody>
             </table>
+          </div>
           </div>
         </>
       )}

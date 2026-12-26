@@ -1689,6 +1689,11 @@ export function PomodoroAltar({
                   userId={user.id}
                   today={todayVnKey}
                   revision={`${user.totalFocusMinutes}|${user.totalCompletedSessions}`}
+                  streakDays={user.streakDays}
+                  currentExp={user.currentExp}
+                  realmName={user.realm.fullName}
+                  totalFocusMinutes={user.totalFocusMinutes}
+                  totalCompletedSessions={user.totalCompletedSessions}
                   compact
                 />
               )}
