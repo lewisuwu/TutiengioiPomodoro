@@ -22,6 +22,8 @@ import type {
 } from "@/lib/types";
 import {
   BarChart3,
+  Bell,
+  BellOff,
   CheckCircle2,
   ChevronDown,
   Crown,
@@ -74,6 +76,8 @@ interface PomodoroAltarProps {
 }
 
 const FOCUS_PRESETS = [15, 25, 30, 45, 60];
+const SHORT_BREAK_PRESETS = [3, 5, 10, 15];
+const LONG_BREAK_PRESETS = [10, 15, 20, 30];
 
 function computeSessionRemainingSec(session: FocusSessionItem | null): number {
   if (!session) return 0;
@@ -338,10 +342,64 @@ export function PomodoroAltar({
   const [quoteDraft, setQuoteDraft] = useState("");
   const [quoteSaving, setQuoteSaving] = useState(false);
 
-  // Quick 1 / 2 / 3 shortcuts for switching Focus / Short / Long break when idle
+  const [notifyEnabled, setNotifyEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("tienlo:notify") === "on";
+    } catch {
+      return false;
+    }
+  });
+  const notifiedExpireRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!timerExpired || !activeSession || !notifyEnabled) return;
+    if (notifiedExpireRef.current === activeSession.id) return;
+    notifiedExpireRef.current = activeSession.id;
+    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+      try {
+        new Notification(
+          activeSession.mode === "FOCUS" ? "Đã hoàn thành phiên Bế Quan!" : "Hết giờ nghỉ ngơi!",
+          {
+            body:
+              activeSession.mode === "FOCUS"
+                ? `Bạn đã tập trung ${activeSession.plannedMinutes} phút. Nghỉ ngơi ngắn một chút nhé!`
+                : "Sẵn sàng quay lại phiên Bế Quan tiếp theo.",
+            tag: "tienlo-pomodoro",
+          }
+        );
+      } catch {
+        // ignore notification errors
+      }
+    }
+  }, [timerExpired, activeSession, notifyEnabled]);
+
+  const toggleDesktopNotify = async () => {
+    if (notifyEnabled) {
+      setNotifyEnabled(false);
+      try { localStorage.setItem("tienlo:notify", "off"); } catch {}
+      onNotify("Đã tắt thông báo trình duyệt.");
+      return;
+    }
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      onNotify("Trình duyệt không hỗ trợ thông báo.");
+      return;
+    }
+    const perm =
+      Notification.permission === "granted"
+        ? "granted"
+        : await Notification.requestPermission();
+    if (perm === "granted") {
+      setNotifyEnabled(true);
+      try { localStorage.setItem("tienlo:notify", "on"); } catch {}
+      onNotify("Đã bật thông báo khi hoàn thành phiên.");
+    } else {
+      onNotify("Trình duyệt chưa cấp quyền thông báo.");
+    }
+  };
+
+  // Quick 1 / 2 / 3 shortcuts for switching modes when idle, Space for Start/Pause
   useEffect(() => {
     const runningNow = Boolean(activeSession && activeSession.status === "IN_PROGRESS");
-    if (runningNow) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -349,11 +407,20 @@ export function PomodoroAltar({
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
+          target.tagName === "BUTTON" ||
           target.isContentEditable)
       ) {
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === "Space") {
+        if (busy || timerExpired) return;
+        e.preventDefault();
+        if (runningNow) void pause();
+        else if (!selectedTaskId.startsWith("temp_task_")) void handleStart();
+        return;
+      }
+      if (runningNow) return;
       if (e.key === "1") setMode("FOCUS");
       else if (e.key === "2") setMode("SHORT_BREAK");
       else if (e.key === "3") setMode("LONG_BREAK");
@@ -361,7 +428,7 @@ export function PomodoroAltar({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [activeSession, taskPickerOpen]);
+  }, [activeSession, taskPickerOpen, busy, timerExpired, selectedTaskId]);
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -885,6 +952,30 @@ export function PomodoroAltar({
             onExpiredChange={handleExpiredChange}
           />
 
+          {(() => {
+            const doneCount = Math.max(0, Math.round(user.totalCompletedSessions || 0));
+            const cyclePos = doneCount % 4;
+            return (
+              <div
+                className="pomo-cycle-bar"
+                title="Chu kỳ Pomodoro chuẩn: 4 phiên tập trung rồi nghỉ dài. Phím tắt: Space bắt đầu/tạm dừng, 1/2/3 đổi chế độ."
+              >
+                <span className="pomo-cycle-dots" aria-label={`Chu kỳ ${cyclePos}/4 phiên`}>
+                  {[0, 1, 2, 3].map((i) => (
+                    <i
+                      key={i}
+                      className={i < cyclePos ? "pomo-dot is-done" : "pomo-dot"}
+                    />
+                  ))}
+                </span>
+                <span className="pomo-cycle-text">
+                  Chu kỳ {cyclePos}/4
+                  {cyclePos === 0 && doneCount > 0 ? " · Nên nghỉ dài" : ""}
+                </span>
+              </div>
+            );
+          })()}
+
           {/* Center Frame: Thiên Đạo Ban Thánh Ngôn Hôm Nay (stays until 00:00 new day) */}
           {(activeDailyQuote || user.isThienDao) && (
             <div className="td-daily-quote-slot" id="thien-dao-daily-quote">
@@ -983,6 +1074,36 @@ export function PomodoroAltar({
                   </button>
                 )
               )}
+            </div>
+          )}
+
+          {!isRunning && mode === "SHORT_BREAK" && (
+            <div className="preset-row" aria-label="Thời gian nghỉ ngắn">
+              {SHORT_BREAK_PRESETS.map((m) => (
+                <button
+                  key={`sb-${m}`}
+                  type="button"
+                  className={`preset-chip ${user.preferences.shortBreakMinutes === m ? "active" : ""}`}
+                  onClick={() => void onUpdatePreferences({ shortBreakMinutes: m })}
+                >
+                  {m} phút
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!isRunning && mode === "LONG_BREAK" && (
+            <div className="preset-row" aria-label="Thời gian nghỉ dài">
+              {LONG_BREAK_PRESETS.map((m) => (
+                <button
+                  key={`lb-${m}`}
+                  type="button"
+                  className={`preset-chip ${user.preferences.longBreakMinutes === m ? "active" : ""}`}
+                  onClick={() => void onUpdatePreferences({ longBreakMinutes: m })}
+                >
+                  {m} phút
+                </button>
+              ))}
             </div>
           )}
 
@@ -1129,6 +1250,17 @@ export function PomodoroAltar({
                 {isMiniOpen ? "Đóng thu nhỏ" : "Thu nhỏ"}
               </button>
             )}
+            <button
+              type="button"
+              className={`btn ${notifyEnabled ? "btn-secondary" : "btn-ghost"}`}
+              onClick={() => void toggleDesktopNotify()}
+              id="btn-altar-notify"
+              aria-pressed={notifyEnabled}
+              title={notifyEnabled ? "Đang bật thông báo khi hết giờ" : "Bật thông báo trình duyệt khi hoàn thành phiên"}
+            >
+              {notifyEnabled ? <Bell size={15} /> : <BellOff size={15} />}
+              <span>{notifyEnabled ? "Báo xong" : "Thông báo"}</span>
+            </button>
           </div>
 
           {/* Active YouTube Audio Player (audio-only strip, hides video thumbnail) */}

@@ -165,7 +165,7 @@ class AlwaysOnTopTimerController {
 
   private drawCanvas(state: PipTimerState) {
     if (!this.canvas) return;
-    const key = `${state.mm}:${state.ss}|${state.pct}|${state.isRunning}|${state.realmName}|${state.theme}`;
+    const key = `${state.mm}:${state.ss}|${state.pct}|${state.isRunning}|${state.realmName}`;
     if (key === this.lastCanvasKey) return;
     this.lastCanvasKey = key;
 
@@ -174,39 +174,85 @@ class AlwaysOnTopTimerController {
 
     const w = this.canvas.width;
     const h = this.canvas.height;
-    const isDark =
-      state.theme === "night" || state.theme === "crimson" || state.theme === "jade" || state.theme === "bamboo" || state.theme === "frost";
 
-    ctx.fillStyle = isDark ? "#151a1e" : "#f6f0e4";
+    // Aged Xuan paper background
+    const bgGrad = ctx.createLinearGradient(0, 0, w, h);
+    bgGrad.addColorStop(0, "#f7eed8");
+    bgGrad.addColorStop(0.55, "#efe0be");
+    bgGrad.addColorStop(1, "#e2cca2");
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    ctx.strokeStyle = isDark ? "rgba(210,174,102,0.45)" : "rgba(158,50,38,0.3)";
-    ctx.lineWidth = 4;
-    ctx.strokeRect(5, 5, w - 10, h - 10);
+    // Subtle ink wash vignette
+    const vig = ctx.createRadialGradient(w * 0.5, h * 0.45, h * 0.15, w * 0.5, h * 0.5, w * 0.72);
+    vig.addColorStop(0, "rgba(255,250,235,0.22)");
+    vig.addColorStop(1, "rgba(116,78,38,0.16)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = isDark ? "#d2ae66" : "#9e3226";
-    ctx.font = "700 15px system-ui, sans-serif";
+    // Scroll wooden edges top/bottom
+    ctx.fillStyle = "#5c3d22";
+    ctx.fillRect(0, 0, w, 5);
+    ctx.fillRect(0, h - 5, w, 5);
+
+    // Double classic ink borders
+    ctx.strokeStyle = "rgba(104,67,34,0.6)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(10, 12, w - 20, h - 24);
+    ctx.strokeStyle = "rgba(155,44,32,0.34)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(15, 17, w - 30, h - 34);
+
+    // Vermilion red chop seal (靜)
+    ctx.fillStyle = "#9b2c20";
+    ctx.fillRect(24, 24, 22, 22);
+    ctx.strokeStyle = "#f7eed8";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(26, 26, 18, 18);
+    ctx.fillStyle = "#fdf4e3";
+    ctx.font = "700 13px Georgia, serif";
     ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("靜", 35, 35.5);
+
+    // Status label
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#8a2b20";
+    ctx.font = "700 13px Georgia, serif";
     ctx.fillText(
-      state.isRunning ? "ĐANG BẾ QUAN" : "SẴN SÀNG BẾ QUAN",
-      w / 2,
-      34
+      state.isRunning ? "ĐANG BẾ QUAN" : "SẴN SÀNG TĨNH TÂM",
+      54,
+      40
     );
 
-    ctx.fillStyle = isDark ? "#f2eadc" : "#1f1a15";
-    ctx.font = "700 66px monospace";
-    ctx.fillText(`${state.mm}:${state.ss}`, w / 2, 108);
+    // Realm name on top right
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#62462d";
+    ctx.font = "italic 12px Georgia, serif";
+    ctx.fillText(state.realmName, w - 24, 40);
 
+    // Calligraphy timer digits
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#22160c";
+    ctx.font = "700 64px Georgia, 'Times New Roman', serif";
+    ctx.fillText(`${state.mm} : ${state.ss}`, w / 2, 114);
+
+    // Brush-stroke progress bar
     const barX = 32;
-    const barY = 128;
+    const barY = 136;
     const barW = w - 64;
-    const barH = 8;
-    ctx.fillStyle = isDark ? "rgba(255,255,255,0.12)" : "rgba(45,34,22,0.12)";
+    const barH = 7;
+    ctx.fillStyle = "rgba(88,61,35,0.16)";
     ctx.beginPath();
     ctx.roundRect(barX, barY, barW, barH, 4);
     ctx.fill();
 
-    ctx.fillStyle = isDark ? "#d2ae66" : "#9e3226";
+    const fillGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+    fillGrad.addColorStop(0, "#9b2c20");
+    fillGrad.addColorStop(0.6, "#b85032");
+    fillGrad.addColorStop(1, "#c98b3d");
+    ctx.fillStyle = fillGrad;
     ctx.beginPath();
     ctx.roundRect(
       barX,
@@ -217,9 +263,10 @@ class AlwaysOnTopTimerController {
     );
     ctx.fill();
 
-    ctx.fillStyle = isDark ? "#b9b1a3" : "#584e43";
-    ctx.font = "500 15px system-ui, sans-serif";
-    ctx.fillText(state.realmName, w / 2, 166);
+    // Decorative motto bottom
+    ctx.fillStyle = "#6e5035";
+    ctx.font = "11px Georgia, serif";
+    ctx.fillText("✦ Tâm tĩnh tự minh • Thủy tích thạch xuyên ✦", w / 2, 164);
 
     if (this.canvasStream) {
       const track = this.canvasStream.getVideoTracks()[0] as
@@ -327,138 +374,246 @@ class AlwaysOnTopTimerController {
 
     if (docPip && typeof docPip.requestWindow === "function") {
       try {
-        const pipWin = await docPip.requestWindow({ width: 252, height: 148 });
+        const pipWin = await docPip.requestWindow({ width: 312, height: 204 });
         this.docPipWindow = pipWin;
         this.activeMode = "doc-pip";
-
-        const isDark =
-          initialState.theme === "night" ||
-          initialState.theme === "crimson" ||
-          initialState.theme === "jade" || initialState.theme === "bamboo" || initialState.theme === "frost";
-        const accent = isDark ? "#d2ae66" : "#9e3226";
-        const bg = isDark ? "#151a1e" : "#f6f0e4";
-        const fg = isDark ? "#f2eadc" : "#1f1a15";
-        const muted = isDark ? "rgba(242,234,220,0.68)" : "rgba(31,26,21,0.62)";
-        const border = isDark ? "rgba(210,174,102,0.35)" : "rgba(158,50,38,0.22)";
-        const trackBg = isDark ? "rgba(255,255,255,0.12)" : "rgba(45,34,22,0.11)";
 
         pipWin.document.head.innerHTML = `
           <title>Tĩnh Tâm Tiên Lộ</title>
           <style>
             * { box-sizing: border-box; margin: 0; padding: 0; }
+            html, body {
+              width: 100%;
+              height: 100%;
+              overflow: hidden;
+            }
             body {
-              height: 100vh;
+              position: relative;
               display: flex;
               flex-direction: column;
               justify-content: space-between;
-              padding: 11px 14px 12px;
-              background: ${bg};
-              color: ${fg};
-              font-family: system-ui, -apple-system, sans-serif;
-              border: 1.5px solid ${border};
+              padding: clamp(8px, 4.5vh, 18px) clamp(10px, 4.5vw, 22px);
+              background:
+                radial-gradient(ellipse at 18% 12%, rgba(255,252,240,0.65), transparent 55%),
+                radial-gradient(ellipse at 85% 90%, rgba(162,120,66,0.2), transparent 58%),
+                repeating-linear-gradient(
+                  0deg,
+                  rgba(120,84,42,0.03) 0px,
+                  rgba(120,84,42,0.03) 1px,
+                  transparent 1px,
+                  transparent 4px
+                ),
+                linear-gradient(160deg, #f8efd9 0%, #eedebe 52%, #e1c99e 100%);
+              color: #24170c;
+              font-family: "Noto Serif", "Palatino Linotype", "Book Antiqua", Georgia, serif;
               user-select: none;
-              overflow: hidden;
-              contain: strict;
+              border-top: 4px solid #593b21;
+              border-bottom: 4px solid #593b21;
+              box-shadow: inset 0 0 0 1px rgba(102,65,30,0.52), inset 0 0 28px rgba(115,76,34,0.16);
+              contain: layout style paint;
+            }
+            body::before {
+              content: "";
+              position: fixed;
+              inset: 6px;
+              border: 1px solid rgba(155,44,32,0.28);
+              pointer-events: none;
+              border-radius: 2px;
             }
             .top-row {
               display: flex;
               align-items: center;
               justify-content: space-between;
-              gap: 8px;
+              gap: 6px;
+              position: relative;
+              z-index: 1;
+            }
+            .brand-left {
+              display: inline-flex;
+              align-items: center;
+              gap: 6px;
+              min-width: 0;
+            }
+            .seal {
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              width: clamp(18px, 8vmin, 24px);
+              height: clamp(18px, 8vmin, 24px);
+              flex-shrink: 0;
+              background: #9b2c20;
+              color: #fcf3e1;
+              font-weight: 700;
+              font-size: clamp(10px, 4.5vmin, 13px);
+              border-radius: 2px;
+              outline: 1px solid rgba(252,243,225,0.7);
+              outline-offset: -2px;
+              box-shadow: 0 1px 3px rgba(60,24,12,0.25);
             }
             .status {
-              font-size: 11px;
+              font-size: clamp(9.5px, 3.6vmin, 12.5px);
               font-weight: 700;
-              letter-spacing: 0.04em;
+              letter-spacing: 0.06em;
               text-transform: uppercase;
-              color: ${accent};
+              color: #8f281d;
               white-space: nowrap;
             }
             .status.running::before {
               content: "● ";
-              font-size: 9px;
+              font-size: 0.78em;
+              color: #b83728;
+            }
+            .top-right {
+              display: inline-flex;
+              align-items: center;
+              gap: 5px;
+              min-width: 0;
             }
             #pip-meta {
-              font-size: 11px;
-              color: ${muted};
+              font-size: clamp(9.5px, 3.3vmin, 12px);
+              font-style: italic;
+              color: #63472e;
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;
-              max-width: 125px;
-              text-align: right;
+              max-width: 38vw;
+            }
+            .size-pills {
+              display: inline-flex;
+              gap: 2px;
+              flex-shrink: 0;
+            }
+            .size-btn {
+              border: 1px solid rgba(102,65,30,0.34);
+              background: rgba(255,248,232,0.55);
+              color: #5c3e24;
+              font-family: inherit;
+              font-size: 9px;
+              font-weight: 700;
+              padding: 1px 4px;
+              border-radius: 2px;
+              cursor: pointer;
+              line-height: 1.3;
+            }
+            .size-btn:hover {
+              background: rgba(155,44,32,0.14);
+              color: #7c2319;
+              border-color: rgba(155,44,32,0.5);
             }
             .mid {
               display: flex;
               flex-direction: column;
               align-items: center;
-              gap: 6px;
+              justify-content: center;
+              gap: clamp(4px, 2.5vh, 10px);
+              flex: 1;
+              position: relative;
+              z-index: 1;
             }
             #pip-digits {
-              font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-              font-size: 38px;
+              font-family: "Palatino Linotype", "Book Antiqua", Georgia, serif;
+              font-size: clamp(26px, min(17vw, 31vh), 82px);
               font-weight: 700;
-              line-height: 1;
-              letter-spacing: 0.02em;
+              line-height: 0.96;
+              letter-spacing: 0.05em;
+              color: #1f130a;
               font-variant-numeric: tabular-nums;
-              contain: layout style paint;
+              text-shadow: 0 1px 0 rgba(255,250,235,0.85);
             }
             .track {
-              width: 100%;
-              height: 4px;
-              background: ${trackBg};
-              contain: layout style paint;
+              width: 92%;
+              height: clamp(4px, 2.2vh, 8px);
+              background: rgba(88,61,35,0.16);
+              border-radius: 99px;
+              overflow: hidden;
+              box-shadow: inset 0 1px 2px rgba(48,30,14,0.18);
             }
             #pip-fill {
               height: 100%;
               width: ${initialPct}%;
-              background: ${accent};
+              background: linear-gradient(90deg, #9b2c20 0%, #b85032 58%, #c98b3d 100%);
+              border-radius: 99px;
+              transition: width 0.35s ease;
+            }
+            .motto {
+              font-size: clamp(9px, 2.8vmin, 11.5px);
+              color: #6f5236;
+              letter-spacing: 0.04em;
+              opacity: 0.85;
             }
             .controls {
               display: flex;
               align-items: center;
               gap: 6px;
+              position: relative;
+              z-index: 1;
             }
             .pip-btn {
               flex: 1;
-              border: none;
-              border-radius: 7px;
-              padding: 6px 10px;
-              font-size: 12px;
-              font-weight: 600;
+              border-radius: 4px;
+              padding: clamp(5px, 2.5vh, 9px) 10px;
+              font-family: inherit;
+              font-size: clamp(11px, 3.8vmin, 13.5px);
+              font-weight: 700;
+              letter-spacing: 0.03em;
               cursor: pointer;
+              transition: filter 0.15s ease, transform 0.08s ease;
             }
+            .pip-btn:active { transform: scale(0.97); }
             .pip-btn-start {
-              background: ${accent};
-              color: ${isDark ? "#151a1e" : "#fffdf9"};
+              background: linear-gradient(180deg, #a83326 0%, #862218 100%);
+              color: #fdf4e3;
+              border: 1px solid #6e1c13;
+              box-shadow: 0 2px 6px rgba(105,30,20,0.28);
             }
             .pip-btn-stop {
-              background: ${isDark ? "rgba(255,255,255,0.12)" : "rgba(45,34,22,0.1)"};
-              color: ${fg};
+              background: linear-gradient(180deg, #4b3826 0%, #332418 100%);
+              color: #f6ebd4;
+              border: 1px solid #261a10;
             }
             .pip-btn-close {
               flex: 0 0 auto;
-              width: 28px;
-              padding: 6px 0;
-              background: transparent;
-              color: ${muted};
-              border: 1px solid ${border};
+              width: clamp(26px, 9vmin, 34px);
+              padding: clamp(5px, 2.5vh, 9px) 0;
+              background: rgba(255,248,232,0.5);
+              color: #5c3e24;
+              border: 1px solid rgba(102,65,30,0.38);
             }
             .pip-btn-close:hover {
-              color: ${fg};
+              background: rgba(155,44,32,0.12);
+              color: #8f281d;
+            }
+            @media (max-height: 155px) {
+              .motto { display: none; }
+              #pip-meta { display: none; }
+            }
+            @media (max-width: 235px) {
+              #pip-meta, .size-pills, .motto { display: none; }
             }
           </style>
         `;
 
         pipWin.document.body.innerHTML = `
           <div class="top-row">
-            <span id="pip-status" class="status ${initialState.isRunning ? "running" : ""}">
-              ${initialState.isRunning ? "Đang Bế Quan" : "Sẵn Sàng"}
-            </span>
-            <span id="pip-meta">${initialState.realmName}</span>
+            <div class="brand-left">
+              <span class="seal" aria-hidden="true">靜</span>
+              <span id="pip-status" class="status ${initialState.isRunning ? "running" : ""}">
+                ${initialState.isRunning ? "Đang Bế Quan" : "Sẵn Sàng"}
+              </span>
+            </div>
+            <div class="top-right">
+              <span id="pip-meta">${initialState.realmName}</span>
+              <div class="size-pills" aria-label="Cỡ cửa sổ">
+                <button type="button" class="size-btn" data-w="250" data-h="160" title="Nhỏ">S</button>
+                <button type="button" class="size-btn" data-w="312" data-h="204" title="Vừa">M</button>
+                <button type="button" class="size-btn" data-w="420" data-h="270" title="Lớn">L</button>
+              </div>
+            </div>
           </div>
           <div class="mid">
             <div id="pip-digits">${initialState.mm}:${initialState.ss}</div>
             <div class="track"><div id="pip-fill"></div></div>
+            <div class="motto">✦ Tâm tĩnh tự minh ✦</div>
           </div>
           <div class="controls">
             <button id="pip-toggle-btn" type="button" class="pip-btn ${
@@ -499,6 +654,29 @@ class AlwaysOnTopTimerController {
 
         this.els.toggle?.addEventListener("click", () => {
           this.actions?.onToggle?.();
+        });
+
+        doc.querySelectorAll<HTMLButtonElement>(".size-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const w = Number(btn.dataset.w) || 312;
+            const h = Number(btn.dataset.h) || 204;
+            try {
+              pipWin.resizeTo(w, h);
+            } catch {
+              // Some browsers restrict programmatic resize
+            }
+          });
+        });
+
+        pipWin.addEventListener("keydown", (e: KeyboardEvent) => {
+          if (e.code === "Space") {
+            e.preventDefault();
+            this.actions?.onToggle?.();
+          } else if (e.key === "Escape") {
+            const cb = this.actions?.onClose;
+            this.close();
+            cb?.();
+          }
         });
 
         const closeBtn = doc.getElementById("pip-close-btn");

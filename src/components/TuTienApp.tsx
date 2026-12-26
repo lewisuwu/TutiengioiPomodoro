@@ -11,7 +11,6 @@ import type {
   WorldSyncData,
 } from "@/lib/types";
 import type { UitGpaProfile } from "@/lib/uitGpaEngine";
-import { revisionOf } from "@/lib/gpaPersistence";
 import {sessionMeta} from "@/lib/study16";
 import {applyPointer} from "./Figures";
 import { AuthGate } from "./AuthGate";
@@ -22,8 +21,6 @@ const WorldPlaza=dynamic(()=>import("./WorldPlaza").then(m=>m.WorldPlaza),{ssr:f
 const CultivationCodex=dynamic(()=>import("./CultivationCodex").then(m=>m.CultivationCodex),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở Tàng Kinh Các…</div>});
 const DongPhuSettings=dynamic(()=>import("./DongPhuSettings").then(m=>m.DongPhuSettings),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở Động Phủ…</div>});
 const BreakthroughModal=dynamic(()=>import("./AscensionModal").then(m=>m.BreakthroughModal),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở trận pháp…</div>});
-const AcademyHall=dynamic(()=>import("./AcademyHall").then(m=>m.AcademyHall),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở Thiên Đạo Học Phủ…</div>});
-const AiAdvisorChat=dynamic(()=>import("./AiAdvisorChat").then(m=>m.AiAdvisorChat),{ssr:false,loading:()=> <div role="status" className="stage16">Đang triệu hồi Thiên Đạo Quân Sư…</div>});
 const ThienDaoPanel=dynamic(()=>import("./ThienDaoPanel").then(m=>m.ThienDaoPanel),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở Thiên Đạo Khống Chế…</div>});
 const ThienDaoAuraCanvas=dynamic(()=>import("./ThienDaoAuraCanvas").then(m=>m.ThienDaoAuraCanvas),{ssr:false});
 import { audioEngine, DAOHUU_SUBTITLES, DEFAULT_TRACKS, extractYouTubeId } from "@/lib/audio";
@@ -53,7 +50,7 @@ import {
   Zap,
 } from "lucide-react";
 
-type ActiveTab = "altar" | "academy" | "world" | "codex" | "settings" | "thiendao";
+type ActiveTab = "altar" | "world" | "codex" | "settings" | "thiendao";
 
 import { THEMES } from "@/lib/themes";
 type ThemeId = (typeof THEMES)[number]["id"];
@@ -1523,15 +1520,6 @@ export function TuTienApp() {
                   </button>
                   <button
                     type="button"
-                    className={`nav-tab ${tab === "academy" ? "active" : ""}`}
-                    onClick={() => setTab("academy")}
-                    id="nav-tab-academy"
-                  >
-                    <GraduationCap size={15} />
-                    Thiên Cơ
-                  </button>
-                  <button
-                    type="button"
                     className={`nav-tab ${tab === "world" ? "active" : ""}`}
                     onClick={() => setTab("world")}
                     id="nav-tab-world"
@@ -1746,33 +1734,10 @@ export function TuTienApp() {
           session={activeSession}
           onUpdatePreferences={handleUpdatePreferences}
           onPreview={(major,outcome)=>{setBreakthroughPreviewRealmMajor(major);setBreakthroughPreviewOutcome(outcome);setBreakthroughModalOpen(true)}}
-          onOpenThienCo={() => setTab(tab === "academy" ? "altar" : "academy")}
-          thienCoActive={tab === "academy"}
         />
         <main className="main-content">
           <div key={tab} className="tab-stage-panel">
-            {tab !== "altar" && <div className="jade-scroll"><span aria-hidden="true">道</span><div><strong>{{academy:"Thiên Cơ Các — UIT GPA & AI Quân Sư",world:"Vân Hải Tông Môn",codex:"Cửu Thiên Tiên Lộ",settings:"Thanh Tĩnh Động Phủ",thiendao:"Thiên Đạo Điện"}[tab]}</strong><p>{{academy:"Mô phỏng GPA theo tỷ trọng từng môn, tối ưu mục tiêu, lập lịch tự học và vấn đạo cùng Quân Sư.",world:"Một người ngộ đạo, vạn hữu đồng hành.",codex:"Qua từng tầng mây, khắc tên mình giữa tinh hà.",settings:"Chỉnh âm, chọn cảnh, dưỡng một niệm an nhiên.",thiendao:"Giữ cân bằng giữa các cõi."}[tab]}</p></div></div>}
-            {tab === "academy" && (
-              <AcademyHall key={user.id}
-                user={user}
-                onUpdatePreferences={handleUpdatePreferences}
-                onNotify={notify}
-                onStartPomodoro={(subjectCode, plannedMinutes, goalText) => {
-                  try {
-                    const key = `v16.${user.id}`;
-                    const cur = JSON.parse(localStorage.getItem(key) || "{}");
-                    localStorage.setItem(key, JSON.stringify({ ...cur, subject: subjectCode }));
-                  } catch {
-                    // ignore
-                  }
-                  void handleUpdatePreferences({ defaultFocusMinutes: plannedMinutes });
-                  setTab("altar");
-                  notify(
-                    `Đã chọn môn ${subjectCode} (${plannedMinutes} phút)${goalText ? ` · ${goalText}` : ""}. Bấm Bắt đầu Bế Quan để tu luyện!`
-                  );
-                }}
-              />
-            )}
+            {tab !== "altar" && <div className="jade-scroll"><span aria-hidden="true">道</span><div><strong>{{world:"Vân Hải Tông Môn",codex:"Cửu Thiên Tiên Lộ",settings:"Thanh Tĩnh Động Phủ",thiendao:"Thiên Đạo Điện"}[tab]}</strong><p>{{world:"Một người ngộ đạo, vạn hữu đồng hành.",codex:"Qua từng tầng mây, khắc tên mình giữa tinh hà.",settings:"Chỉnh âm, chọn cảnh, dưỡng một niệm an nhiên.",thiendao:"Giữ cân bằng giữa các cõi."}[tab]}</p></div></div>}
             {tab === "altar" && (
               <PomodoroAltar
                 user={user}
@@ -1894,114 +1859,20 @@ export function TuTienApp() {
           </footer>
         )}
 
-        {!zenFocusMode && tab !== "academy" && (
-          <div className="advisor-floating-wrap" id="advisor-floating-wrap">
-            {advisorDockOpen && (
-              <aside className="advisor-floating-drawer" aria-label="Thiên Đạo Quân Sư">
-                <div className="advisor-floating-topbar">
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => {
-                      setAdvisorDockOpen(false);
-                      setTab("academy");
-                    }}
-                  >
-                    <GraduationCap size={13} />
-                    Mở Thiên Cơ Các
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm icon-only-btn"
-                    onClick={() => setAdvisorDockOpen(false)}
-                    aria-label="Đóng khung chat Quân Sư"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-                <AiAdvisorChat
-                  userId={user.id}
-                  courses={user.preferences.gpaProfile?.courses ?? []}
-                  targetGpa4={user.preferences.gpaProfile?.targetGpa4 ?? 3.6}
-                  scope={user.preferences.gpaProfile?.scope ?? "dtbc"}
-                  compact
-                  onApplyPlan={(proposals, title) => {
-                    void (async () => {
-                      const existing = user.preferences.gpaProfile?.courses ?? [];
-                      const { verifyAiProposedPlan } = await import("@/lib/uitGpaEngine");
-                      const check = verifyAiProposedPlan({ courses: existing, scope: user.preferences.gpaProfile?.scope, proposed: proposals });
-                      if (check.validProposals.length !== proposals.length || check.verifiedRawGpa4 == null ||
-                        check.verifiedRawGpa4 < (user.preferences.gpaProfile?.targetGpa4 ?? 3.6)) return notify("Hãy tính lại phương án trong Thiên Cơ Các.");
-                      if (!window.confirm("Lưu điểm mục tiêu cho " + proposals.length + " môn?")) return;
-                      const byId = new Map(check.validProposals.map((p) => [p.courseId, p]));
-                      const nextCourses = existing.map((c) => {
-                        const prop = byId.get(c.id);
-                        if (!prop || c.locked || c.status === "official") return c;
-                        return {
-                          ...c,
-                          targetScore10: Math.round(Math.min(10, Math.max(0, prop.targetScore10)) * 10) / 10,
-                        };
-                      });
-                      await handleUpdatePreferences({
-                        baseRevision: revisionOf(user.preferences.gpaProfile),
-                        gpaProfile: {
-                          ...user.preferences.gpaProfile,
-                          revision: crypto.randomUUID(),
-                          targetGpa4: user.preferences.gpaProfile?.targetGpa4 ?? 3.6,
-                          activeSemester: user.preferences.gpaProfile?.activeSemester ?? "HK hiện tại",
-                          courses: nextCourses,
-                          updatedAt: new Date().toISOString(),
-                        },
-                      }).then(() => notify(`Đã lưu mục tiêu "${title}"!`), () => notify("Chưa lưu được mục tiêu. Hãy kiểm tra bảng điểm."));
-                    })();
-                  }}
-                  initialHistory={user.preferences.advisorChatHistory}
-                  onSaveHistory={(hist) => {
-                    void handleUpdatePreferences({ advisorChatHistory: hist });
-                  }}
-                />
-              </aside>
-            )}
-            <button
-              type="button"
-              className="advisor-fab-btn"
-              onClick={() => setAdvisorDockOpen((v) => !v)}
-              aria-expanded={advisorDockOpen}
-              id="btn-floating-advisor"
-              title="Mở / thu gọn Thiên Đạo Quân Sư AI"
-            >
-              {advisorDockOpen ? <X size={16} /> : <Bot size={16} />}
-              <span>Quân Sư</span>
-            </button>
-          </div>
-        )}
-
         {miniTimerOpen && (
           <aside
-            className="mini-timer-popup"
+            className="mini-timer-popup ancient-scroll-mini"
             aria-label="Đồng hồ Bế Quan thu nhỏ"
-            style={{ width: 236, padding: "12px 14px", gap: 8 }}
           >
-            <div className="mini-timer-header" style={{ flexWrap: "nowrap", gap: 6 }}>
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  whiteSpace: "nowrap",
-                  fontSize: "0.78rem",
-                  fontWeight: 700,
-                  color: "var(--accent-primary)",
-                }}
-              >
-                <Flame size={13} color="var(--accent-primary)" />
+            <div className="mini-timer-header scroll-mini-head">
+              <span className="scroll-mini-status">
+                <i className="scroll-seal-mini" aria-hidden="true">靜</i>
                 {miniIsRunning ? "Đang Bế Quan" : "Sẵn Sàng"}
               </span>
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
+              <div className="scroll-mini-actions">
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm"
-                  style={{ padding: "3px 5px" }}
+                  className="scroll-mini-icon-btn"
                   onClick={() => {
                     setTab("altar");
                     setMiniTimerOpen(false);
@@ -2012,8 +1883,7 @@ export function TuTienApp() {
                 </button>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm"
-                  style={{ padding: "3px 5px" }}
+                  className="scroll-mini-icon-btn"
                   onClick={() => setMiniTimerOpen(false)}
                   title="Đóng"
                 >

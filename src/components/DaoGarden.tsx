@@ -114,6 +114,15 @@ export const Garden = React.memo(function Garden({
   );
 });
 
+function formatCultivatedTime(minutes: number): string {
+  const safe = Math.max(0, Math.round(minutes || 0));
+  const hours = Math.floor(safe / 60);
+  const mins = safe % 60;
+  if (hours === 0) return `${mins} phút`;
+  if (mins === 0) return `${hours.toLocaleString("vi-VN")} giờ`;
+  return `${hours.toLocaleString("vi-VN")} giờ ${mins} phút`;
+}
+
 export const DailyVow = React.memo(function DailyVow({
   user,
   today,
@@ -136,6 +145,8 @@ export const DailyVow = React.memo(function DailyVow({
   });
   const done = days[6].minutes;
   const total = days.reduce((sum, d) => sum + d.minutes, 0);
+  const lifetimeMinutes = Math.max(0, Math.round(user.totalFocusMinutes || 0));
+  const lifetimeSessions = Math.max(0, Math.round(user.totalCompletedSessions || 0));
   return (
     <section className="daily-vow">
       <div className="vow-head">
@@ -194,7 +205,14 @@ export const DailyVow = React.memo(function DailyVow({
           </div>
         ))}
       </div>
-      <small>7 ngày qua · {total} phút bế quan</small>
+      <div className="vow-meta-row">
+        <small>7 ngày qua · {total.toLocaleString("vi-VN")} phút bế quan</small>
+        <div className="vow-lifetime" aria-label="Tổng thời gian đã tu luyện">
+          <span className="vow-lifetime-label">Đã tu luyện</span>
+          <strong>{formatCultivatedTime(lifetimeMinutes)}</strong>
+          <small>({lifetimeMinutes.toLocaleString("vi-VN")} phút · {lifetimeSessions.toLocaleString("vi-VN")} phiên)</small>
+        </div>
+      </div>
     </section>
   );
 });

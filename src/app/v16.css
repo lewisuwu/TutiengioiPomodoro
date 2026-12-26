@@ -4807,3 +4807,182 @@ dialog.ascension-dialog .realm-restore-card-btn{
 
 
 
+
+/* === V18: Total cultivated time in DailyVow, Pomodoro cycle dots & Ancient Calligraphy Scroll Mini Timer === */
+.vow-meta-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.vow-lifetime {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(5, 18, 28, 0.56);
+  border: 1px solid rgba(233, 191, 117, 0.36);
+}
+.vow-lifetime-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(255, 228, 161, 0.88);
+}
+.vow-lifetime strong {
+  font-family: var(--font-serif), serif;
+  font-size: 0.96rem;
+  color: #ffe4a1;
+  margin-left: auto;
+}
+.vow-lifetime small {
+  font-size: 0.7rem;
+  opacity: 0.82;
+}
+
+.pomo-cycle-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px auto 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(12, 24, 34, 0.42);
+  border: 1px solid rgba(233, 191, 117, 0.28);
+  font-size: 0.74rem;
+  color: var(--text-secondary, #e9dcc1);
+}
+.pomo-cycle-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pomo-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid var(--accent-gold, #d8b47e);
+  background: transparent;
+  transition: background-color 0.2s ease, transform 0.2s ease;
+}
+.pomo-dot.is-done {
+  background: var(--accent-gold, #e5bf74);
+  box-shadow: 0 0 6px rgba(229, 191, 116, 0.55);
+}
+
+/* Ancient calligraphy paper / scroll style for the in-page mini timer popup (resizable) */
+.mini-timer-popup.ancient-scroll-mini {
+  width: 268px;
+  min-width: 204px;
+  max-width: min(460px, 92vw);
+  min-height: 150px;
+  max-height: 360px;
+  resize: both;
+  overflow: auto;
+  padding: 13px 16px 14px;
+  gap: 9px;
+  color: #24170c;
+  font-family: "Noto Serif", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  border-radius: 4px;
+  border: 1px solid rgba(102, 65, 30, 0.52);
+  border-top: 4px solid #593b21;
+  border-bottom: 4px solid #593b21;
+  background:
+    radial-gradient(ellipse at 18% 12%, rgba(255, 252, 240, 0.65), transparent 55%),
+    radial-gradient(ellipse at 85% 90%, rgba(162, 120, 66, 0.22), transparent 58%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(120, 84, 42, 0.03) 0px,
+      rgba(120, 84, 42, 0.03) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(160deg, #f8efd9 0%, #eedebe 52%, #e1c99e 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(155, 44, 32, 0.24),
+    inset 0 0 24px rgba(115, 76, 34, 0.14),
+    0 14px 36px rgba(18, 12, 6, 0.42);
+}
+.mini-timer-popup.ancient-scroll-mini .scroll-mini-head {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.mini-timer-popup.ancient-scroll-mini .scroll-mini-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #8f281d;
+}
+.scroll-seal-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  background: #9b2c20;
+  color: #fcf3e1;
+  border-radius: 2px;
+  outline: 1px solid rgba(252, 243, 225, 0.65);
+  outline-offset: -2px;
+}
+.scroll-mini-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.scroll-mini-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  border: 1px solid rgba(102, 65, 30, 0.35);
+  background: rgba(255, 248, 232, 0.58);
+  color: #5c3e24;
+  cursor: pointer;
+}
+.scroll-mini-icon-btn:hover {
+  background: rgba(155, 44, 32, 0.14);
+  color: #8f281d;
+}
+.mini-timer-popup.ancient-scroll-mini .mini-timer-digits {
+  font-family: "Palatino Linotype", "Book Antiqua", Georgia, serif !important;
+  color: #1f130a;
+  font-weight: 700;
+  text-shadow: 0 1px 0 rgba(255, 250, 235, 0.85);
+}
+.mini-timer-popup.ancient-scroll-mini .progress-track {
+  background: rgba(88, 61, 35, 0.18);
+  height: 6px !important;
+}
+.mini-timer-popup.ancient-scroll-mini .progress-fill {
+  background: linear-gradient(90deg, #9b2c20 0%, #b85032 58%, #c98b3d 100%) !important;
+}
+.mini-timer-popup.ancient-scroll-mini .list-item-sub {
+  color: #63472e !important;
+  font-style: italic;
+}
+.mini-timer-popup.ancient-scroll-mini .btn-primary {
+  background: linear-gradient(180deg, #a83326 0%, #862218 100%);
+  color: #fdf4e3;
+  border: 1px solid #6e1c13;
+}
+.mini-timer-popup.ancient-scroll-mini .btn-secondary {
+  background: linear-gradient(180deg, #4b3826 0%, #332418 100%);
+  color: #f6ebd4;
+  border: 1px solid #261a10;
+}
