@@ -5468,3 +5468,16 @@ dialog.ascension-dialog .realm-restore-card-btn{
   .member-achievement-actions { align-items: flex-end; }
   .achievement-equip-btn { font-size: .6rem; padding: 5px 7px; }
 }
+
+
+/* V20: Standalone Thiên Mệnh Thành Tựu area, separate from leaderboard statistics. */
+.world-plaza-view-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 5px; border: 1px solid var(--border-subtle); border-radius: 13px; background: rgba(8, 12, 22, .42); }
+.world-plaza-view-tab { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 8px 14px; border: 1px solid transparent; border-radius: 9px; color: var(--text-muted); background: transparent; font: inherit; font-size: .82rem; font-weight: 750; cursor: pointer; transition: .16s ease; }
+.world-plaza-view-tab:hover { color: var(--text-primary); background: rgba(255,255,255,.045); }
+.world-plaza-view-tab.active { color: var(--accent-gold); border-color: rgba(233,191,117,.28); background: rgba(233,191,117,.09); }
+.cultivation-achievements-page { display: flex; flex-direction: column; gap: 14px; }
+.cultivation-achievement-summary { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; color: var(--text-muted); font-size: .7rem; }
+.cultivation-achievement-summary strong { color: var(--accent-gold); font: 800 1.25rem ui-monospace, monospace; }
+.cultivation-achievement-progress { height: 7px; overflow: hidden; border-radius: 999px; background: rgba(255,255,255,.09); }
+.cultivation-achievement-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #9b78d1, #e9bf75); transition: width .25s ease; }
+@media (max-width: 560px) { .world-plaza-view-tabs { display: grid; grid-template-columns: 1fr; } .world-plaza-view-tab { width: 100%; } .cultivation-achievement-summary { align-items: flex-start; } }

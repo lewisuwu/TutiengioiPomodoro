@@ -3,8 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { SPIRIT_ELEMENTS } from "@/lib/realms";
 import type { RealMemberItem, UserProfile, WorldSyncData } from "@/lib/types";
-import { getCultivationAchievements } from "@/lib/achievements";
 import { Clock, Crown, Flame, RefreshCw, ScrollText, Shield, UserPlus, Users } from "lucide-react";
+import { CultivationAchievementsPanel } from "./CultivationAchievementsPanel";
 import {
   formatHoursMins,
   formatLastActive,
@@ -28,6 +28,7 @@ export function WorldPlaza({
 }: WorldPlazaProps) {
   const [syncing, setSyncing] = useState(false);
   const [memberPeriod, setMemberPeriod] = useState<"all" | "day" | "week" | "month">("all");
+  const [worldView, setWorldView] = useState<"leaderboard" | "achievements">("leaderboard");
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [equippedAchievementIds, setEquippedAchievementIds] = useState<string[]>([]);
 
@@ -82,6 +83,14 @@ export function WorldPlaza({
     });
     return list;
   }, [world?.realMembers, memberPeriod]);
+
+  const ownMember = rankedMembers.find((member) => member.id === user.id);
+  const achievementStats = {
+    streakDays: ownMember?.streakDays ?? user.streakDays ?? 0,
+    totalFocusMinutes: ownMember?.totalFocusMinutes ?? user.totalFocusMinutes ?? 0,
+    totalCompletedSessions: ownMember?.totalCompletedSessions ?? user.totalCompletedSessions ?? 0,
+    dayMinutes: ownMember?.dayMinutes ?? (user.dailyStats?.length ? user.dailyStats[user.dailyStats.length - 1].minutes : 0),
+  };
 
   const selectedMemberInfo = useMemo<{ member: RealMemberItem; rank: number } | null>(() => {
     if (!selectedMemberId) return null;
@@ -483,6 +492,23 @@ export function WorldPlaza({
         </div>
       </div>
 
+      <div className="world-plaza-view-tabs" role="tablist" aria-label="Khu vực Tiên Giới">
+        <button type="button" role="tab" aria-selected={worldView === "leaderboard"} className={`world-plaza-view-tab ${worldView === "leaderboard" ? "active" : ""}`} onClick={() => setWorldView("leaderboard")}>
+          <Users size={15} /> Bảng Xếp Hạng
+        </button>
+        <button type="button" role="tab" aria-selected={worldView === "achievements"} className={`world-plaza-view-tab ${worldView === "achievements" ? "active" : ""}`} onClick={() => setWorldView("achievements")}>
+          <Crown size={15} /> Thiên Mệnh Thành Tựu
+        </button>
+      </div>
+
+      {worldView === "achievements" ? (
+        <CultivationAchievementsPanel
+          stats={achievementStats}
+          equippedAchievementIds={equippedAchievementIds}
+          onToggleAchievement={toggleEquippedAchievement}
+        />
+      ) : (
+      <>
       {/* All Real Accounts Joined */}
       <section className="surface">
         <div className="surface-header" style={{ flexWrap: "wrap", gap: 12 }}>
@@ -529,9 +555,6 @@ export function WorldPlaza({
                   : memberPeriod === "month"
                   ? m.monthMinutes ?? 0
                   : m.totalFocusMinutes ?? 0;
-              const unlockedAchievements = isMe
-                ? getCultivationAchievements(m).filter((achievement) => achievement.unlocked && equippedAchievementIds.includes(achievement.id))
-                : [];
               return (
                 <div
                   key={m.id}
@@ -561,11 +584,6 @@ export function WorldPlaza({
                       <Flame size={12} /> {m.streakDays}d
                     </span>
                     <span className="tag">{m.realmName}</span>
-                    {unlockedAchievements.slice(0, 2).map((achievement) => (
-                      <span key={achievement.id} className="achievement-mini" title={`${achievement.name} · ${achievement.description}`}>
-                        {achievement.icon} {achievement.name}
-                      </span>
-                    ))}
                     {memberPeriod === "all" ? (
                       <span className="font-mono member-row-metric">
                         {m.currentExp.toLocaleString("vi-VN")} Linh Khí
@@ -591,8 +609,6 @@ export function WorldPlaza({
           member={selectedMemberInfo.member}
           rank={selectedMemberInfo.rank}
           isMe={selectedMemberInfo.member.id === user.id}
-          equippedAchievementIds={selectedMemberInfo.member.id === user.id ? equippedAchievementIds : []}
-          onToggleAchievement={toggleEquippedAchievement}
           onClose={() => setSelectedMemberId(null)}
         />
       )}
@@ -636,6 +652,8 @@ export function WorldPlaza({
           })}
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 }
