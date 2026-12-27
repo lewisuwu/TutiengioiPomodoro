@@ -5371,3 +5371,59 @@ dialog.ascension-dialog .realm-restore-card-btn{
   .pstat-overview-card strong { font-size: .95rem; }
   .progress-stats-title p { max-width: 180px; }
 }
+
+
+/* Tu tien achievement seals */
+.achievement-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 190px;
+  padding: 3px 8px;
+  overflow: hidden;
+  border: 1px solid rgba(192, 164, 255, 0.3);
+  border-radius: 999px;
+  color: #dfd0ff;
+  background: rgba(124, 85, 190, 0.16);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.member-achievements {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid rgba(192, 164, 255, 0.24);
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(70, 48, 105, 0.24), rgba(14, 21, 34, 0.72));
+}
+.member-achievements-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.member-achievements-head h4 { margin: 0; color: #f3e8ff; font-size: 0.98rem; }
+.member-achievements-head p { margin: 3px 0 0; color: rgba(235, 226, 204, 0.62); font-size: 0.74rem; }
+.member-achievement-count { color: #e5c6ff; font: 800 1.1rem ui-monospace, monospace; }
+.member-achievements-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.member-achievement { position: relative; display: flex; align-items: flex-start; gap: 9px; min-width: 0; padding: 10px; border: 1px solid rgba(255,255,255,0.08); border-radius: 11px; background: rgba(0,0,0,0.16); }
+.member-achievement.is-unlocked { border-color: rgba(233, 191, 117, 0.38); background: rgba(171, 126, 49, 0.09); }
+.member-achievement.is-locked { opacity: 0.72; }
+.member-achievement-icon { display: grid; place-items: center; flex: 0 0 32px; width: 32px; height: 32px; border-radius: 9px; background: rgba(255,255,255,0.07); font-size: 1.15rem; }
+.member-achievement-copy { flex: 1; min-width: 0; }
+.member-achievement-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.member-achievement-title-row strong { color: #fff1d2; font-size: 0.78rem; }
+.member-achievement-copy > small { display: block; margin-top: 3px; color: rgba(235,226,204,0.62); font-size: 0.68rem; }
+.achievement-rarity { padding: 1px 5px; border-radius: 999px; color: #d7c4ed; background: rgba(159,124,190,0.15); font-size: 0.58rem; white-space: nowrap; }
+.rarity-tiên { color: #ffe2a0; background: rgba(233,191,117,0.15); }
+.rarity-thiên { color: #a9d9ff; background: rgba(90,160,220,0.15); }
+.rarity-địa { color: #b8e9c7; background: rgba(75,170,112,0.15); }
+.achievement-progress-track { height: 4px; margin-top: 7px; overflow: hidden; border-radius: 999px; background: rgba(255,255,255,0.1); }
+.achievement-progress-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #9b78d1, #e9bf75); }
+.member-achievement.is-unlocked .achievement-progress-track span { background: linear-gradient(90deg, #6fc89a, #e9bf75); }
+.achievement-progress-label { font-variant-numeric: tabular-nums; }
+.achievement-check { color: #9be0b2; font-weight: 900; }
+@media (max-width: 560px) { .member-achievements-grid { grid-template-columns: 1fr; } .achievement-mini { max-width: 145px; } }

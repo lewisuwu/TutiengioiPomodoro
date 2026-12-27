@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { SPIRIT_ELEMENTS } from "@/lib/realms";
 import type { RealMemberItem, UserProfile, WorldSyncData } from "@/lib/types";
+import { getCultivationAchievements } from "@/lib/achievements";
 import { Clock, Crown, Flame, RefreshCw, ScrollText, Shield, UserPlus, Users } from "lucide-react";
 import {
   formatHoursMins,
@@ -496,6 +497,10 @@ export function WorldPlaza({
                   : memberPeriod === "month"
                   ? m.monthMinutes ?? 0
                   : m.totalFocusMinutes ?? 0;
+              const rarityOrder = ["Phàm phẩm", "Hoàng phẩm", "Huyền phẩm", "Địa phẩm", "Thiên phẩm", "Tiên phẩm"];
+              const unlockedAchievements = getCultivationAchievements(m)
+                .filter((achievement) => achievement.unlocked)
+                .sort((a, b) => rarityOrder.indexOf(b.rarity) - rarityOrder.indexOf(a.rarity) || b.target - a.target);
               return (
                 <div
                   key={m.id}
@@ -525,6 +530,11 @@ export function WorldPlaza({
                       <Flame size={12} /> {m.streakDays}d
                     </span>
                     <span className="tag">{m.realmName}</span>
+                    {unlockedAchievements.slice(0, 2).map((achievement) => (
+                      <span key={achievement.id} className="achievement-mini" title={`${achievement.name} · ${achievement.description}`}>
+                        {achievement.icon} {achievement.name}
+                      </span>
+                    ))}
                     {memberPeriod === "all" ? (
                       <span className="font-mono member-row-metric">
                         {m.currentExp.toLocaleString("vi-VN")} Linh Khí

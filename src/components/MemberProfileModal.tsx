@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import type { RealMemberItem } from "@/lib/types";
+import { formatAchievementProgress, getCultivationAchievements } from "@/lib/achievements";
 import { Clock, Flame, TrendingDown, TrendingUp, Trophy, X } from "lucide-react";
 
 export function formatHoursMins(minutes: number): string {
@@ -41,6 +42,8 @@ export function MemberProfileModal({
   const [range, setRange] = useState<7 | 14>(14);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
+  const achievements = getCultivationAchievements(member);
+  const unlockedAchievements = achievements.filter((achievement) => achievement.unlocked);
   const rawSeries = member.dailySeries ?? [];
   const series = useMemo(
     () => (rawSeries.length > range ? rawSeries.slice(rawSeries.length - range) : rawSeries),
@@ -147,6 +150,41 @@ export function MemberProfileModal({
             </small>
           </div>
         </div>
+
+        {/* Cultivation achievement collection */}
+        <section className="member-achievements">
+          <div className="member-achievements-head">
+            <div>
+              <h4>🏆 Thiên Mệnh Thành Tựu</h4>
+              <p>{unlockedAchievements.length}/{achievements.length} đạo ấn đã khai mở</p>
+            </div>
+            <span className="member-achievement-count">{Math.round((unlockedAchievements.length / achievements.length) * 100)}%</span>
+          </div>
+          <div className="member-achievements-grid">
+            {achievements.map((achievement) => {
+              const progress = Math.min(100, Math.round((achievement.current / achievement.target) * 100));
+              return (
+                <div key={achievement.id} className={`member-achievement ${achievement.unlocked ? "is-unlocked" : "is-locked"}`}>
+                  <span className="member-achievement-icon" aria-hidden="true">{achievement.icon}</span>
+                  <div className="member-achievement-copy">
+                    <div className="member-achievement-title-row">
+                      <strong>{achievement.name}</strong>
+                      <span className={`achievement-rarity rarity-${achievement.rarity.replace(" phẩm", "").toLowerCase()}`}>{achievement.rarity}</span>
+                    </div>
+                    <small>{achievement.description}</small>
+                    <div className="achievement-progress-track" aria-label={`Tiến độ ${progress}%`}>
+                      <span style={{ width: `${progress}%` }} />
+                    </div>
+                    <small className="achievement-progress-label">
+                      {achievement.unlocked ? "Đã khai mở" : `${formatAchievementProgress(achievement.current, achievement.unit)} / ${formatAchievementProgress(achievement.target, achievement.unit)}`}
+                    </small>
+                  </div>
+                  {achievement.unlocked && <span className="achievement-check" title="Đã đạt">✓</span>}
+                </div>
+              );
+            })}
+          </div>
+        </section>
 
         {/* Stock-Market-Style Performance Chart */}
         <div className="stock-panel">
