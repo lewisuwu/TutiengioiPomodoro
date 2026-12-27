@@ -433,7 +433,7 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
   const subjectBreakdown = useMemo(() => {
     const grouped = new Map<string, { minutes: number; sessions: number }>();
     for (const row of rows) {
-      const subject = (row.category || row.code || "").trim() || "Chưa phân loại";
+      const subject = (((row as Entry & { category?: string | null }).category) || row.code || "").trim() || "Chưa phân loại";
       const current = grouped.get(subject) ?? { minutes: 0, sessions: 0 };
       current.minutes += row.minutes;
       current.sessions += 1;
