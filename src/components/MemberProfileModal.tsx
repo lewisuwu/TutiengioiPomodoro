@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import type { RealMemberItem } from "@/lib/types";
 import { formatAchievementProgress, getCultivationAchievements } from "@/lib/achievements";
 import { Clock, Flame, TrendingDown, TrendingUp, Trophy, X } from "lucide-react";
@@ -33,14 +34,33 @@ export function MemberProfileModal({
   rank,
   isMe,
   onClose,
+  equippedAchievementIds = [],
+  onToggleAchievement,
 }: {
   member: RealMemberItem;
   rank: number;
   isMe: boolean;
   onClose: () => void;
+  equippedAchievementIds?: string[];
+  onToggleAchievement?: (achievementId: string) => void;
 }) {
   const [range, setRange] = useState<7 | 14>(14);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [onClose]);
 
   const achievements = getCultivationAchievements(member);
   const unlockedAchievements = achievements.filter((achievement) => achievement.unlocked);
@@ -96,7 +116,9 @@ export function MemberProfileModal({
   const activePoint = hoverIdx !== null && points[hoverIdx] ? points[hoverIdx] : points[points.length - 1];
   const gradId = `stockGrad-${member.id.replace(/[^a-zA-Z0-9]/g, "")}`;
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <div
       className="member-modal-backdrop"
       role="dialog"
@@ -179,11 +201,32 @@ export function MemberProfileModal({
                       {achievement.unlocked ? "Đã khai mở" : `${formatAchievementProgress(achievement.current, achievement.unit)} / ${formatAchievementProgress(achievement.target, achievement.unit)}`}
                     </small>
                   </div>
-                  {achievement.unlocked && <span className="achievement-check" title="Đã đạt">✓</span>}
+                  {achievement.unlocked && (
+                    <div className="member-achievement-actions">
+                      <span className="achievement-check" title="Đã đạt">✓</span>
+                      {isMe && onToggleAchievement && (
+                        <button
+                          type="button"
+                          className={`achievement-equip-btn ${equippedAchievementIds.includes(achievement.id) ? "is-equipped" : ""}`}
+                          onClick={() => onToggleAchievement(achievement.id)}
+                          aria-pressed={equippedAchievementIds.includes(achievement.id)}
+                          title={equippedAchievementIds.includes(achievement.id) ? "Bỏ gắn danh hiệu" : "Gắn danh hiệu"}
+                        >
+                          {equippedAchievementIds.includes(achievement.id) ? "Đang gắn · Bỏ gắn" : "Gắn danh hiệu"}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
+          {isMe && (
+            <p className="member-achievement-equip-note">
+              Chọn tối đa 2 danh hiệu đã khai mở để hiển thị trên bảng xếp hạng.
+              Đang gắn {equippedAchievementIds.length}/2.
+            </p>
+          )}
         </section>
 
         {/* Stock-Market-Style Performance Chart */}
@@ -316,6 +359,7 @@ export function MemberProfileModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

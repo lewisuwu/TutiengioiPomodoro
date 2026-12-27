@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { SPIRIT_ELEMENTS } from "@/lib/realms";
 import type { RealMemberItem, UserProfile, WorldSyncData } from "@/lib/types";
 import { getCultivationAchievements } from "@/lib/achievements";
@@ -29,6 +29,38 @@ export function WorldPlaza({
   const [syncing, setSyncing] = useState(false);
   const [memberPeriod, setMemberPeriod] = useState<"all" | "day" | "week" | "month">("all");
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const [equippedAchievementIds, setEquippedAchievementIds] = useState<string[]>([]);
+
+  const equippedStorageKey = `tutien-equipped-achievements:${user.id}`;
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(equippedStorageKey);
+      const parsed: unknown = saved ? JSON.parse(saved) : [];
+      setEquippedAchievementIds(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string").slice(0, 2) : []);
+    } catch {
+      setEquippedAchievementIds([]);
+    }
+  }, [equippedStorageKey]);
+
+  function toggleEquippedAchievement(achievementId: string) {
+    const next = equippedAchievementIds.includes(achievementId)
+      ? equippedAchievementIds.filter((id) => id !== achievementId)
+      : equippedAchievementIds.length < 2
+        ? [...equippedAchievementIds, achievementId]
+        : null;
+
+    if (!next) {
+      onNotify("Bạn chỉ có thể gắn tối đa 2 danh hiệu cùng lúc. Hãy bỏ gắn một danh hiệu trước.");
+      return;
+    }
+
+    setEquippedAchievementIds(next);
+    try {
+      window.localStorage.setItem(equippedStorageKey, JSON.stringify(next));
+    } catch {
+      onNotify("Không thể lưu danh hiệu trên thiết bị này.");
+    }
+  }
   const [showFoundForm, setShowFoundForm] = useState(false);
   const [newSectName, setNewSectName] = useState("");
   const [newSectSlogan, setNewSectSlogan] = useState("");
@@ -497,10 +529,9 @@ export function WorldPlaza({
                   : memberPeriod === "month"
                   ? m.monthMinutes ?? 0
                   : m.totalFocusMinutes ?? 0;
-              const rarityOrder = ["Phàm phẩm", "Hoàng phẩm", "Huyền phẩm", "Địa phẩm", "Thiên phẩm", "Tiên phẩm"];
-              const unlockedAchievements = getCultivationAchievements(m)
-                .filter((achievement) => achievement.unlocked)
-                .sort((a, b) => rarityOrder.indexOf(b.rarity) - rarityOrder.indexOf(a.rarity) || b.target - a.target);
+              const unlockedAchievements = isMe
+                ? getCultivationAchievements(m).filter((achievement) => achievement.unlocked && equippedAchievementIds.includes(achievement.id))
+                : [];
               return (
                 <div
                   key={m.id}
@@ -560,6 +591,8 @@ export function WorldPlaza({
           member={selectedMemberInfo.member}
           rank={selectedMemberInfo.rank}
           isMe={selectedMemberInfo.member.id === user.id}
+          equippedAchievementIds={selectedMemberInfo.member.id === user.id ? equippedAchievementIds : []}
+          onToggleAchievement={toggleEquippedAchievement}
           onClose={() => setSelectedMemberId(null)}
         />
       )}

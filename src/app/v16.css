@@ -5067,12 +5067,19 @@ dialog.ascension-dialog .realm-restore-card-btn{
   align-items: center;
   justify-content: center;
   padding: 16px;
+  overflow: hidden;
+  overscroll-behavior: contain;
   background: rgba(4, 9, 16, 0.74);
   backdrop-filter: blur(6px);
 }
 .member-modal-card {
+  position: relative;
+  flex: 0 1 auto;
   width: min(640px, 100%);
-  max-height: 92vh;
+  max-height: min(92vh, 920px);
+  max-height: min(92dvh, 920px);
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -5427,3 +5434,37 @@ dialog.ascension-dialog .realm-restore-card-btn{
 .achievement-progress-label { font-variant-numeric: tabular-nums; }
 .achievement-check { color: #9be0b2; font-weight: 900; }
 @media (max-width: 560px) { .member-achievements-grid { grid-template-columns: 1fr; } .achievement-mini { max-width: 145px; } }
+
+
+/* V19: Equipable cultivation titles and viewport-locked member profile. */
+.member-achievement-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+}
+.achievement-equip-btn {
+  border: 1px solid rgba(233, 191, 117, 0.34);
+  border-radius: 999px;
+  padding: 5px 9px;
+  color: #f2dfb7;
+  background: rgba(233, 191, 117, 0.08);
+  font-size: 0.65rem;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+.achievement-equip-btn:hover { background: rgba(233, 191, 117, 0.18); border-color: rgba(233, 191, 117, 0.7); }
+.achievement-equip-btn:active { transform: scale(.97); }
+.achievement-equip-btn.is-equipped { color: #b8f0c8; border-color: rgba(116, 213, 151, .42); background: rgba(69, 160, 103, .14); }
+.member-achievement-equip-note { margin: 10px 2px 0; color: rgba(235,226,204,.62); font-size: .7rem; }
+.member-modal-backdrop { position: fixed !important; inset: 0 !important; z-index: 2147483000 !important; }
+.member-modal-card { margin: auto; transform: none !important; touch-action: pan-y; }
+@media (max-width: 560px) {
+  .member-modal-backdrop { padding: 10px; }
+  .member-modal-card { width: 100%; max-height: 94dvh; padding: 14px; }
+  .member-achievement-actions { align-items: flex-end; }
+  .achievement-equip-btn { font-size: .6rem; padding: 5px 7px; }
+}
