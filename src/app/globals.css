@@ -6701,3 +6701,50 @@ html[data-v15-quality=low] :is(.v15-atmosphere i,.xianxia-bg-mist,.xianxia-bg-qi
 @media(max-width:540px){
   .day-scroll>header>.planner-date-input{justify-self:start;width:100%;max-width:none;min-height:40px}
 }
+
+
+/* Date field — warm jade-and-parchment palette, with clear separation from the close control. */
+.day-scroll>header>.planner-date-input{
+  justify-self:end;
+  width:min(100%,280px);
+  min-height:48px;
+  margin-right:54px;
+  padding:10px 13px;
+  border:1.5px solid #b99a5c;
+  border-radius:8px;
+  background:linear-gradient(145deg,#f5ebd2 0%,#e8d7b0 100%);
+  color:#34291c;
+  color-scheme:light;
+  accent-color:#426b53;
+  font:700 15px/1.3 var(--font-sans),sans-serif;
+  letter-spacing:.015em;
+  box-shadow:inset 0 1px 0 #fff9e8, inset 0 -1px 2px #8e704022, 0 3px 9px #00171135;
+}
+.day-scroll>header>.planner-date-input:hover:not(:disabled){
+  border-color:#d2b879;
+  background:linear-gradient(145deg,#fbf2dc 0%,#eddfbd 100%);
+}
+.day-scroll>header>.planner-date-input:focus-visible{
+  outline:2px solid #a7c5a7;
+  outline-offset:3px;
+  border-color:#d7bd80;
+}
+.day-scroll>header>.planner-date-input:disabled{opacity:.65;cursor:wait}
+@media(max-width:760px){
+  .day-scroll>header>.planner-date-input{
+    width:100%;
+    max-width:225px;
+    min-height:42px;
+    margin-right:38px;
+    font-size:13px;
+  }
+}
+@media(max-width:540px){
+  .day-scroll>header>.planner-date-input{
+    justify-self:start;
+    width:100%;
+    max-width:none;
+    min-height:40px;
+    margin-right:0;
+  }
+}
