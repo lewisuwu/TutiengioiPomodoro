@@ -6275,3 +6275,251 @@ html[data-v15-scene=realm] .xianxia-bg-scene{background-image:var(--v15-realm-ar
 html[data-v15-quality=low] :is(.v15-atmosphere i,.xianxia-bg-mist,.xianxia-bg-qi){display:none}html[data-v15-quality=low] .v15-formation span{animation:none}html.v15-hidden :is(.v15-atmosphere *,.xianxia-bg-mist,.xianxia-qi-mote){animation-play-state:paused!important}.zen-focus-mode .v15-controls{display:none}.zen-focus-mode .v15-settings{display:none}
 @keyframes v15float{0%,100%{transform:translateY(12px);opacity:.2}50%{transform:translateY(-30px);opacity:.8}}@keyframes v15rain{from{transform:translate(30px,-100px);opacity:0}to{transform:translate(-20px,130px);opacity:.6}}@keyframes v15star{50%{opacity:.2}}@keyframes v15rotate{to{transform:rotate(360deg)}}@keyframes v15gate{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}@media(prefers-reduced-motion:reduce){.v15-atmosphere *,.v15-heaven-gate *{animation:none!important}}
 .tab-stage-panel{animation:v15travel .32s ease-out both}@keyframes v15travel{from{opacity:.75;transform:translateX(8px)}to{opacity:1;transform:none}}html[data-v15-quality=low] .tab-stage-panel{animation:none}@media(prefers-reduced-motion:reduce){.tab-stage-panel{animation:none!important}}
+
+
+/* V16.3 · Sổ tu luyện — jade, parchment & antique gold refinement */
+.day-scroll{
+  width:min(94vw,960px);
+  max-height:min(92dvh,900px);
+  border:5px double #a9874e;
+  border-radius:15px;
+  background:
+    linear-gradient(90deg,rgba(224,205,166,.92),#fff9e9 6%,#fff8e8 47%,#e8d8b9 50%,#fff8e8 53%,#fff9e9 94%,rgba(224,205,166,.92));
+  color:#342d20;
+  box-shadow:0 24px 80px #0009, inset 0 0 32px #b89b6533;
+}
+.day-scroll header{
+  position:relative;
+  min-height:148px;
+  padding:25px 6% 22px;
+  background:
+    linear-gradient(100deg,rgba(3,35,30,.97),rgba(8,49,42,.88)),
+    url('/images/realms/realm-1.webp') center 43%/cover;
+  border-bottom:2px solid #c7a45f;
+  color:#f5e8c4;
+  text-shadow:0 2px 7px #001b17;
+}
+.day-scroll header button{
+  position:absolute;
+  top:22px;
+  right:3%;
+  float:none;
+  display:grid;
+  place-items:center;
+  width:40px;
+  height:40px;
+  border:1px solid #e5c77f;
+  border-radius:9px;
+  background:linear-gradient(145deg,#a34832,#70271f);
+  color:#fff2d4;
+  box-shadow:0 3px 10px #001b174d;
+  transition:filter .18s ease,transform .18s ease;
+}
+.day-scroll header button:hover{filter:brightness(1.12);transform:translateY(-1px)}
+.day-scroll .planner-header-meta{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  padding-right:54px;
+  margin-bottom:13px;
+}
+.day-scroll .planner-header-meta small{
+  color:#d9c58f;
+  font:700 12px/1.4 var(--font-serif),serif;
+  letter-spacing:.14em;
+}
+.day-scroll .planner-header-meta time{
+  color:#f4dfaa;
+  font:700 13px/1.4 var(--font-serif),serif;
+  letter-spacing:.1em;
+  white-space:nowrap;
+  padding:6px 11px;
+  border:1px solid #c4a66c88;
+  border-radius:5px;
+  background:#061e19a8;
+}
+.day-scroll header h2{
+  margin:0;
+  color:#fff0c6;
+  font:700 clamp(27px,3vw,36px)/1.2 var(--font-serif),serif;
+  letter-spacing:.015em;
+}
+.day-scroll header p{
+  margin:9px 0 0;
+  color:#d6e4d9;
+  font:500 14px/1.55 var(--font-sans),sans-serif;
+  text-shadow:0 1px 4px #001a16;
+}
+.day-scroll .planner-date-wrap{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:18px;
+  margin:18px 3.5% 0;
+  padding:13px 17px;
+  border:1px solid #d4c49e;
+  border-left:4px solid #477b68;
+  border-radius:10px;
+  background:linear-gradient(110deg,#edf0df,#fff9e9);
+  box-shadow:0 3px 12px #59482b0c;
+}
+.day-scroll .planner-date-wrap .planner-date-field{
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:14px;
+  flex:1 1 auto;
+  min-width:0;
+  color:#47715f;
+  font:700 13px/1.4 var(--font-sans),sans-serif;
+}
+.day-scroll .planner-date-wrap .planner-date-field span{white-space:nowrap}
+.day-scroll .planner-date-wrap input[type=date]{
+  min-width:0;
+  padding:9px 12px;
+  border:1px solid #b79a5c;
+  border-radius:8px;
+  background:#fffaf0;
+  color:#403522;
+  color-scheme:light;
+  font:600 14px/1.3 var(--font-sans),sans-serif;
+  box-shadow:inset 0 1px 2px #6c54201a;
+}
+.day-scroll .planner-date-wrap p{
+  flex:0 1 42%;
+  margin:0;
+  color:#776b54;
+  text-align:right;
+  font:500 12px/1.5 var(--font-sans),sans-serif;
+}
+.day-scroll .leaves{
+  gap:0;
+  margin-top:4px;
+}
+.day-scroll .leaves>section{
+  padding:23px 6.5% 27px;
+  min-width:0;
+}
+.day-scroll .leaves>section+section{
+  border-left:1px solid #d5c5a1;
+  box-shadow:-9px 0 16px -17px #59452b;
+}
+.day-scroll .leaves h3{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin:0 0 15px;
+  padding:0 0 10px;
+  border-bottom:1px solid #cfc3a8;
+  color:#426e5a;
+  font:700 21px/1.35 var(--font-serif),serif;
+  letter-spacing:.01em;
+}
+.day-scroll .leaves>section:nth-child(2) h3{color:#8a7040}
+.day-scroll .leaves>section>p{
+  margin:7px 0;
+  padding:8px 10px;
+  border-left:3px solid #789783;
+  border-radius:0 6px 6px 0;
+  background:#e8eddf;
+  color:#3e5547;
+  font:600 13px/1.5 var(--font-sans),sans-serif;
+}
+.day-scroll textarea{
+  box-sizing:border-box;
+  min-height:160px;
+  height:160px;
+  margin:12px 0 8px;
+  padding:2px 8px;
+  border:1px solid #d9cba9;
+  border-top:0;
+  border-radius:3px;
+  background:
+    linear-gradient(90deg,transparent 0 9px,#b36c4c33 9px 10px,transparent 10px),
+    repeating-linear-gradient(transparent 0 31px,#b9a77b80 31px 32px),
+    #fffaf0a6;
+  color:#393323;
+  font:500 15px/32px var(--font-serif),serif;
+  outline:none;
+  transition:border-color .18s ease,box-shadow .18s ease,background-color .18s ease;
+}
+.day-scroll textarea:focus{
+  border-color:#71917b;
+  box-shadow:0 0 0 3px #71917b22;
+  background-color:#fffdf6;
+}
+.day-scroll textarea::placeholder{color:#8b806a;opacity:.95}
+.day-scroll .planner-session-row{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin:6px 0;
+  padding:8px 10px;
+  border:1px solid #d9cba9;
+  border-left:3px solid #a34b36;
+  border-radius:0 7px 7px 0;
+  background:#f1e8d5;
+  color:#433b2c;
+  font:600 13px/1.45 var(--font-sans),sans-serif;
+}
+.day-scroll .planner-session-row span{flex:1;min-width:0;overflow-wrap:anywhere}
+.day-scroll .planner-session-row select{
+  flex:0 0 auto;
+  border:1px solid #b99c64;
+  border-radius:6px;
+  background:#fff9eb;
+  color:#59482b;
+  font:600 12px/1.3 var(--font-sans),sans-serif;
+  padding:6px 8px;
+}
+.day-scroll footer{
+  position:sticky;
+  bottom:0;
+  z-index:2;
+  min-height:68px;
+  padding:13px 3.5%;
+  border-top:2px solid #c5a56b;
+  background:linear-gradient(100deg,#eee0bf,#f8edcf 48%,#ead8b2);
+  color:#4b3b25;
+  box-shadow:0 -5px 16px #5e4a2410;
+  font:700 13px/1.4 var(--font-sans),sans-serif;
+}
+.day-scroll footer button{
+  padding:10px 18px;
+  border:2px solid #9f8958;
+  border-radius:8px;
+  background:linear-gradient(145deg,#e8d8b1,#cbb486);
+  color:#49391f;
+  font:700 14px/1.35 var(--font-sans),sans-serif;
+  box-shadow:inset 0 1px #fff8df,0 2px 5px #59482b20;
+  transition:filter .18s ease,transform .18s ease;
+}
+.day-scroll footer button:hover:not(:disabled){filter:brightness(1.05);transform:translateY(-1px)}
+.day-scroll [role=alert]{
+  margin:8px 4%;
+  color:#8e3428;
+  font:600 13px/1.5 var(--font-sans),sans-serif;
+}
+.day-scroll button:focus-visible,.day-scroll input:focus-visible,.day-scroll select:focus-visible,.day-scroll textarea:focus-visible{
+  outline:2px solid #547e68;
+  outline-offset:2px;
+}
+@media(max-width:620px){
+  .day-scroll{width:96vw;max-height:94dvh;border-width:4px}
+  .day-scroll header{min-height:132px;padding:19px 5%}
+  .day-scroll .planner-header-meta{padding-right:43px;margin-bottom:11px}
+  .day-scroll .planner-header-meta small{font-size:10px}
+  .day-scroll .planner-header-meta time{font-size:11px;padding:5px 7px}
+  .day-scroll header button{top:17px;right:3%;width:34px;height:34px}
+  .day-scroll .planner-date-wrap{align-items:stretch;flex-direction:column;gap:8px;margin:12px 3% 0;padding:11px}
+  .day-scroll .planner-date-wrap .planner-date-field{justify-content:space-between;gap:8px}
+  .day-scroll .planner-date-wrap .planner-date-field span{font-size:11px}
+  .day-scroll .planner-date-wrap input[type=date]{max-width:52%;font-size:12px;padding:7px}
+  .day-scroll .planner-date-wrap p{flex:auto;text-align:left;font-size:11px}
+  .day-scroll .leaves{grid-template-columns:1fr}
+  .day-scroll .leaves>section{padding:17px 6%}
+  .day-scroll .leaves>section+section{border-left:0;border-top:1px solid #d5c5a1;box-shadow:0 -8px 15px -18px #59452b}
+  .day-scroll textarea{height:112px;min-height:112px;font-size:14px;line-height:30px;background:repeating-linear-gradient(transparent 0 29px,#b9a77b80 29px 30px),#fffaf0a6}
+  .day-scroll footer{padding:11px 4%}
+}
