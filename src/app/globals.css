@@ -6523,3 +6523,87 @@ html[data-v15-quality=low] :is(.v15-atmosphere i,.xianxia-bg-mist,.xianxia-bg-qi
   .day-scroll textarea{height:112px;min-height:112px;font-size:14px;line-height:30px;background:repeating-linear-gradient(transparent 0 29px,#b9a77b80 29px 30px),#fffaf0a6}
   .day-scroll footer{padding:11px 4%}
 }
+
+
+/* V16.4 · Move the date picker into the upper-right header corner */
+.day-scroll>header{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(225px,auto);
+  align-items:center;
+  column-gap:28px;
+  padding:25px 6%;
+  padding-right:7%;
+}
+.day-scroll>header .planner-heading{min-width:0;align-self:center}
+.day-scroll>header .planner-heading .planner-header-meta{display:block;margin:0 0 10px;padding:0}
+.day-scroll>header .planner-heading h2{margin:0}
+.day-scroll>header .planner-heading p{margin:9px 0 0}
+.day-scroll>header .planner-date-wrap{
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  justify-content:center;
+  gap:7px;
+  min-width:225px;
+  margin:0 30px 0 0;
+  padding:12px 14px;
+  border:1px solid #b99c65;
+  border-radius:9px;
+  background:linear-gradient(135deg,#0a3029e8,#123d33d9);
+  box-shadow:inset 0 0 0 1px #f1d99b18,0 4px 14px #001a1740;
+}
+.day-scroll>header .planner-date-wrap .planner-date-field{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:6px;
+  width:100%;
+  color:#e6d4a7;
+  font:700 12px/1.4 var(--font-sans),sans-serif;
+  letter-spacing:.02em;
+}
+.day-scroll>header .planner-date-wrap .planner-date-field span{white-space:normal}
+.day-scroll>header .planner-date-wrap input[type=date]{
+  width:100%;
+  box-sizing:border-box;
+  padding:8px 9px;
+  border:1px solid #c5a96d;
+  border-radius:6px;
+  background:#fff8e8;
+  color:#3d3424;
+  color-scheme:light;
+  font:600 13px/1.3 var(--font-sans),sans-serif;
+}
+.day-scroll>header .planner-date-wrap p{
+  margin:0;
+  color:#c5d8c9;
+  text-align:left;
+  font:500 11px/1.4 var(--font-sans),sans-serif;
+}
+.day-scroll>.leaves{margin-top:0}
+.day-scroll>.leaves>section{padding-top:25px;padding-bottom:30px}
+@media(max-width:620px){
+  .day-scroll>header{
+    grid-template-columns:1fr;
+    row-gap:14px;
+    padding:19px 5%;
+    padding-right:5%;
+  }
+  .day-scroll>header .planner-heading{padding-right:40px}
+  .day-scroll>header .planner-heading .planner-header-meta{margin-bottom:7px}
+  .day-scroll>header .planner-date-wrap{
+    min-width:0;
+    width:auto;
+    margin:0 0 0;
+    padding:9px 11px;
+  }
+  .day-scroll>header .planner-date-wrap .planner-date-field{
+    flex-direction:row;
+    align-items:center;
+    justify-content:space-between;
+  }
+  .day-scroll>header .planner-date-wrap .planner-date-field span{font-size:11px}
+  .day-scroll>header .planner-date-wrap input[type=date]{width:auto;max-width:58%;font-size:12px}
+  .day-scroll>header .planner-date-wrap p{display:none}
+  .day-scroll>.leaves>section{padding-top:16px}
+}
