@@ -111,13 +111,17 @@ export const Planner = React.memo(function Planner({
             <h2>✧ Sổ tu luyện</h2>
             <p>Mỗi dòng là một nhiệm vụ mới.</p>
           </div>
-          <div className="planner-date-wrap">
-            <label className="planner-date-field" htmlFor="planner-selected-day">
-              <span>✧ Ngày ghi danh</span>
-              <input id="planner-selected-day" type="date" min={today} value={selectedDay} disabled={saving} onChange={(e) => setSelectedDay(e.target.value || today)} />
-            </label>
-            <p>Chọn ngày tu luyện</p>
-          </div>
+          <input
+            className="planner-date-input"
+            id="planner-selected-day"
+            type="date"
+            aria-label="Ngày lập kế hoạch"
+            title="Chọn ngày lập kế hoạch"
+            min={today}
+            value={selectedDay}
+            disabled={saving}
+            onChange={(e) => setSelectedDay(e.target.value || today)}
+          />
         </header>
         <div className="leaves">
           {periods.map((period, i) => (
