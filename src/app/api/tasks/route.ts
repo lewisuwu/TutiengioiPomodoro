@@ -33,9 +33,11 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     if (Array.isArray(body.plan)) {
-      const day=getVietnamDateKey();
+      const today=getVietnamDateKey();
+      const day=typeof body.day==="string" ? body.day : "";
+      const validDay=/^\\d{4}-\\d{2}-\\d{2}$/.test(day) && !Number.isNaN(Date.parse(day+"T00:00:00Z")) && new Date(Date.parse(day+"T00:00:00Z")).toISOString().slice(0,10)===day && day>=today;
       const plan: {title:string;period:string;targetSessions:number}[]=body.plan;
-      if(body.day!==day || !plan.length || plan.length>40 || plan.some(t=>!t || typeof t.title!=="string" || !t.title.trim() || t.title.length>120 || !["Sáng","Chiều & tối"].includes(t.period) || !Number.isInteger(t.targetSessions) || t.targetSessions<1 || t.targetSessions>20)){
+      if(!validDay || !plan.length || plan.length>40 || plan.some(t=>!t || typeof t.title!=="string" || !t.title.trim() || t.title.length>120 || !["Sáng","Chiều & tối"].includes(t.period) || !Number.isInteger(t.targetSessions) || t.targetSessions<1 || t.targetSessions>20)){
         return NextResponse.json({error:"Kiểm tra ngày và nội dung kế hoạch."},{status:400});
       }
       const tasks=await prisma.$transaction(plan.map(t=>prisma.task.create({data:{
