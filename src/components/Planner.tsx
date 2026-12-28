@@ -104,20 +104,21 @@ export const Planner = React.memo(function Planner({
           >
             ×
           </button>
-          <div className="planner-header-meta">
-            <small>✦ NHẬT TRÌNH</small>
-            <time dateTime={selectedDay}>{selectedDay.split("-").reverse().join(".")}</time>
+          <div className="planner-heading">
+            <div className="planner-header-meta">
+              <small>✦ NHẬT TRÌNH</small>
+            </div>
+            <h2>✧ Sổ tu luyện</h2>
+            <p>Mỗi dòng là một nhiệm vụ mới.</p>
           </div>
-          <h2>✧ Sổ tu luyện</h2>
-          <p>Mỗi dòng là một nhiệm vụ mới.</p>
+          <div className="planner-date-wrap">
+            <label className="planner-date-field" htmlFor="planner-selected-day">
+              <span>✧ Ngày ghi danh</span>
+              <input id="planner-selected-day" type="date" min={today} value={selectedDay} disabled={saving} onChange={(e) => setSelectedDay(e.target.value || today)} />
+            </label>
+            <p>Chọn ngày tu luyện</p>
+          </div>
         </header>
-        <div className="planner-date-wrap">
-          <label className="planner-date-field" htmlFor="planner-selected-day">
-            <span>✧ Ngày thực hiện nhiệm vụ</span>
-            <input id="planner-selected-day" type="date" min={today} value={selectedDay} disabled={saving} onChange={(e) => setSelectedDay(e.target.value || today)} />
-          </label>
-          <p>Chọn ngày để ghi danh nhiệm vụ vào nhật trình.</p>
-        </div>
         <div className="leaves">
           {periods.map((period, i) => (
             <section key={period}>
