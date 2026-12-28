@@ -16,6 +16,7 @@ export const Planner = React.memo(function Planner({
 }) {
   const book = useRef<HTMLDialogElement>(null);
   const [draft, write] = useState<[string, string]>(["", ""]);
+  const [selectedDay, setSelectedDay] = useState(today);
   const [targets, target] = useState<Record<string, number>>({});
   const [saving, save] = useState(false);
   const [error, warn] = useState("");
@@ -62,7 +63,7 @@ export const Planner = React.memo(function Planner({
       const res = await fetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan, day: today }),
+        body: JSON.stringify({ plan, day: selectedDay }),
       });
       if (!res.ok) throw Error();
       onSave((await res.json()).tasks);
@@ -103,10 +104,14 @@ export const Planner = React.memo(function Planner({
           >
             ×
           </button>
-          <small>NHẬT TRÌNH　/　{today.split("-").reverse().join(".")}</small>
+          <small>NHẬT TRÌNH　/　{selectedDay.split("-").reverse().join(".")}</small>
           <h2>Sổ tu luyện</h2>
           <p>Mỗi dòng là một nhiệm vụ mới.</p>
         </header>
+        <label className="planner-date-field" style={{ display: "grid", gap: 6, margin: "12px 0 16px" }}>
+          <span>Ngày thực hiện nhiệm vụ</span>
+          <input className="input" type="date" min={today} value={selectedDay} disabled={saving} onChange={(e) => setSelectedDay(e.target.value || today)} />
+        </label>
         <div className="leaves">
           {periods.map((period, i) => (
             <section key={period}>
@@ -114,7 +119,7 @@ export const Planner = React.memo(function Planner({
                 {i ? "☾" : "☀"}　{period}
               </h3>
               {tasks
-                .filter((t) => t.category === today + " · " + period)
+                .filter((t) => t.category === selectedDay + " · " + period)
                 .map((t) => (
                   <p key={t.id}>
                     {t.status === "DONE" ? "✓" : "◇"} {t.title} ·{" "}
