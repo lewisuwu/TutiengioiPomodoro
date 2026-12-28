@@ -19,6 +19,7 @@ export const Planner = React.memo(function Planner({
   const [targets, target] = useState<Record<string, number>>({});
   const [saving, save] = useState(false);
   const [error, warn] = useState("");
+  const [saved, setSaved] = useState(false);
 
   // Stable key by period:lineIndex so typing in textarea NEVER unmounts/remounts <select> DOM nodes!
   const entries = useMemo(
@@ -58,6 +59,7 @@ export const Planner = React.memo(function Planner({
     }
     save(true);
     warn("");
+    setSaved(false);
     try {
       const res = await fetch("/api/tasks", {
         method: "POST",
@@ -65,7 +67,10 @@ export const Planner = React.memo(function Planner({
         body: JSON.stringify({ plan, day: today }),
       });
       if (!res.ok) throw Error();
-      onSave((await res.json()).tasks);
+      const payload = await res.json();
+      if (!Array.isArray(payload?.tasks)) throw Error("Invalid task response");
+      onSave(payload.tasks);
+      setSaved(true);
       write(["", ""]);
       target({});
       book.current?.close();
@@ -77,18 +82,20 @@ export const Planner = React.memo(function Planner({
   }
 
   return (
-    <>
+    <div className="planner-core">
+      {saved && <p className="planner-save-status" role="status">✓ Kế hoạch đã được lưu.</p>}
       <button
         type="button"
-        className="open-scroll"
+        className="open-scroll planner-open-button"
         onClick={() => book.current?.showModal()}
       >
         ✧　Lập kế hoạch sáng & chiều tối　↗
       </button>
       <dialog
-        className="day-scroll"
+        className="day-scroll planner-dialog"
         ref={book}
         aria-label="Sổ tu luyện"
+        aria-busy={saving}
         onKeyDown={(e) => e.stopPropagation()}
         onCancel={(e) => {
           if (saving) e.preventDefault();
@@ -162,7 +169,7 @@ export const Planner = React.memo(function Planner({
         </div>
         {error && <p role="alert">{error}</p>}
         <footer>
-          <span>
+          <span aria-live="polite">
             {plan.length} việc mới · {totalSessions} phiên
           </span>
           <button
@@ -174,6 +181,6 @@ export const Planner = React.memo(function Planner({
           </button>
         </footer>
       </dialog>
-    </>
+    </div>
   );
 });

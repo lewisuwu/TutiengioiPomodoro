@@ -430,21 +430,6 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
     [rows]
   );
 
-  const subjectBreakdown = useMemo(() => {
-    const grouped = new Map<string, { minutes: number; sessions: number }>();
-    for (const row of rows) {
-      const subject = (((row as Entry & { category?: string | null }).category) || row.code || "").trim() || "Chưa phân loại";
-      const current = grouped.get(subject) ?? { minutes: 0, sessions: 0 };
-      current.minutes += row.minutes;
-      current.sessions += 1;
-      grouped.set(subject, current);
-    }
-    return Array.from(grouped.entries())
-      .map(([name, value]) => ({ name, ...value }))
-      .sort((a, b) => b.minutes - a.minutes)
-      .slice(0, 8);
-  }, [rows]);
-
   const allMinutes =
     totalFocusMinutes ?? rows.reduce((sum, row) => sum + row.minutes, 0);
   const allSessions = totalCompletedSessions ?? rows.length;
@@ -457,7 +442,7 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
         : "tat-ca-nam";
 
   return (
-    <section className={`progress-stats-panel ${compact ? "is-compact" : ""}`}>
+    <section className={`progress-stats-panel stats-core-panel ${compact ? "is-compact" : ""}`} aria-busy={loading}>
       <div className="progress-stats-head">
         <div className="progress-stats-title">
           <span className="pstat-title-mark">
@@ -549,7 +534,7 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
         <p className="pstat-empty">Đang tổng hợp sổ tu luyện…</p>
       ) : (
         <>
-          <div className="pstat-overview-grid">
+          <div className="pstat-overview-grid" aria-label="Tổng quan tiến độ">
             <article className="pstat-overview-card is-jade">
               <span className="pstat-card-icon"><Clock3 size={16} /></span>
               <span className="pstat-card-label">Tổng thời gian học</span>
@@ -582,34 +567,6 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
               <small>{realmName || "Cảnh giới hiện tại"}</small>
             </article>
           </div>
-
-          <section className="pstat-section pstat-subject-section">
-            <div className="pstat-section-head">
-              <div>
-                <span className="pstat-eyebrow">STUDY DISTRIBUTION</span>
-                <h4><Target size={15} /> Thời gian theo môn học</h4>
-                <p>Phân bổ thời gian dựa trên mã môn học được ghi trong từng phiên</p>
-              </div>
-            </div>
-            {subjectBreakdown.length ? (
-              <div className="pstat-subject-list">
-                {subjectBreakdown.map((subject) => {
-                  const percent = allMinutes > 0 ? Math.round(subject.minutes / allMinutes * 100) : 0;
-                  return (
-                    <div className="pstat-subject-row" key={subject.name}>
-                      <div className="pstat-subject-meta">
-                        <strong title={subject.name}>{subject.name}</strong>
-                        <span>{formatHours(subject.minutes)} · {subject.sessions} phiên · {percent}%</span>
-                      </div>
-                      <div className="pstat-subject-track"><i style={{ width: `${percent}%` }} /></div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="pstat-empty">Chưa có dữ liệu phân loại môn học. Hãy chọn môn học khi ghi nhận phiên.</p>
-            )}
-          </section>
 
           <section className="pstat-section pstat-activity-section">
             <div className="pstat-section-head">

@@ -506,22 +506,8 @@ export function PomodoroAltar({
     return () => clearInterval(t);
   }, [activeBots, isMiniOpen, sideTab]);
 
-  // Pause decorative motion when this tab is hidden to reduce CPU and battery use.
-  useEffect(() => {
-    const updateVisibility = () => {
-      document.documentElement.classList.toggle("page-hidden", document.visibilityState === "hidden");
-    };
-    updateVisibility();
-    document.addEventListener("visibilitychange", updateVisibility);
-    return () => {
-      document.removeEventListener("visibilitychange", updateVisibility);
-      document.documentElement.classList.remove("page-hidden");
-    };
-  }, []);
-
   // New task input
   const [newTaskTitle, setNewTaskTitle] = useState("");
-  const [newTaskCategory, setNewTaskCategory] = useState("Học tập");
   const [newTaskTarget, setNewTaskTarget] = useState(2);
 
   // Custom sound library drawer & local file sounds
@@ -788,7 +774,7 @@ export function PomodoroAltar({
     const tempTask: TaskItem = {
       id: `temp_task_${Date.now()}`,
       title,
-      category: newTaskCategory,
+      category: "Tu Luyện",
       targetSessions: newTaskTarget,
       completedSessions: 0,
       status: "TODO",
@@ -805,7 +791,6 @@ export function PomodoroAltar({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title,
-          category: newTaskCategory,
           targetSessions: newTaskTarget,
         }),
       });
@@ -861,25 +846,13 @@ export function PomodoroAltar({
     (isRunning && activeSession && !activeBots.some((b) => b.id === user.id) ? 1 : 0);
 
   return (
-    <div className="stack-lg">
-      <dialog className="spirit-book" ref={cancelDialog} aria-labelledby="exit-heading" onKeyDown={e=>e.stopPropagation()}>
-        <h2 id="exit-heading">Điều khiển phiên bế quan</h2>
+    <div className="stack-lg pomo-core-shell">
+      <dialog className="spirit-book pomo-confirm-dialog" ref={cancelDialog} aria-labelledby="exit-heading" onKeyDown={e=>e.stopPropagation()}>
+        <h2 id="exit-heading">Xuất quan sớm?</h2>
         <p>{warning}</p>
-        <div className="session-exit-actions">
-          <button
-            type="button"
-            className="btn btn-gold"
-            onClick={() => { cancelDialog.current?.close(); void pause(); }}
-            disabled={busy || !!activeSession?.pausedAt}
-          >
-            <Square size={15} /> Dừng · Tạm ngưng phiên
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={()=>cancelDialog.current?.close()}>
-            Tiếp tục học
-          </button>
-          <button type="button" className="session-cancel-subtle" id="confirm-stop" onClick={handleCancel} disabled={busy}>
-            Hủy phiên
-          </button>
+        <div className="row-wrap">
+          <button type="button" className="btn btn-primary" onClick={()=>cancelDialog.current?.close()}>Tiếp tục phiên</button>
+          <button type="button" className="btn btn-secondary" id="confirm-stop" onClick={handleCancel}>Xác nhận dừng</button>
         </div>
       </dialog>
       {!zenMode && user.canBreakthrough && user.nextRealm && (
@@ -905,9 +878,9 @@ export function PomodoroAltar({
         </div>
       )}
 
-      <div className={`grid-meditation ${zenMode ? "is-zen" : ""}`}>
+      <div className={`grid-meditation pomo-core-grid ${zenMode ? "is-zen" : ""}`}>
         {/* Left: Sculpted Celestial Pomodoro Altar */}
-        <section className={`surface altar-panel ${zenMode ? "is-zen-altar" : ""}`}>
+        <section className={`surface altar-panel pomo-core-altar ${zenMode ? "is-zen-altar" : ""}`} aria-label="Khu vực Pomodoro">
           <Garden key={user.id} user={user} progress={gardenProgress} running={isRunning && mode === "FOCUS"} />
           <Guardian
             master={!!user.isThienDao}
@@ -919,8 +892,8 @@ export function PomodoroAltar({
             savedChoice={user.preferences.selectedCompanion}
             onPersistChoice={handlePersistCompanion}
           />
-          <div className="altar-topbar">
-            <div className="mode-switch">
+          <div className="altar-topbar pomo-core-toolbar">
+            <div className="mode-switch" role="group" aria-label="Chọn chế độ Pomodoro">
               <button
                 type="button"
                 className={`mode-btn ${mode === "FOCUS" ? "active" : ""}`}
@@ -1253,16 +1226,16 @@ export function PomodoroAltar({
                   : "Bắt Đầu Điều Tức"}
               </button>
             ) : (
-              <><button type="button" className="btn btn-gold" disabled={busy||timerExpired||activeSession?.id.startsWith("temp_")} id="pause16" onClick={pause}>{activeSession?.pausedAt?"Tiếp tục":"Dừng"}</button>
+              <><button type="button" className="btn btn-gold" disabled={busy||timerExpired||activeSession?.id.startsWith("temp_")} id="pause16" onClick={pause}>{activeSession?.pausedAt?"Tiếp tục":"Tạm dừng"}</button>
               <button
                 type="button"
-                className="btn btn-ghost btn-sm session-cancel-trigger"
+                className="btn btn-secondary altar-start-btn"
                 onClick={requestCancel}
                 disabled={busy || timerExpired || !!activeSession?.id.startsWith("temp_")}
                 id="btn-cancel-session"
               >
-                <X size={13} />
-                {activeSession?.id.startsWith("temp_") ? "Đang khai trận…" : busy ? "Đang xử lý…" : "Hủy phiên"}
+                <Square size={16} />
+                {activeSession?.id.startsWith("temp_") ? "Đang khai trận…" : busy ? "Đang xuất quan…" : "Xuất Quan Sớm (Hủy)"}
               </button></>
             )}
             {onOpenMiniTimer && (
@@ -1745,20 +1718,6 @@ export function PomodoroAltar({
                       value={newTaskTitle}
                       onChange={(e) => setNewTaskTitle(e.target.value)}
                     />
-                    <select
-                      className="input task-category-select"
-                      aria-label="Môn học hoặc nhóm nhiệm vụ"
-                      value={newTaskCategory}
-                      onChange={(e) => setNewTaskCategory(e.target.value)}
-                    >
-                      <option value="Học tập">Học tập</option>
-                      <option value="Lập trình">Lập trình</option>
-                      <option value="Toán">Toán</option>
-                      <option value="Ngoại ngữ">Ngoại ngữ</option>
-                      <option value="Đọc tài liệu">Đọc tài liệu</option>
-                      <option value="Dự án">Dự án</option>
-                      <option value="Ôn thi">Ôn thi</option>
-                    </select>
                     <input
                       type="number"
                       min={1}
