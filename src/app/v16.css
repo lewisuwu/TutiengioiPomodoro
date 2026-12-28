@@ -5481,3 +5481,42 @@ dialog.ascension-dialog .realm-restore-card-btn{
 .cultivation-achievement-progress { height: 7px; overflow: hidden; border-radius: 999px; background: rgba(255,255,255,.09); }
 .cultivation-achievement-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #9b78d1, #e9bf75); transition: width .25s ease; }
 @media (max-width: 560px) { .world-plaza-view-tabs { display: grid; grid-template-columns: 1fr; } .world-plaza-view-tab { width: 100%; } .cultivation-achievement-summary { align-items: flex-start; } }
+
+
+/* V16.2.4 — Refined jade-and-gold cultivation planner */
+[data-theme] .app-shell[data-land] dialog.day-scroll{
+  width:min(94vw,1040px)!important;max-width:1040px!important;max-height:min(92dvh,900px)!important;
+  border:4px double #bd9955!important;border-radius:14px!important;
+  background:radial-gradient(ellipse at 50% 0%,rgba(255,255,255,.78),transparent 48%),linear-gradient(90deg,#ead8b5 0%,#fbf2df 4%,#fff9eb 47%,#e3d2ae 50%,#fff8e8 53%,#fbf1dc 96%,#e7d2aa 100%)!important;color:#392714!important;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll header{padding:24px 36px 22px!important;min-height:150px;border-bottom:2px solid #c7a45f!important;box-shadow:inset 0 -12px 28px rgba(0,0,0,.12)}
+[data-theme] .app-shell[data-land] dialog.day-scroll header button{position:absolute;top:22px;right:28px;float:none;display:grid;place-items:center;width:42px;height:42px;border-radius:10px!important}
+[data-theme] .app-shell[data-land] dialog.day-scroll header h2{font-size:clamp(26px,3vw,34px)!important;margin:8px 64px 5px 0!important}
+[data-theme] .app-shell[data-land] dialog.day-scroll header p{font-size:15px!important;max-width:38rem}
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-date-wrap{margin:20px 36px 4px;padding:14px 18px 12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 18px;border:1px solid rgba(157,119,57,.38);border-left:4px solid #397563;border-radius:9px;background:linear-gradient(105deg,rgba(225,237,221,.82),rgba(255,250,235,.88));box-shadow:inset 0 1px rgba(255,255,255,.8),0 3px 10px rgba(88,62,27,.07)}
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-date-field{display:flex!important;flex-wrap:wrap;align-items:center;justify-content:flex-start!important;gap:12px!important;color:#285648!important;font-size:14px!important;font-weight:800!important;letter-spacing:.015em}
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-date-field input{min-height:42px;min-width:180px;padding:8px 12px!important;border:1.5px solid #b89758!important;border-radius:8px!important;background:linear-gradient(180deg,#fffdf5,#f1e5c9)!important;color:#382918!important;color-scheme:light;font:700 15px var(--font-sans),sans-serif!important;box-shadow:inset 0 1px 3px rgba(77,51,20,.08);accent-color:#397563}
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-date-wrap>p{margin:0!important;color:#796548!important;font:500 12px/1.5 var(--font-sans),sans-serif!important}
+[data-theme] .app-shell[data-land] dialog.day-scroll .leaves{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;margin-top:4px}
+[data-theme] .app-shell[data-land] dialog.day-scroll .leaves section{padding:26px 36px 30px!important}
+[data-theme] .app-shell[data-land] dialog.day-scroll .leaves section+section{border-left:1px solid rgba(156,119,62,.28);background:linear-gradient(90deg,rgba(181,145,83,.055),transparent 14%)}
+[data-theme] .app-shell[data-land] dialog.day-scroll .leaves h3{color:#326653!important;font-size:20px!important;padding-bottom:11px;border-bottom:1px solid rgba(58,112,88,.36)}
+[data-theme] .app-shell[data-land] dialog.day-scroll .leaves section:nth-child(2) h3{color:#8a6730!important}
+[data-theme] .app-shell[data-land] dialog.day-scroll textarea{min-height:150px;border-radius:3px;background:linear-gradient(90deg,rgba(58,112,88,.045),transparent 12%),repeating-linear-gradient(transparent 0 31px,rgba(151,119,67,.36) 31px 32px)!important;line-height:32px!important}
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-session-row{gap:12px}
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-session-row select{min-width:88px;border-radius:7px!important}
+[data-theme] .app-shell[data-land] dialog.day-scroll footer{padding:16px 36px!important}
+[data-theme] .app-shell[data-land] dialog.day-scroll footer button{background:linear-gradient(145deg,#2d6b58,#174536)!important;border:1.5px solid #d8b66d!important;box-shadow:0 4px 12px rgba(26,75,57,.25),inset 0 1px rgba(255,255,255,.18)}
+[data-theme] .app-shell[data-land] dialog.day-scroll footer button:hover:not(:disabled){background:linear-gradient(145deg,#397d67,#205a46)!important;transform:translateY(-1px)}
+@media(max-width:680px){
+ [data-theme] .app-shell[data-land] dialog.day-scroll{width:96vw!important;max-height:94dvh!important}
+ [data-theme] .app-shell[data-land] dialog.day-scroll header{padding:20px 18px 18px!important;min-height:130px}
+ [data-theme] .app-shell[data-land] dialog.day-scroll header button{top:14px;right:14px;width:36px;height:36px}
+ [data-theme] .app-shell[data-land] dialog.day-scroll .planner-date-wrap{margin:14px 16px 0;align-items:flex-start;flex-direction:column}
+ [data-theme] .app-shell[data-land] dialog.day-scroll .planner-date-field{align-items:flex-start!important;flex-direction:column;gap:7px!important}
+ [data-theme] .app-shell[data-land] dialog.day-scroll .planner-date-field input{width:100%;min-width:0}
+ [data-theme] .app-shell[data-land] dialog.day-scroll .leaves{grid-template-columns:1fr}
+ [data-theme] .app-shell[data-land] dialog.day-scroll .leaves section{padding:20px 18px!important}
+ [data-theme] .app-shell[data-land] dialog.day-scroll .leaves section+section{border-left:0;border-top:1px solid rgba(156,119,62,.28)}
+ [data-theme] .app-shell[data-land] dialog.day-scroll footer{padding:14px 18px!important}
+}
