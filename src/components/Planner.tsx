@@ -95,7 +95,7 @@ export const Planner = React.memo(function Planner({
           if (saving) e.preventDefault();
         }}
       >
-        <header>
+        <header className="journal-header">
           <button
             type="button"
             aria-label="Đóng"
@@ -104,17 +104,19 @@ export const Planner = React.memo(function Planner({
           >
             ×
           </button>
-          <small>NHẬT TRÌNH　/　{selectedDay.split("-").reverse().join(".")}</small>
-          <h2>Sổ tu luyện</h2>
-          <p>Mỗi dòng là một nhiệm vụ mới.</p>
+          <div className="journal-header-layout">
+            <div className="journal-heading-copy">
+              <small>NHẬT TRÌNH · TU LUYỆN</small>
+              <h2>Sổ tu luyện</h2>
+              <p>Mỗi dòng là một nhiệm vụ mới.</p>
+            </div>
+            <label className="journal-date-field" htmlFor="planner-selected-day">
+              <span>✧ Ngày ghi danh</span>
+              <input id="planner-selected-day" type="date" min={today} value={selectedDay} disabled={saving} onChange={(e) => setSelectedDay(e.target.value || today)} />
+              <small>{selectedDay.split("-").reverse().join(".")}</small>
+            </label>
+          </div>
         </header>
-        <div className="planner-date-wrap">
-          <label className="planner-date-field" htmlFor="planner-selected-day">
-            <span>✧ Ngày thực hiện nhiệm vụ</span>
-            <input id="planner-selected-day" type="date" min={today} value={selectedDay} disabled={saving} onChange={(e) => setSelectedDay(e.target.value || today)} />
-          </label>
-          <p>Chọn ngày để ghi danh nhiệm vụ vào nhật trình.</p>
-        </div>
         <div className="leaves">
           {periods.map((period, i) => (
             <section key={period}>
