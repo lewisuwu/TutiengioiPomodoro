@@ -104,8 +104,11 @@ export const Planner = React.memo(function Planner({
           >
             ×
           </button>
-          <small>NHẬT TRÌNH　/　{selectedDay.split("-").reverse().join(".")}</small>
-          <h2>Sổ tu luyện</h2>
+          <div className="planner-header-meta">
+            <small>✦ NHẬT TRÌNH</small>
+            <time dateTime={selectedDay}>{selectedDay.split("-").reverse().join(".")}</time>
+          </div>
+          <h2>✧ Sổ tu luyện</h2>
           <p>Mỗi dòng là một nhiệm vụ mới.</p>
         </header>
         <div className="planner-date-wrap">
