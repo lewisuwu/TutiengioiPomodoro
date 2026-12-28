@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { TaskItem } from "@/lib/types";
 
 const periods = ["Sáng", "Chiều & tối"] as const;
@@ -16,6 +16,8 @@ export const Planner = React.memo(function Planner({
 }) {
   const book = useRef<HTMLDialogElement>(null);
   const [draft, write] = useState<[string, string]>(["", ""]);
+  const [selectedDay, setSelectedDay] = useState(today);
+  useEffect(() => setSelectedDay(today), [today]);
   const [targets, target] = useState<Record<string, number>>({});
   const [saving, save] = useState(false);
   const [error, warn] = useState("");
@@ -53,6 +55,9 @@ export const Planner = React.memo(function Planner({
 
   async function submit() {
     if (saving) return;
+    if (!selectedDay || selectedDay < today) {
+      return warn("Vui lòng chọn hôm nay hoặc một ngày trong tương lai.");
+    }
     if (plan.length > 40 || plan.some((t) => t.title.length > 120)) {
       return warn("Tối đa 40 việc mỗi lần, 120 ký tự mỗi dòng.");
     }
@@ -62,7 +67,7 @@ export const Planner = React.memo(function Planner({
       const res = await fetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan, day: today }),
+        body: JSON.stringify({ plan, day: selectedDay }),
       });
       if (!res.ok) throw Error();
       onSave((await res.json()).tasks);
@@ -103,10 +108,23 @@ export const Planner = React.memo(function Planner({
           >
             ×
           </button>
-          <small>NHẬT TRÌNH　/　{today.split("-").reverse().join(".")}</small>
+          <small>NHẬT TRÌNH　/　{selectedDay.split("-").reverse().join(".")}</small>
           <h2>Sổ tu luyện</h2>
           <p>Mỗi dòng là một nhiệm vụ mới.</p>
         </header>
+        <div className="planner-date-field">
+          <label htmlFor="planner-task-day">Ngày thực hiện nhiệm vụ</label>
+          <input
+            id="planner-task-day"
+            type="date"
+            className="input"
+            value={selectedDay}
+            min={today}
+            disabled={saving}
+            onChange={(e) => setSelectedDay(e.target.value)}
+          />
+          <small>{selectedDay === today ? "Kế hoạch cho hôm nay" : selectedDay === new Date(new Date(today + "T00:00:00").getTime() + 86400000).toLocaleDateString("en-CA") ? "Kế hoạch cho ngày mai" : "Kế hoạch cho ngày đã chọn"}</small>
+        </div>
         <div className="leaves">
           {periods.map((period, i) => (
             <section key={period}>
@@ -114,7 +132,7 @@ export const Planner = React.memo(function Planner({
                 {i ? "☾" : "☀"}　{period}
               </h3>
               {tasks
-                .filter((t) => t.category === today + " · " + period)
+                .filter((t) => t.category === selectedDay + " · " + period)
                 .map((t) => (
                   <p key={t.id}>
                     {t.status === "DONE" ? "✓" : "◇"} {t.title} ·{" "}
