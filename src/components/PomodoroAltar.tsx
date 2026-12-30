@@ -300,6 +300,7 @@ export function PomodoroAltar({
   }, []);
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const actionLockRef = useRef(false);
   const [sideTab, setSideTab] = useState<"journal" | "stats" | "tasks" | "fellows" | "leaderboard">("tasks");
   const [taskPickerOpen, setTaskPickerOpen] = useState(false);
 
@@ -585,7 +586,8 @@ export function PomodoroAltar({
   ]);
 
   async function handleStart() {
-    if (busy || sessionLocked() || activeSession) return;
+    if (actionLockRef.current || busy || sessionLocked() || activeSession) return;
+    actionLockRef.current = true;
     markSession(true);
     setBusy(true);
     if (
@@ -649,6 +651,7 @@ export function PomodoroAltar({
       onNotify("Mất kết nối khi bắt đầu. Đang kiểm tra lại phiên.");
       queueMicrotask(() => void onRefreshAll());
     } finally {
+      actionLockRef.current = false;
       markSession(false);
       setBusy(false);
     }
@@ -658,16 +661,40 @@ export function PomodoroAltar({
   const cancelTarget = useRef("");
   const [warning,setWarning] = useState("");
   async function pause(){
-    if(!activeSession||sessionLocked()||busy)return;
-    markSession(true);setBusy(true);
+    if(!activeSession||actionLockRef.current||sessionLocked()||busy||activeSession.id.startsWith("temp_"))return;
+    const previousSession=activeSession;
+    const shouldPause=!previousSession.pausedAt;
+    const actionAt=new Date();
+    actionLockRef.current=true;
+    markSession(true);
+    setBusy(true);
+    // Update the visible timer immediately; reconcile with the server response below.
+    const optimisticSession: FocusSessionItem = shouldPause
+      ? { ...previousSession, pausedAt: actionAt.toISOString() }
+      : {
+          ...previousSession,
+          pausedAt: null,
+          startedAt: new Date(
+            Date.parse(previousSession.startedAt) +
+            (actionAt.getTime() - Date.parse(previousSession.pausedAt!))
+          ).toISOString(),
+        };
+    setActiveSession(optimisticSession);
     try{
-      const response=await fetch("/api/sessions/"+activeSession.id+"/pause",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pause:!activeSession.pausedAt}),signal:AbortSignal.timeout(10000)})
+      const response=await fetch("/api/sessions/"+previousSession.id+"/pause",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pause:shouldPause}),signal:AbortSignal.timeout(10000),keepalive:true})
       const data=await response.json()
       if(!response.ok)throw Error(data.error)
       setActiveSession(data.session)
       if(user.preferences.soundEnabled)tone16("bell",data.session.pausedAt?330:660)
-    }catch{onNotify("Chưa xác nhận được. Đang tải lại phiên.");void onRefreshAll()}
-    finally{markSession(false);setBusy(false)}
+    }catch{
+      setActiveSession(previousSession);
+      onNotify("Chưa xác nhận được. Đã khôi phục trạng thái phiên; đang đồng bộ lại.");
+      void onRefreshAll();
+    }finally{
+      actionLockRef.current=false;
+      markSession(false);
+      setBusy(false);
+    }
   }
   function requestCancel() {
     if (!activeSession || busy || sessionLocked() || timerExpired || computeSessionRemainingSec(activeSession) === 0 || activeSession.id.startsWith("temp_")) return;
@@ -691,9 +718,13 @@ export function PomodoroAltar({
     const breakLabel = activeSession.mode === "LONG_BREAK" ? "Tĩnh Dưỡng" : "Điều Tức";
 
     const sessionToCancel = activeSession;
+    if(actionLockRef.current)return;
+    actionLockRef.current=true;
     markSession(true);
     setBusy(true);
     let reconcile = false;
+    // Hide the stopped session immediately; restore it if the server rejects the cancellation.
+    setActiveSession(null);
     try {
       const res = await fetch(`/api/sessions/${sessionToCancel.id}/cancel`, {
         method: "POST", signal: AbortSignal.timeout(15000),
@@ -704,7 +735,6 @@ export function PomodoroAltar({
         onNotify(data.error || "Không thể dừng phiên. Đang đồng bộ lại.");
         return;
       }
-      setActiveSession(null);
       if (!activeLocalSoundId && user.preferences.ambientMode === "silent") audioEngine.stopAmbient();
       {
         if (data.countedAsCancel === false || !isFocus) {
@@ -735,8 +765,10 @@ export function PomodoroAltar({
       }
     } catch {
       reconcile = true;
-      onNotify("Chưa xác nhận được việc dừng phiên. Đang đồng bộ lại.");
+      setActiveSession(sessionToCancel);
+      onNotify("Chưa xác nhận được việc dừng phiên. Đã khôi phục phiên và đang đồng bộ lại.");
     } finally {
+      actionLockRef.current=false;
       markSession(false);
       setBusy(false);
       if (reconcile) void onRefreshAll();
