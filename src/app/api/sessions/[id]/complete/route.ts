@@ -109,6 +109,43 @@ export async function POST(
 
       if (session.mode === "FOCUS") {
         const prefs = parsePreferences(latest.preferences);
+        const dailyGoalMinutes = 400;
+        const todayKey = getVietnamDateKey(now);
+        const firstGoalDateKey = getVietnamDateKey(
+          new Date(now.getTime() - 3 * 86400000),
+        );
+        const goalWindowStart = new Date(
+          `${firstGoalDateKey}T00:00:00+07:00`,
+        );
+        const goalWindowSessions = await tx.focusSession.findMany({
+          where: {
+            userId: user.id,
+            status: "COMPLETED",
+            mode: "FOCUS",
+            endedAt: { gte: goalWindowStart, lte: now },
+          },
+          select: { endedAt: true, plannedMinutes: true },
+        });
+        const minutesByVietnamDate = new Map<string, number>();
+        for (const completedSession of goalWindowSessions) {
+          if (!completedSession.endedAt) continue;
+          const dateKey = getVietnamDateKey(completedSession.endedAt);
+          minutesByVietnamDate.set(
+            dateKey,
+            (minutesByVietnamDate.get(dateKey) ?? 0) +
+              completedSession.plannedMinutes,
+          );
+        }
+        const achievedFourDayGoal = [0, 1, 2, 3].every((daysAgo) => {
+          const dateKey = getVietnamDateKey(
+            new Date(now.getTime() - daysAgo * 86400000),
+          );
+          return (minutesByVietnamDate.get(dateKey) ?? 0) >= dailyGoalMinutes;
+        });
+        const resetCancelCount =
+          achievedFourDayGoal && prefs.cancelCountResetDate !== todayKey;
+        const nextCancelCount = resetCancelCount ? 0 : prefs.cancelCount;
+
         let nextRealmLevel = latest.realmLevel;
         let restoredFromMortal = false;
         let nextMortalMinutes = prefs.mortalMinutesDone || 0;
@@ -132,6 +169,8 @@ export async function POST(
             lastFocusDate: newLastFocusDate,
             preferences: JSON.stringify({
               ...prefs,
+              cancelCount: nextCancelCount,
+              ...(resetCancelCount ? { cancelCountResetDate: todayKey } : {}),
               mortalMinutesDone: nextMortalMinutes,
             }),
           },
@@ -178,6 +217,8 @@ export async function POST(
           streakDays: newStreak,
           canBreakthrough,
           restoredFromMortal,
+          cancelCount: nextCancelCount,
+          cancelCountReset: resetCancelCount,
           mortalMinutesDone: nextMortalMinutes,
         });
       }
