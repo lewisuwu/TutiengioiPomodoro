@@ -3,7 +3,6 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import type { Entry } from "@/lib/study16";
-import { load } from "@/lib/study16";
 import {
   Activity, BarChart3, Calendar, CalendarDays, Clock3, Download, Flame, RefreshCw,
   Sparkles, Target, Trophy, Zap,
