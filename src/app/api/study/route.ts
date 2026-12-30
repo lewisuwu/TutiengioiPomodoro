@@ -1,10 +1,11 @@
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getVietnamDateKey } from "@/lib/realms";
+import { getVietnamDateKey, parsePreferences } from "@/lib/realms";
 export async function GET() {
   const user = await getCurrentUser();
   if (!user)
     return Response.json({ error: "Vui lòng đăng nhập" }, { status: 401 });
+  const preferences = parsePreferences(user.preferences);
   const [rows, log] = await Promise.all([
     prisma.focusSession.findMany({
       where: { userId: user.id, status: "COMPLETED", mode: "FOCUS" },
@@ -40,7 +41,7 @@ export async function GET() {
         taskTitle: s.task?.title ?? null,
       })),
       log,
-      plannerRows: user.preferences.studyPlannerNotebook ?? [],
+      plannerRows: preferences.studyPlannerNotebook ?? [],
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );
