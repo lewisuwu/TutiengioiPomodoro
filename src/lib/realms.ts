@@ -327,6 +327,18 @@ export interface UserPreferences {
   gpaProfile?: import("./uitGpaEngine").UitGpaProfile;
   aiAdvisorRateWindow?: SmartCalendarRateWindow;
   studyPlannerProfile?: import("./studyPlannerEngine").StudyPlannerProfile;
+  studyPlannerNotebook?: Array<{
+    id: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+    durationMinutes: number;
+    courseCode: string;
+    courseName: string;
+    goal: string;
+    focusType: import("./studyPlannerEngine").StudyFocusType;
+    savedAt: string;
+  }>;
   advisorChatHistory?: Array<{
     id: string;
     role: "user" | "assistant";
