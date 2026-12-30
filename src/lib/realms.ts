@@ -309,6 +309,7 @@ export interface UserPreferences {
   driveWebhookUrl: string;
   autoDriveBackup: boolean;
   cancelCount: number;
+  cancelCountResetDate?: string;
   mortalMinutesDone: number;
   examDeadlines?: ExamDeadlineItem[];
   selectedCompanion?: string;
