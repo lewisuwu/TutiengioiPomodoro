@@ -91,12 +91,24 @@ export async function PATCH(request: Request) {
       return NextResponse.json({error: "Xung đột phiên bản. Bảng điểm trên máy chủ đã thay đổi."}, {status:409});
     }
     const currentPrefs = parsePreferences(user.preferences);
+    const requestedDailyGoal = Number(body.preferences?.dailyGoalMinutes);
     const nextPrefs = body.preferences
       ? { ...currentPrefs, ...body.preferences,
           smartCalendarCache: currentPrefs.smartCalendarCache,
           smartCalendarRateWindow: currentPrefs.smartCalendarRateWindow,
           aiAdvisorRateWindow: currentPrefs.aiAdvisorRateWindow,
-          cancelCount:currentPrefs.cancelCount, mortalMinutesDone:currentPrefs.mortalMinutesDone }
+          cancelCount: currentPrefs.cancelCount,
+          cancelCountResetDate: currentPrefs.cancelCountResetDate,
+          cancelCountResetCycleStart: currentPrefs.cancelCountResetCycleStart,
+          dailyGoalMinutes: body.preferences.dailyGoalMinutes === undefined
+            ? currentPrefs.dailyGoalMinutes
+            : Number.isFinite(requestedDailyGoal)
+              ? Math.max(1, Math.min(1440, Math.round(requestedDailyGoal)))
+              : currentPrefs.dailyGoalMinutes,
+          dailyGoalStreak: currentPrefs.dailyGoalStreak,
+          dailyGoalLastAchievedDate: currentPrefs.dailyGoalLastAchievedDate,
+          dailyGoalHistory: currentPrefs.dailyGoalHistory,
+          mortalMinutesDone: currentPrefs.mortalMinutesDone }
       : currentPrefs;
 
     const daoHieu =
