@@ -33,7 +33,7 @@ import {
   type PriorityGroup,
 } from "@/lib/multiCoursePriorityEngine";
 import {
-  validateStudySchedule, vietnamMinutes,
+  validateStudySchedule, vietnamMinutes, getVietnamWeekDates,
   DEFAULT_STUDY_PLANNER_PROFILE,
   type StudyMode,
   type StudyPlannerProfile,
@@ -336,9 +336,35 @@ export const AcademyHall = React.memo(function AcademyHall({
   const persistStudyProfile = useCallback(
     (next: StudyPlannerProfile) => {
       setStudyProfile(next);
-      void onUpdatePreferences({ studyPlannerProfile: next },true).catch(()=>onNotify("Chưa lưu được lịch vào tài khoản. Hãy thử lại."));
+      // Keep an append-only notebook snapshot so regenerating or editing the planner
+      // never erases the study tasks that were previously scheduled.
+      const weekDates = getVietnamWeekDates(getVietnamDateKey());
+      const existing = user.preferences.studyPlannerNotebook ?? [];
+      const notebook = new Map(existing.map((entry) => [entry.id, entry] as const));
+      for (const session of next.sessions) {
+        const date = session.date || weekDates[session.dayOfWeek];
+        if (!date) continue;
+        const id = `${date}:${session.id}`;
+        if (notebook.has(id)) continue;
+        notebook.set(id, {
+          id,
+          date,
+          startTime: session.startTime,
+          endTime: session.endTime,
+          durationMinutes: session.durationMinutes,
+          courseCode: session.courseCode,
+          courseName: session.courseName,
+          goal: session.goal,
+          focusType: session.focusType,
+          savedAt: new Date().toISOString(),
+        });
+      }
+      void onUpdatePreferences({
+        studyPlannerProfile: next,
+        studyPlannerNotebook: Array.from(notebook.values()).slice(-2000),
+      }, true).catch(() => onNotify("Chưa lưu được lịch và sổ tay học tập. Hãy thử lại."));
     },
-    [onUpdatePreferences,onNotify]
+    [onUpdatePreferences,onNotify,user.preferences.studyPlannerNotebook]
   );
 
   const todayVn = getVietnamDateKey();
