@@ -816,7 +816,7 @@ export function BreakthroughModal({
             )}
 
             <section className="alert-box stack-sm" style={{ fontSize: "0.84rem" }}>
-              <strong>Tâm Nguyện Hôm Nay · {dailyGoalMinutes} phút</strong>
+              <strong>Tâm Nguyện Hôm Nay · mốc streak cố định 400 phút</strong>
               <div className="list-item-sub">
                 Chuỗi hoàn thành: <strong>{goalStreak} ngày</strong>
                 {goalStreak >= 4 ? " · Đã đủ điều kiện bảo toàn đạo tâm!" : ` · Còn ${Math.max(0, 4 - goalStreak)} ngày để reset số lần hủy`}
@@ -874,7 +874,7 @@ export function BreakthroughModal({
                   Luyện Khí Tầng 1.
                 </li>
                 <li>
-                  <strong>Tâm nguyện tu luyện:</strong> Mỗi ngày đạt đủ mục tiêu đã đặt chỉ tính 1 ngày streak. Đạt 4 ngày liên tiếp sẽ reset số lần hủy về 0.
+                  <strong>Tâm nguyện tu luyện:</strong> Mỗi ngày phải học đủ 400 phút mới được tính 1 ngày streak (không phụ thuộc mục tiêu cá nhân đã tùy chỉnh). Đạt 4 ngày liên tiếp sẽ reset số lần hủy về 0.
                 </li>
                 <li>
                   <strong>Thiên địa dị tượng:</strong> Khi đột phá, Thiên Lôi Đại Trận
