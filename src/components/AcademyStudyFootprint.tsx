@@ -1,0 +1,112 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import { CheckCircle2, Clock3, Footprints, Layers3 } from "lucide-react";
+
+type CompletedStudyRow = {
+  id: string;
+  date: string;
+  minutes: number;
+  code: string | null;
+  taskTitle: string | null;
+};
+
+type FootprintGroup = {
+  title: string;
+  sessions: number;
+  minutes: number;
+  latestDate: string;
+};
+
+export function AcademyStudyFootprint() {
+  const [rows, setRows] = useState<CompletedStudyRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/study", { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Không tải được dấu chân tu luyện.");
+        const data = await response.json();
+        if (!controller.signal.aborted) {
+          setRows(Array.isArray(data.rows) ? data.rows : []);
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const groups = useMemo(() => {
+    const map = new Map<string, FootprintGroup>();
+    for (const row of rows) {
+      const title = row.taskTitle?.trim() || "Other";
+      const current = map.get(title) ?? {
+        title,
+        sessions: 0,
+        minutes: 0,
+        latestDate: row.date,
+      };
+      current.sessions += 1;
+      current.minutes += row.minutes;
+      if (row.date > current.latestDate) current.latestDate = row.date;
+      map.set(title, current);
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.title === "Other") return 1;
+      if (b.title === "Other") return -1;
+      return b.minutes - a.minutes || a.title.localeCompare(b.title, "vi");
+    });
+  }, [rows]);
+
+  const totalMinutes = rows.reduce((sum, row) => sum + row.minutes, 0);
+
+  return (
+    <section className="academy-footprint">
+      <div className="academy-footprint-head">
+        <div>
+          <span className="academy-footprint-eyebrow"><Footprints size={13} /> HÀNH TRÌNH HỌC TẬP</span>
+          <h3>Dấu chân tu luyện</h3>
+          <p>Các nhiệm vụ đã hoàn thành qua những phiên bế quan tập trung.</p>
+        </div>
+        <div className="academy-footprint-total">
+          <strong>{rows.length}</strong>
+          <span>phiên hoàn tất</span>
+          <small>{Math.floor(totalMinutes / 60)}g {totalMinutes % 60}p tích lũy</small>
+        </div>
+      </div>
+
+      {loading ? (
+        <p className="academy-footprint-empty">Đang thu thập dấu chân tu luyện…</p>
+      ) : failed ? (
+        <p className="academy-footprint-empty">Chưa tải được lịch sử học tập. Hãy tải lại trang để thử lại.</p>
+      ) : groups.length === 0 ? (
+        <p className="academy-footprint-empty">Chưa có nhiệm vụ nào được ghi nhận hoàn thành.</p>
+      ) : (
+        <div className="academy-footprint-list">
+          {groups.map((group) => (
+            <article className={group.title === "Other" ? "academy-footprint-row is-other" : "academy-footprint-row"} key={group.title}>
+              <span className="academy-footprint-icon">
+                {group.title === "Other" ? <Layers3 size={16} /> : <CheckCircle2 size={16} />}
+              </span>
+              <div className="academy-footprint-copy">
+                <strong>{group.title}</strong>
+                <small>Hoàn thành gần nhất: {group.latestDate}</small>
+              </div>
+              <div className="academy-footprint-metrics">
+                <b>{group.sessions} phiên</b>
+                <small><Clock3 size={12} /> {Math.floor(group.minutes / 60)}g {group.minutes % 60}p</small>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
