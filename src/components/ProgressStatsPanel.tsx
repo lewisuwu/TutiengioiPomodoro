@@ -89,7 +89,7 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
   revision = "",
   externalRows,
   compact = false,
-  streakDays = 0,
+  streakDays,
   currentExp,
   realmName,
   totalFocusMinutes,
@@ -107,17 +107,26 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
   const [dailyGoal, setDailyGoal] = useState(400);
   const [goalDraft, setGoalDraft] = useState("400");
   const [goalSaving, setGoalSaving] = useState(false);
+  const [profileStats, setProfileStats] = useState<{ streakDays: number; currentExp: number; realmName: string } | null>(null);
 
   useEffect(() => {
     const ctrl = new AbortController();
     fetch("/api/auth/me", { signal: ctrl.signal, cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        const saved = Number(data?.user?.preferences?.dailyGoalMinutes);
-        if (!ctrl.signal.aborted && Number.isFinite(saved) && saved >= 1) {
-          const safe = Math.min(1440, Math.round(saved));
-          setDailyGoal(safe);
-          setGoalDraft(String(safe));
+        const profile = data?.user;
+        if (!ctrl.signal.aborted && profile) {
+          setProfileStats({
+            streakDays: Number.isFinite(Number(profile.streakDays)) ? Math.max(0, Number(profile.streakDays)) : 0,
+            currentExp: Number.isFinite(Number(profile.currentExp)) ? Number(profile.currentExp) : 0,
+            realmName: typeof profile.realm?.fullName === "string" ? profile.realm.fullName : "Phàm Nhân",
+          });
+          const saved = Number(profile.preferences?.dailyGoalMinutes);
+          if (Number.isFinite(saved) && saved >= 1) {
+            const safe = Math.min(1440, Math.round(saved));
+            setDailyGoal(safe);
+            setGoalDraft(String(safe));
+          }
         }
       })
       .catch(() => {});
@@ -469,6 +478,9 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
   const allMinutes =
     totalFocusMinutes ?? rows.reduce((sum, row) => sum + row.minutes, 0);
   const allSessions = totalCompletedSessions ?? rows.length;
+  const shownStreakDays = streakDays ?? profileStats?.streakDays ?? 0;
+  const shownCurrentExp = currentExp ?? profileStats?.currentExp;
+  const shownRealmName = realmName ?? profileStats?.realmName ?? "Cảnh giới hiện tại";
 
   const periodTag =
     mode === "day"
@@ -581,7 +593,7 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
             <article className="pstat-overview-card is-gold">
               <span className="pstat-card-icon"><Flame size={16} /></span>
               <span className="pstat-card-label">Chuỗi học hiện tại</span>
-              <strong>{Math.max(0, streakDays)} ngày</strong>
+              <strong>{Math.max(0, shownStreakDays)} ngày</strong>
               <small>Kỷ lục: {longestStreak} ngày</small>
             </article>
 
@@ -596,11 +608,11 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
               <span className="pstat-card-icon"><Sparkles size={16} /></span>
               <span className="pstat-card-label">Tu vi hiện tại</span>
               <strong>
-                {typeof currentExp === "number"
-                  ? currentExp.toLocaleString("vi-VN")
+                {typeof shownCurrentExp === "number"
+                  ? shownCurrentExp.toLocaleString("vi-VN")
                   : "—"}
               </strong>
-              <small>{realmName || "Cảnh giới hiện tại"}</small>
+              <small>{shownRealmName}</small>
             </article>
           </div>
 
