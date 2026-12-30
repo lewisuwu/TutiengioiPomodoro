@@ -3157,7 +3157,7 @@ export const AcademyHall = React.memo(function AcademyHall({
         />
       )}
 
-      <AcademyStudyFootprint />
+      <AcademyStudyFootprint user={user} />
 
       {/* ==================== TAB 4: STUDY PLANNER ==================== */}
       {subTab === "planner" && (
