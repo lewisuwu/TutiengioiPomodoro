@@ -29,6 +29,9 @@ export async function POST(
       +now >= +session.startedAt + 60000 * session.plannedMinutes
     )
       return Response.json({ error: "Đã hết giờ." }, { status: 409 });
+    const resumedStartedAt = session.pausedAt
+      ? new Date(+session.startedAt + (+now - +session.pausedAt))
+      : session.startedAt;
     const result = await tx.focusSession.updateMany({
       where: {
         id,
@@ -38,21 +41,19 @@ export async function POST(
         startedAt: session.startedAt,
       },
       data: session.pausedAt
-        ? {
-            pausedAt: null,
-            startedAt: new Date(
-              +session.startedAt + (+now - +session.pausedAt),
-            ),
-          }
+        ? { pausedAt: null, startedAt: resumedStartedAt }
         : { pausedAt: now },
     });
     if (!result.count)
       return Response.json({ error: "Đang đồng bộ lại." }, { status: 409 });
+
+    // The guarded update already gives us the exact new values; avoid a second DB read.
     return Response.json({
-      session: await tx.focusSession.findUnique({
-        where: { id },
-        include: { task: true },
-      }),
+      session: {
+        ...session,
+        pausedAt: session.pausedAt ? null : now,
+        startedAt: session.pausedAt ? resumedStartedAt : session.startedAt,
+      },
     });
   });
 }
