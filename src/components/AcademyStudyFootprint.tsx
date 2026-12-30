@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Clock3, Footprints, Layers3 } from "lucide-react";
+import { CheckCircle2, Clock3, Flame, Footprints, Layers3, Sparkles } from "lucide-react";
+import type { UserProfile } from "@/lib/types";
 
 type CompletedStudyRow = {
   id: string;
@@ -18,7 +19,7 @@ type FootprintGroup = {
   latestDate: string;
 };
 
-export function AcademyStudyFootprint() {
+export function AcademyStudyFootprint({ user }: { user: UserProfile }) {
   const [rows, setRows] = useState<CompletedStudyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -75,10 +76,22 @@ export function AcademyStudyFootprint() {
           <h3>Dấu chân tu luyện</h3>
           <p>Các nhiệm vụ đã hoàn thành qua những phiên bế quan tập trung.</p>
         </div>
-        <div className="academy-footprint-total">
-          <strong>{rows.length}</strong>
-          <span>phiên hoàn tất</span>
-          <small>{Math.floor(totalMinutes / 60)}g {totalMinutes % 60}p tích lũy</small>
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 10 }}>
+          <div className="academy-footprint-total">
+            <strong>{user.streakDays}</strong>
+            <span><Flame size={12} style={{ display: "inline", verticalAlign: "middle" }} /> ngày streak</span>
+            <small>Chuỗi học hiện tại</small>
+          </div>
+          <div className="academy-footprint-total">
+            <strong style={{ fontSize: "clamp(0.9rem, 2vw, 1.2rem)" }}>{user.realm.fullName}</strong>
+            <span><Sparkles size={12} style={{ display: "inline", verticalAlign: "middle" }} /> Tu vi hiện tại</span>
+            <small>{user.currentExp.toLocaleString("vi-VN")} Linh Khí</small>
+          </div>
+          <div className="academy-footprint-total">
+            <strong>{rows.length}</strong>
+            <span>phiên hoàn tất</span>
+            <small>{Math.floor(totalMinutes / 60)}g {totalMinutes % 60}p tích lũy</small>
+          </div>
         </div>
       </div>
 
