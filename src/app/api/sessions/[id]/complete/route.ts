@@ -109,20 +109,17 @@ export async function POST(
 
       if (session.mode === "FOCUS") {
         const prefs = parsePreferences(latest.preferences);
-        const dailyGoalMinutes = 400;
+        const dailyGoalMinutes = Math.max(1, Math.min(1440, Math.round(prefs.dailyGoalMinutes || 400)));
         const todayKey = getVietnamDateKey(now);
-        const firstGoalDateKey = getVietnamDateKey(
-          new Date(now.getTime() - 3 * 86400000),
-        );
-        const goalWindowStart = new Date(
-          `${firstGoalDateKey}T00:00:00+07:00`,
+        const historyStart = new Date(
+          `${getVietnamDateKey(new Date(now.getTime() - 29 * 86400000))}T00:00:00+07:00`,
         );
         const goalWindowSessions = await tx.focusSession.findMany({
           where: {
             userId: user.id,
             status: "COMPLETED",
             mode: "FOCUS",
-            endedAt: { gte: goalWindowStart, lte: now },
+            endedAt: { gte: historyStart, lte: now },
           },
           select: { endedAt: true, plannedMinutes: true },
         });
@@ -130,20 +127,30 @@ export async function POST(
         for (const completedSession of goalWindowSessions) {
           if (!completedSession.endedAt) continue;
           const dateKey = getVietnamDateKey(completedSession.endedAt);
-          minutesByVietnamDate.set(
-            dateKey,
-            (minutesByVietnamDate.get(dateKey) ?? 0) +
-              completedSession.plannedMinutes,
-          );
+          minutesByVietnamDate.set(dateKey, (minutesByVietnamDate.get(dateKey) ?? 0) + completedSession.plannedMinutes);
         }
-        const achievedFourDayGoal = [0, 1, 2, 3].every((daysAgo) => {
-          const dateKey = getVietnamDateKey(
-            new Date(now.getTime() - daysAgo * 86400000),
-          );
-          return (minutesByVietnamDate.get(dateKey) ?? 0) >= dailyGoalMinutes;
+        const previousGoalHistory = new Map((prefs.dailyGoalHistory ?? []).map((entry) => [entry.date, entry]));
+        const nextGoalHistory = Array.from({ length: 30 }, (_, index) => {
+          const dateKey = getVietnamDateKey(new Date(now.getTime() - (29 - index) * 86400000));
+          const previous = previousGoalHistory.get(dateKey);
+          const goalMinutes = dateKey === todayKey ? dailyGoalMinutes : previous?.goalMinutes ?? dailyGoalMinutes;
+          const minutes = minutesByVietnamDate.get(dateKey) ?? 0;
+          return { date: dateKey, minutes, goalMinutes, achieved: minutes >= goalMinutes };
         });
-        const resetCancelCount =
-          achievedFourDayGoal && prefs.cancelCountResetDate !== todayKey;
+        const historyByDate = new Map(nextGoalHistory.map((entry) => [entry.date, entry]));
+        const todayAchieved = historyByDate.get(todayKey)?.achieved ?? false;
+        const yesterdayKey = getVietnamDateKey(new Date(now.getTime() - 86400000));
+        let streakDate = todayAchieved ? todayKey : yesterdayKey;
+        let goalStreak = 0;
+        let streakStartDate = streakDate;
+        while (goalStreak < 30) {
+          const entry = historyByDate.get(streakDate);
+          if (!entry?.achieved) break;
+          goalStreak += 1;
+          streakStartDate = streakDate;
+          streakDate = getVietnamDateKey(new Date(new Date(`${streakDate}T12:00:00+07:00`).getTime() - 86400000));
+        }
+        const resetCancelCount = goalStreak >= 4 && prefs.cancelCountResetCycleStart !== streakStartDate;
         const nextCancelCount = resetCancelCount ? 0 : prefs.cancelCount;
 
         let nextRealmLevel = latest.realmLevel;
@@ -170,7 +177,11 @@ export async function POST(
             preferences: JSON.stringify({
               ...prefs,
               cancelCount: nextCancelCount,
-              ...(resetCancelCount ? { cancelCountResetDate: todayKey } : {}),
+              ...(resetCancelCount ? { cancelCountResetDate: todayKey, cancelCountResetCycleStart: streakStartDate } : {}),
+              dailyGoalMinutes,
+              dailyGoalStreak: goalStreak,
+              dailyGoalLastAchievedDate: todayAchieved ? todayKey : historyByDate.get(yesterdayKey)?.achieved ? yesterdayKey : prefs.dailyGoalLastAchievedDate,
+              dailyGoalHistory: nextGoalHistory,
               mortalMinutesDone: nextMortalMinutes,
             }),
           },
@@ -219,6 +230,10 @@ export async function POST(
           restoredFromMortal,
           cancelCount: nextCancelCount,
           cancelCountReset: resetCancelCount,
+          dailyGoalMinutes,
+          dailyGoalStreak: goalStreak,
+          dailyGoalAchievedToday: todayAchieved,
+          dailyGoalHistory: nextGoalHistory.slice(-4),
           mortalMinutesDone: nextMortalMinutes,
         });
       }
