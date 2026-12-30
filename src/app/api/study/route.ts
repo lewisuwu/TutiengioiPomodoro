@@ -40,6 +40,7 @@ export async function GET() {
         taskTitle: s.task?.title ?? null,
       })),
       log,
+      plannerRows: user.preferences.studyPlannerNotebook ?? [],
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );
