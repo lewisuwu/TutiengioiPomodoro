@@ -5587,3 +5587,61 @@ dialog.ascension-dialog .realm-restore-card-btn{
     min-width:88px!important;
   }
 }
+
+
+/* V16.2.6 — Align planner handwriting text to the parchment rules */
+[data-theme] .app-shell[data-land] dialog.day-scroll .leaves textarea{
+  display:block!important;
+  box-sizing:border-box!important;
+  width:100%!important;
+  min-height:150px!important;
+  padding:0 12px!important;
+  margin:10px 0 0!important;
+  border:1px solid rgba(151,116,61,.34)!important;
+  border-radius:5px!important;
+  color:#392918!important;
+  font-family:var(--font-serif),Georgia,serif!important;
+  font-size:21px!important;
+  font-weight:500!important;
+  line-height:46px!important;
+  letter-spacing:0!important;
+  white-space:pre-wrap!important;
+  overflow-wrap:break-word!important;
+  background-color:rgba(255,250,237,.72)!important;
+  background-image:repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 44px,
+    rgba(151,119,67,.38) 44px,
+    rgba(151,119,67,.38) 45px,
+    transparent 45px,
+    transparent 46px
+  )!important;
+  background-position:0 0!important;
+  background-size:100% 46px!important;
+  background-attachment:local!important;
+  box-shadow:inset 0 1px 3px rgba(77,51,20,.035)!important;
+  transition:none!important;
+  transform:none!important;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll .leaves textarea:focus{
+  outline:2px solid rgba(190,151,75,.72)!important;
+  outline-offset:2px!important;
+}
+@media(max-width:680px){
+  [data-theme] .app-shell[data-land] dialog.day-scroll .leaves textarea{
+    padding:0 10px!important;
+    font-size:19px!important;
+    line-height:42px!important;
+    background-size:100% 42px!important;
+    background-image:repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent 40px,
+      rgba(151,119,67,.38) 40px,
+      rgba(151,119,67,.38) 41px,
+      transparent 41px,
+      transparent 42px
+    )!important;
+  }
+}
