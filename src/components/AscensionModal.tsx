@@ -293,6 +293,9 @@ export function BreakthroughModal({
   const successRate = Math.min(100, baseRate + boostPct);
   const isMortal = user.realmLevel <= 0;
   const canAttempt = !isMortal && user.canBreakthrough && Boolean(nextRealm);
+  const dailyGoalMinutes = Math.max(1, user.preferences.dailyGoalMinutes || 400);
+  const goalHistory = [...(user.preferences.dailyGoalHistory ?? [])].slice(-4).reverse();
+  const goalStreak = user.preferences.dailyGoalStreak ?? 0;
 
   function replayClimaxVfx() {
     if (phase !== "success" && phase !== "fail") return;
@@ -790,6 +793,35 @@ export function BreakthroughModal({
               </>
             )}
 
+            <section className="alert-box stack-sm" style={{ fontSize: "0.84rem" }}>
+              <strong>Tâm Nguyện Hôm Nay · {dailyGoalMinutes} phút</strong>
+              <div className="list-item-sub">
+                Chuỗi hoàn thành: <strong>{goalStreak} ngày</strong>
+                {goalStreak >= 4 ? " · Đã đủ điều kiện bảo toàn đạo tâm!" : ` · Còn ${Math.max(0, 4 - goalStreak)} ngày để reset số lần hủy`}
+              </div>
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem" }}>
+                  <thead><tr>
+                    <th style={{ textAlign: "left", padding: "6px" }}>Ngày</th>
+                    <th style={{ textAlign: "right", padding: "6px" }}>Đã học</th>
+                    <th style={{ textAlign: "right", padding: "6px" }}>Mục tiêu</th>
+                    <th style={{ textAlign: "right", padding: "6px" }}>Trạng thái</th>
+                  </tr></thead>
+                  <tbody>
+                    {goalHistory.map((entry) => (
+                      <tr key={entry.date}>
+                        <td style={{ padding: "6px" }}>{entry.date}</td>
+                        <td style={{ textAlign: "right", padding: "6px" }}>{entry.minutes}p</td>
+                        <td style={{ textAlign: "right", padding: "6px" }}>{entry.goalMinutes}p</td>
+                        <td style={{ textAlign: "right", padding: "6px", color: entry.achieved ? "var(--accent-gold)" : "var(--text-muted)" }}>{entry.achieved ? "✓ Đạt" : "Chưa đạt"}</td>
+                      </tr>
+                    ))}
+                    {goalHistory.length === 0 && <tr><td colSpan={4} style={{ padding: "8px", textAlign: "center" }}>Chưa có dữ liệu tâm nguyện.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
             <div className="alert-box stack-sm" style={{ fontSize: "0.84rem" }}>
               <strong
                 style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
@@ -818,6 +850,9 @@ export function BreakthroughModal({
                   Nếu không đủ bậc để hạ, sẽ đọa xuống làm <strong>Phàm Nhân</strong> và
                   phải hoàn thành đủ <strong>30 phút Pomodoro</strong> mới được trở lại
                   Luyện Khí Tầng 1.
+                </li>
+                <li>
+                  <strong>Tâm nguyện tu luyện:</strong> Mỗi ngày đạt đủ mục tiêu đã đặt chỉ tính 1 ngày streak. Đạt 4 ngày liên tiếp sẽ reset số lần hủy về 0.
                 </li>
                 <li>
                   <strong>Thiên địa dị tượng:</strong> Khi đột phá, Thiên Lôi Đại Trận
