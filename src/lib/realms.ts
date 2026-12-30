@@ -310,6 +310,11 @@ export interface UserPreferences {
   autoDriveBackup: boolean;
   cancelCount: number;
   cancelCountResetDate?: string;
+  dailyGoalMinutes: number;
+  dailyGoalStreak?: number;
+  dailyGoalLastAchievedDate?: string;
+  cancelCountResetCycleStart?: string;
+  dailyGoalHistory?: Array<{ date: string; minutes: number; goalMinutes: number; achieved: boolean }>;
   mortalMinutesDone: number;
   examDeadlines?: ExamDeadlineItem[];
   selectedCompanion?: string;
@@ -358,6 +363,9 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   driveWebhookUrl: "",
   autoDriveBackup: false,
   cancelCount: 0,
+  dailyGoalMinutes: 400,
+  dailyGoalStreak: 0,
+  dailyGoalHistory: [],
   mortalMinutesDone: 0,
 };
 
