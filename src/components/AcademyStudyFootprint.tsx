@@ -19,7 +19,7 @@ type FootprintGroup = {
   latestDate: string;
 };
 
-export function AcademyStudyFootprint({ user }: { user: UserProfile }) {
+export function AcademyStudyFootprint({ user }: { user?: UserProfile }) {
   const [rows, setRows] = useState<CompletedStudyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -77,16 +77,20 @@ export function AcademyStudyFootprint({ user }: { user: UserProfile }) {
           <p>Các nhiệm vụ đã hoàn thành qua những phiên bế quan tập trung.</p>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 10 }}>
-          <div className="academy-footprint-total">
-            <strong>{user.streakDays}</strong>
-            <span><Flame size={12} style={{ display: "inline", verticalAlign: "middle" }} /> ngày streak</span>
-            <small>Chuỗi học hiện tại</small>
-          </div>
-          <div className="academy-footprint-total">
-            <strong style={{ fontSize: "clamp(0.9rem, 2vw, 1.2rem)" }}>{user.realm.fullName}</strong>
-            <span><Sparkles size={12} style={{ display: "inline", verticalAlign: "middle" }} /> Tu vi hiện tại</span>
-            <small>{user.currentExp.toLocaleString("vi-VN")} Linh Khí</small>
-          </div>
+          {user && (
+            <>
+              <div className="academy-footprint-total">
+                <strong>{user.streakDays}</strong>
+                <span><Flame size={12} style={{ display: "inline", verticalAlign: "middle" }} /> ngày streak</span>
+                <small>Chuỗi học hiện tại</small>
+              </div>
+              <div className="academy-footprint-total">
+                <strong style={{ fontSize: "clamp(0.9rem, 2vw, 1.2rem)" }}>{user.realm.fullName}</strong>
+                <span><Sparkles size={12} style={{ display: "inline", verticalAlign: "middle" }} /> Tu vi hiện tại</span>
+                <small>{user.currentExp.toLocaleString("vi-VN")} Linh Khí</small>
+              </div>
+            </>
+          )}
           <div className="academy-footprint-total">
             <strong>{rows.length}</strong>
             <span>phiên hoàn tất</span>
