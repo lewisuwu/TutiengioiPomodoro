@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Clock3, Flame, Footprints, Layers3, Sparkles } from "lucide-react";
+import { Calendar, CheckCircle2, Clock3, Flame, Footprints, Layers3, Sparkles } from "lucide-react";
 import type { UserProfile } from "@/lib/types";
 
 type CompletedStudyRow = {
@@ -10,6 +10,19 @@ type CompletedStudyRow = {
   minutes: number;
   code: string | null;
   taskTitle: string | null;
+};
+
+type PlannerNotebookRow = {
+  id: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  courseCode: string;
+  courseName: string;
+  goal: string;
+  focusType: string;
+  savedAt: string;
 };
 
 type FootprintGroup = {
@@ -21,6 +34,7 @@ type FootprintGroup = {
 
 export function AcademyStudyFootprint({ user }: { user?: UserProfile }) {
   const [rows, setRows] = useState<CompletedStudyRow[]>([]);
+  const [plannerRows, setPlannerRows] = useState<PlannerNotebookRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
@@ -32,6 +46,7 @@ export function AcademyStudyFootprint({ user }: { user?: UserProfile }) {
         const data = await response.json();
         if (!controller.signal.aborted) {
           setRows(Array.isArray(data.rows) ? data.rows : []);
+          setPlannerRows(Array.isArray(data.plannerRows) ? data.plannerRows : []);
           setFailed(false);
         }
       })
@@ -98,6 +113,26 @@ export function AcademyStudyFootprint({ user }: { user?: UserProfile }) {
           </div>
         </div>
       </div>
+
+      {plannerRows.length > 0 && (
+        <div className="academy-footprint-notebook" style={{ marginTop: 18 }}>
+          <div className="academy-footprint-eyebrow"><Sparkles size={13} /> SỔ TAY KẾ HOẠCH HỌC TẬP ĐÃ LƯU</div>
+          <p className="academy-footprint-empty">Các nhiệm vụ đã được lưu cố định theo ngày; tạo lại thời khóa biểu sẽ không xóa lịch sử này.</p>
+          <div className="academy-footprint-list">
+            {[...plannerRows].sort((a, b) => b.date.localeCompare(a.date) || a.startTime.localeCompare(b.startTime)).map((item) => (
+              <article className="academy-footprint-row" key={item.id}>
+                <span className="academy-footprint-icon"><Calendar size={16} /></span>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <strong>{item.courseCode} · {item.courseName}</strong>
+                  <small>{item.date} · {item.startTime}–{item.endTime} · {item.durationMinutes} phút</small>
+                  <p>{item.goal || "Chưa có mục tiêu cụ thể"}</p>
+                </div>
+                <span className="academy-footprint-notebook-tag">Đã lưu</span>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <p className="academy-footprint-empty">Đang thu thập dấu chân tu luyện…</p>
