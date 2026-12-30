@@ -85,6 +85,7 @@ const AcademyAnalyticsTab = dynamic(() => import("./AcademyAnalyticsTab").then((
   loading: () => <div className="academy-muted">Đang mở Phân tích &amp; Mô phỏng…</div>,
 });
 import { UitKnowledgeDashboard } from "./UitKnowledgeDashboard";
+import { AcademyStudyFootprint } from "./AcademyStudyFootprint";
 import { classifyUitCourse } from "@/lib/uit/course-classifier";
 
 interface AcademyHallProps {
@@ -3155,6 +3156,8 @@ export const AcademyHall = React.memo(function AcademyHall({
           examDeadlines={user.preferences.examDeadlines}
         />
       )}
+
+      <AcademyStudyFootprint />
 
       {/* ==================== TAB 4: STUDY PLANNER ==================== */}
       {subTab === "planner" && (
