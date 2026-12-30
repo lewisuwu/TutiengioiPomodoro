@@ -310,7 +310,7 @@ export interface UserPreferences {
   autoDriveBackup: boolean;
   cancelCount: number;
   cancelCountResetDate?: string;
-  dailyGoalMinutes: number;
+  dailyGoalMinutes?: number;
   dailyGoalStreak?: number;
   dailyGoalLastAchievedDate?: string;
   cancelCountResetCycleStart?: string;
