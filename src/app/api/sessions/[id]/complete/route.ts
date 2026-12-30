@@ -137,7 +137,7 @@ export async function POST(
           const minutes = minutesByVietnamDate.get(dateKey) ?? 0;
           return { date: dateKey, minutes, goalMinutes, achieved: minutes >= goalMinutes };
         });
-        const historyByDate = new Map(nextGoalHistory.map((entry) => [entry.date, entry]));
+        const historyByDate = new Map(nextGoalHistory.map((entry) => [entry.date, entry] as const));
         const todayAchieved = historyByDate.get(todayKey)?.achieved ?? false;
         const yesterdayKey = getVietnamDateKey(new Date(now.getTime() - 86400000));
         let streakDate = todayAchieved ? todayKey : yesterdayKey;
