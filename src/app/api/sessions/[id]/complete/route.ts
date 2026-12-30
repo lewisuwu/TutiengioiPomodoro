@@ -133,9 +133,9 @@ export async function POST(
         const nextGoalHistory = Array.from({ length: 30 }, (_, index) => {
           const dateKey = getVietnamDateKey(new Date(now.getTime() - (29 - index) * 86400000));
           const previous = previousGoalHistory.get(dateKey);
-          const goalMinutes = dateKey === todayKey ? dailyGoalMinutes : previous?.goalMinutes ?? dailyGoalMinutes;
+          const goalMinutes = 400;
           const minutes = minutesByVietnamDate.get(dateKey) ?? 0;
-          return { date: dateKey, minutes, goalMinutes, achieved: minutes >= goalMinutes };
+          return { date: dateKey, minutes, goalMinutes, achieved: minutes >= 400 };
         });
         const historyByDate = new Map(nextGoalHistory.map((entry) => [entry.date, entry] as const));
         const todayAchieved = historyByDate.get(todayKey)?.achieved ?? false;
