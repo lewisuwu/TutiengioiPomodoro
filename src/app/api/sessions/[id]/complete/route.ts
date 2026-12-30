@@ -129,7 +129,7 @@ export async function POST(
           const dateKey = getVietnamDateKey(completedSession.endedAt);
           minutesByVietnamDate.set(dateKey, (minutesByVietnamDate.get(dateKey) ?? 0) + completedSession.plannedMinutes);
         }
-        const previousGoalHistory = new Map((prefs.dailyGoalHistory ?? []).map((entry) => [entry.date, entry]));
+        const previousGoalHistory = new Map((prefs.dailyGoalHistory ?? []).map((entry) => [entry.date, entry] as const));
         const nextGoalHistory = Array.from({ length: 30 }, (_, index) => {
           const dateKey = getVietnamDateKey(new Date(now.getTime() - (29 - index) * 86400000));
           const previous = previousGoalHistory.get(dateKey);
