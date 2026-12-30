@@ -5520,3 +5520,70 @@ dialog.ascension-dialog .realm-restore-card-btn{
  [data-theme] .app-shell[data-land] dialog.day-scroll .leaves section+section{border-left:0;border-top:1px solid rgba(156,119,62,.28)}
  [data-theme] .app-shell[data-land] dialog.day-scroll footer{padding:14px 18px!important}
 }
+
+/* V16.2.5 — Planner task-row alignment and lighter typing repaint */
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-session-row{
+  display:flex!important;
+  flex-direction:row!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  box-sizing:border-box!important;
+  width:100%!important;
+  min-width:0!important;
+  min-height:44px;
+  padding:7px 12px!important;
+  margin:7px 0 0!important;
+  gap:14px!important;
+  border:1px solid rgba(151,116,61,.28)!important;
+  border-left:3px solid #397563!important;
+  border-radius:7px!important;
+  background:linear-gradient(100deg,rgba(228,218,190,.68),rgba(255,250,236,.9))!important;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-session-row span{
+  display:block!important;
+  flex:1 1 auto!important;
+  min-width:0!important;
+  margin:0!important;
+  padding:2px 0!important;
+  color:#392918!important;
+  line-height:1.45!important;
+  text-align:left!important;
+  overflow-wrap:anywhere;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-session-row select{
+  display:block!important;
+  flex:0 0 auto!important;
+  width:auto!important;
+  min-width:96px!important;
+  min-height:36px;
+  margin:0!important;
+  padding:5px 9px!important;
+  text-align:center;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll textarea{
+  background-color:rgba(255,250,237,.5)!important;
+  background-image:repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 30px,
+    rgba(151,119,67,.32) 30px,
+    rgba(151,119,67,.32) 31px
+  )!important;
+  background-attachment:local;
+  transition:none!important;
+  box-shadow:inset 0 1px 3px rgba(77,51,20,.045)!important;
+}
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-session-row,
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-session-row span,
+[data-theme] .app-shell[data-land] dialog.day-scroll .planner-session-row select{
+  transition:none!important;
+}
+@media(max-width:680px){
+  [data-theme] .app-shell[data-land] dialog.day-scroll .planner-session-row{
+    gap:8px!important;
+    padding:7px 9px!important;
+  }
+  [data-theme] .app-shell[data-land] dialog.day-scroll .planner-session-row select{
+    min-width:88px!important;
+  }
+}
