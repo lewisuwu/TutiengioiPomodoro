@@ -293,9 +293,31 @@ export function BreakthroughModal({
   const successRate = Math.min(100, baseRate + boostPct);
   const isMortal = user.realmLevel <= 0;
   const canAttempt = !isMortal && user.canBreakthrough && Boolean(nextRealm);
-  const dailyGoalMinutes = Math.max(1, user.preferences.dailyGoalMinutes || 400);
-  const goalHistory = [...(user.preferences.dailyGoalHistory ?? [])].slice(-4).reverse();
-  const goalStreak = user.preferences.dailyGoalStreak ?? 0;
+  const [goalTracking, setGoalTracking] = useState(() => ({
+    goalMinutes: Math.max(1, user.preferences.dailyGoalMinutes || 400),
+    streak: user.preferences.dailyGoalStreak ?? 0,
+    history: [...(user.preferences.dailyGoalHistory ?? [])].slice(-4).reverse(),
+  }));
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/auth/me", { signal: controller.signal, cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const prefs = data?.user?.preferences;
+        if (!controller.signal.aborted && prefs) {
+          setGoalTracking({
+            goalMinutes: Math.max(1, Number(prefs.dailyGoalMinutes) || 400),
+            streak: Number(prefs.dailyGoalStreak) || 0,
+            history: [...(prefs.dailyGoalHistory ?? [])].slice(-4).reverse(),
+          });
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [user.id]);
+  const dailyGoalMinutes = goalTracking.goalMinutes;
+  const goalHistory = goalTracking.history;
+  const goalStreak = goalTracking.streak;
 
   function replayClimaxVfx() {
     if (phase !== "success" && phase !== "fail") return;
