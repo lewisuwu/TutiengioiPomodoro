@@ -105,10 +105,25 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
   const [error, setError] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
-  const dailyGoal = useMemo(
-    () => Math.max(1, load<number>("tienlo:goal:" + userId, 60)),
-    [userId, revision]
-  );
+  const [dailyGoal, setDailyGoal] = useState(400);
+  const [goalDraft, setGoalDraft] = useState("400");
+  const [goalSaving, setGoalSaving] = useState(false);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch("/api/auth/me", { signal: ctrl.signal, cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const saved = Number(data?.user?.preferences?.dailyGoalMinutes);
+        if (!ctrl.signal.aborted && Number.isFinite(saved) && saved >= 1) {
+          const safe = Math.min(1440, Math.round(saved));
+          setDailyGoal(safe);
+          setGoalDraft(String(safe));
+        }
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [userId]);
 
   useEffect(() => {
     if (externalRows) return;
@@ -352,6 +367,28 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
       sum + (date >= weekStart && date <= today ? value.minutes : 0),
     0
   );
+
+  async function saveDailyGoal() {
+    const value = Number(goalDraft);
+    if (!Number.isFinite(value) || value < 1 || value > 1440) return;
+    setGoalSaving(true);
+    try {
+      const res = await fetch("/api/auth/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preferences: { dailyGoalMinutes: Math.round(value) } }),
+      });
+      if (!res.ok) throw new Error("save failed");
+      const data = await res.json();
+      const saved = Math.max(1, Math.min(1440, Math.round(Number(data.preferences?.dailyGoalMinutes) || value)));
+      setDailyGoal(saved);
+      setGoalDraft(String(saved));
+    } catch {
+      setGoalDraft(String(dailyGoal));
+    } finally {
+      setGoalSaving(false);
+    }
+  }
 
   const weeklyGoal = dailyGoal * 7;
   const dailyProgress = Math.min(
@@ -672,9 +709,14 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
               <div>
                 <span className="pstat-eyebrow">GOAL TRACKING</span>
                 <h4><Target size={15} /> Mục tiêu tu luyện</h4>
-                <p>
-                  Mục tiêu ngày lấy từ cài đặt hiện tại; mục tiêu tuần = 7 ngày
-                </p>
+                <p>Tâm nguyện hôm nay · mặc định 400 phút, có thể tùy chỉnh</p>
+                <div className="row-wrap" style={{ gap: 8, marginTop: 8 }}>
+                  <label className="field-label" htmlFor="daily-study-goal">Mục tiêu (phút)</label>
+                  <input id="daily-study-goal" className="input font-mono" type="number" min={1} max={1440} value={goalDraft} onChange={(e) => setGoalDraft(e.target.value)} style={{ width: 104 }} />
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={goalSaving || !goalDraft.trim() || Number(goalDraft) < 1 || Number(goalDraft) > 1440} onClick={() => void saveDailyGoal()}>
+                    {goalSaving ? "Đang lưu..." : "Lưu mục tiêu"}
+                  </button>
+                </div>
               </div>
             </div>
 
