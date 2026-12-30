@@ -732,7 +732,8 @@ export function PomodoroAltar({
       const data = await res.json();
       if (!res.ok) {
         reconcile = true;
-        onNotify(data.error || "Không thể dừng phiên. Đang đồng bộ lại.");
+        setActiveSession(sessionToCancel);
+        onNotify(data.error || "Không thể dừng phiên. Đã khôi phục phiên và đang đồng bộ lại.");
         return;
       }
       if (!activeLocalSoundId && user.preferences.ambientMode === "silent") audioEngine.stopAmbient();
