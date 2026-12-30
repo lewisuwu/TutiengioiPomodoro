@@ -3,7 +3,7 @@
 import { RecognitionFields } from "./RecognitionFields";
 import { revisionOf, validProfile } from "@/lib/gpaPersistence";
 import { detectUitSectionKind, reconcileImportBatchRows } from "@/lib/syllabusParser";
-import React, { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { getVietnamDateKey, type ExamDeadlineItem } from "@/lib/realms";
 import type { UserProfile } from "@/lib/types";
 import {
@@ -366,6 +366,15 @@ export const AcademyHall = React.memo(function AcademyHall({
     },
     [onUpdatePreferences,onNotify,user.preferences.studyPlannerNotebook]
   );
+
+  const notebookSeeded = useRef(false);
+  useEffect(() => {
+    if (notebookSeeded.current) return;
+    notebookSeeded.current = true;
+    if (studyProfile.sessions.length > 0 && !(user.preferences.studyPlannerNotebook?.length)) {
+      persistStudyProfile(studyProfile);
+    }
+  }, [studyProfile, user.preferences.studyPlannerNotebook, persistStudyProfile]);
 
   const todayVn = getVietnamDateKey();
   const examDaysByCourseKey = useMemo(() => {
