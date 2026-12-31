@@ -2,6 +2,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { parsePreferences } from "@/lib/realms";
 import { callGeminiGenerateContent } from "@/lib/geminiClient";
+import { buildStudyFacts } from "@/lib/studyStatistics";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -38,30 +39,6 @@ function validMindmap(value: unknown, depth = 0, count = { n: 0 }): value is Nod
     return count.n <= 120 && !!node && typeof node === "object" && typeof node.name === "string" && node.name.length <= 100 && typeof node.completed === "boolean" && validMindmap(node.children, depth + 1, count);
   });
 }
-export function buildStudyFacts(tasks: Array<{id:string;title:string;subject:string|null;topic:string|null;status:string;completedAt:Date|null}>, sessions: Array<{id:string;taskId:string|null;startedAt:Date;endedAt:Date|null;task:{id:string;title:string;subject:string|null;topic:string|null}|null}>, period: Period, now: Date) {
-  const start = periodStart(period, now);
-  const selectedTasks = tasks.filter(t => t.status === "DONE" && t.completedAt && t.completedAt >= start && t.completedAt <= now);
-  const selectedSessions = sessions.filter(s => s.endedAt && s.endedAt >= start && s.endedAt <= now);
-  const totalMinutes = selectedSessions.reduce((sum, s) => sum + elapsedMinutes(s.startedAt, s.endedAt), 0);
-  const bySubject = new Map<string, {subject:string;minutes:number;completedTasks:number;topics:Set<string>;tasks:Array<{id:string;title:string;completedAt:string|null}>}>();
-  for (const task of selectedTasks) {
-    const subject = task.subject?.trim() || "CHƯA PHÂN MÔN";
-    const group = bySubject.get(subject) ?? {subject,minutes:0,completedTasks:0,topics:new Set<string>(),tasks:[]};
-    group.completedTasks++;
-    if (task.topic?.trim()) group.topics.add(task.topic.trim());
-    group.tasks.push({id:task.id,title:task.title,completedAt:task.completedAt?.toISOString() ?? null});
-    bySubject.set(subject,group);
-  }
-  for (const session of selectedSessions) {
-    const subject = session.task?.subject?.trim() || "CHƯA PHÂN MÔN";
-    const group = bySubject.get(subject) ?? {subject,minutes:0,completedTasks:0,topics:new Set<string>(),tasks:[]};
-    group.minutes += elapsedMinutes(session.startedAt,session.endedAt);
-    if (session.task?.topic?.trim()) group.topics.add(session.task.topic.trim());
-    bySubject.set(subject,group);
-  }
-  return {period,periodStart:start.toISOString(),periodEnd:now.toISOString(),completedTaskCount:selectedTasks.length,sessionCount:selectedSessions.length,totalMinutes,subjects:Array.from(bySubject.values()).map(g=>({...g,topics:Array.from(g.topics),tasks:g.tasks})).sort((a,b)=>b.minutes-a.minutes),completedTasks:selectedTasks.map(t=>({id:t.id,title:t.title,subject:t.subject,topic:t.topic,completedAt:t.completedAt?.toISOString()??null})),unfinishedTasks:tasks.filter(t=>t.status!=="DONE").map(t=>({title:t.title,subject:t.subject,topic:t.topic})),sessions:selectedSessions.map(s=>({id:s.id,taskId:s.taskId,taskTitle:s.task?.title??"Phiên không gắn nhiệm vụ",minutes:elapsedMinutes(s.startedAt,s.endedAt),endedAt:s.endedAt?.toISOString()??null,subject:s.task?.subject??null,topic:s.task?.topic??null}))};
-}
-
 export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) return Response.json({error:"Vui lòng đăng nhập"},{status:401,headers:NO_STORE});
