@@ -42,6 +42,10 @@ export interface TaskItem {
   id: string;
   title: string;
   category: string;
+  subject?: string | null;
+  topic?: string | null;
+  classificationSource?: "UNCLASSIFIED" | "AI" | "MANUAL";
+  classificationConfidence?: number | null;
   targetSessions: number;
   completedSessions: number;
   status: "TODO" | "DONE";

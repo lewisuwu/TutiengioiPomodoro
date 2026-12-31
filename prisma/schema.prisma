@@ -54,6 +54,10 @@ model Task {
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   title             String
   category          String   @default("Tu Luyện")
+  subject           String?
+  topic             String?
+  classificationSource String @default("UNCLASSIFIED")
+  classificationConfidence Float?
   targetSessions    Int      @default(2)
   completedSessions Int      @default(0)
   status            String   @default("TODO")

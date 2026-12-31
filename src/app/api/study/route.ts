@@ -1,48 +1,143 @@
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getVietnamDateKey, parsePreferences } from "@/lib/realms";
-export async function GET() {
+import { parsePreferences } from "@/lib/realms";
+import { callGeminiGenerateContent } from "@/lib/geminiClient";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+const TZ = "Asia/Ho_Chi_Minh";
+const NO_STORE = { "Cache-Control": "private, no-store" };
+type Period = "all" | "week" | "month" | "year";
+type Node = { name: string; completed: boolean; children: Node[] };
+
+function dateKey(date: Date) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+function periodStart(period: Period, now: Date) {
+  const key = dateKey(now);
+  if (period === "all") return new Date("1970-01-01T00:00:00Z");
+  const [year, month, day] = key.split("-").map(Number);
+  if (period === "year") return new Date(`${year}-01-01T00:00:00+07:00`);
+  if (period === "month") return new Date(`${year}-${String(month).padStart(2,"0")}-01T00:00:00+07:00`);
+  const localMidnight = new Date(`${key}T00:00:00+07:00`);
+  const weekday = new Date(localMidnight.getTime() + 7 * 3600000).getUTCDay();
+  return new Date(localMidnight.getTime() - ((weekday + 6) % 7) * 86400000);
+}
+function elapsedMinutes(startedAt: Date, endedAt: Date | null) {
+  if (!endedAt || endedAt <= startedAt) return 0;
+  return Math.max(0, Math.floor((endedAt.getTime() - startedAt.getTime()) / 60000));
+}
+function cleanJson(text: string): unknown {
+  const clean = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  return JSON.parse(clean);
+}
+function validMindmap(value: unknown, depth = 0, count = { n: 0 }): value is Node[] {
+  if (!Array.isArray(value) || depth > 4) return false;
+  return value.every((node) => {
+    count.n++;
+    return count.n <= 120 && !!node && typeof node === "object" && typeof node.name === "string" && node.name.length <= 100 && typeof node.completed === "boolean" && validMindmap(node.children, depth + 1, count);
+  });
+}
+export function buildStudyFacts(tasks: Array<{id:string;title:string;subject:string|null;topic:string|null;status:string;completedAt:Date|null}>, sessions: Array<{id:string;taskId:string|null;startedAt:Date;endedAt:Date|null;task:{id:string;title:string;subject:string|null;topic:string|null}|null}>, period: Period, now: Date) {
+  const start = periodStart(period, now);
+  const selectedTasks = tasks.filter(t => t.status === "DONE" && t.completedAt && t.completedAt >= start && t.completedAt <= now);
+  const selectedSessions = sessions.filter(s => s.endedAt && s.endedAt >= start && s.endedAt <= now);
+  const totalMinutes = selectedSessions.reduce((sum, s) => sum + elapsedMinutes(s.startedAt, s.endedAt), 0);
+  const bySubject = new Map<string, {subject:string;minutes:number;completedTasks:number;topics:Set<string>;tasks:Array<{id:string;title:string;completedAt:string|null}>}>();
+  for (const task of selectedTasks) {
+    const subject = task.subject?.trim() || "CHƯA PHÂN MÔN";
+    const group = bySubject.get(subject) ?? {subject,minutes:0,completedTasks:0,topics:new Set<string>(),tasks:[]};
+    group.completedTasks++;
+    if (task.topic?.trim()) group.topics.add(task.topic.trim());
+    group.tasks.push({id:task.id,title:task.title,completedAt:task.completedAt?.toISOString() ?? null});
+    bySubject.set(subject,group);
+  }
+  for (const session of selectedSessions) {
+    const subject = session.task?.subject?.trim() || "CHƯA PHÂN MÔN";
+    const group = bySubject.get(subject) ?? {subject,minutes:0,completedTasks:0,topics:new Set<string>(),tasks:[]};
+    group.minutes += elapsedMinutes(session.startedAt,session.endedAt);
+    if (session.task?.topic?.trim()) group.topics.add(session.task.topic.trim());
+    bySubject.set(subject,group);
+  }
+  return {period,periodStart:start.toISOString(),periodEnd:now.toISOString(),completedTaskCount:selectedTasks.length,sessionCount:selectedSessions.length,totalMinutes,subjects:Array.from(bySubject.values()).map(g=>({...g,topics:Array.from(g.topics),tasks:g.tasks})).sort((a,b)=>b.minutes-a.minutes),completedTasks:selectedTasks.map(t=>({id:t.id,title:t.title,subject:t.subject,topic:t.topic,completedAt:t.completedAt?.toISOString()??null})),unfinishedTasks:tasks.filter(t=>t.status!=="DONE").map(t=>({title:t.title,subject:t.subject,topic:t.topic})),sessions:selectedSessions.map(s=>({id:s.id,taskId:s.taskId,taskTitle:s.task?.title??"Phiên không gắn nhiệm vụ",minutes:elapsedMinutes(s.startedAt,s.endedAt),endedAt:s.endedAt?.toISOString()??null,subject:s.task?.subject??null,topic:s.task?.topic??null}))};
+}
+
+export async function GET(request: Request) {
   const user = await getCurrentUser();
-  if (!user)
-    return Response.json({ error: "Vui lòng đăng nhập" }, { status: 401 });
+  if (!user) return Response.json({error:"Vui lòng đăng nhập"},{status:401,headers:NO_STORE});
+  const url = new URL(request.url);
+  const periodParam = url.searchParams.get("period") ?? "all";
+  const period: Period = ["all","week","month","year"].includes(periodParam) ? periodParam as Period : "all";
+  const start = periodStart(period,new Date());
+  const end = new Date();
   const preferences = parsePreferences(user.preferences);
-  const [rows, log] = await Promise.all([
-    prisma.focusSession.findMany({
-      where: { userId: user.id, status: "COMPLETED", mode: "FOCUS" },
-      select: {
-        id: true,
-        endedAt: true,
-        startedAt: true,
-        plannedMinutes: true,
-        subjectCode: true,
-        companionCode: true,
-        task: { select: { title: true } },
-      },
-      orderBy: { endedAt: "desc" },
-    }),
-    prisma.worldLog.findMany({
-      where: {
-        userId: user.id,
-        eventType: { in: ["BREAKTHROUGH", "DEVIATION", "BREAKTHROUGH_FAIL"] },
-      },
-      select: { id: true, createdAt: true, message: true },
-      orderBy: { createdAt: "desc" },
-    }),
+  const [tasks,sessions,log] = await Promise.all([
+    prisma.task.findMany({where:{userId:user.id,OR:[{status:"DONE",completedAt:{gte:start,lte:end}},{status:"TODO"}]},select:{id:true,title:true,subject:true,topic:true,status:true,completedAt:true,classificationSource:true,classificationConfidence:true},orderBy:[{completedAt:"desc"},{createdAt:"desc"}]}),
+    prisma.focusSession.findMany({where:{userId:user.id,mode:"FOCUS",status:"COMPLETED",endedAt:{gte:start,lte:end}},select:{id:true,taskId:true,startedAt:true,endedAt:true,task:{select:{id:true,title:true,subject:true,topic:true,userId:true}}},orderBy:{endedAt:"desc"}}),
+    prisma.worldLog.findMany({where:{userId:user.id,eventType:{in:["BREAKTHROUGH","DEVIATION","BREAKTHROUGH_FAIL"]}},select:{id:true,createdAt:true,message:true},orderBy:{createdAt:"desc"}})
   ]);
-  return Response.json(
-    {
-      owner: user.id,
-      rows: rows.map((s) => ({
-        id: s.id,
-        date: getVietnamDateKey(s.endedAt ?? s.startedAt),
-        minutes: s.plannedMinutes,
-        code: s.subjectCode,
-        art: s.companionCode,
-        taskTitle: s.task?.title ?? null,
-      })),
-      log,
-      plannerRows: preferences.studyPlannerNotebook ?? [],
-    },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
+  const safeSessions = sessions.map(s=>({...s,task:s.task?.userId===user.id?s.task:null}));
+  const summary = buildStudyFacts(tasks,safeSessions,period,end);
+  const rows = safeSessions.map(s=>({id:s.id,date:s.endedAt?dateKey(s.endedAt):"",time:s.endedAt?new Intl.DateTimeFormat("vi-VN",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hour12:false}).format(s.endedAt):"",part:s.endedAt?Number(new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"2-digit",hourCycle:"h23"}).format(s.endedAt))<12?"Buổi sáng":Number(new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"2-digit",hourCycle:"h23"}).format(s.endedAt))<18?"Buổi chiều":"Buổi tối":"",minutes:elapsedMinutes(s.startedAt,s.endedAt),code:null,art:null,taskId:s.taskId,taskTitle:s.task?.title??"Phiên không gắn nhiệm vụ",subject:s.task?.subject??null,topic:s.task?.topic??null}));
+  return Response.json({owner:user.id,rows,completedTasks:summary.completedTasks,tasks,summary,log,plannerRows:preferences.studyPlannerNotebook??[]},{headers:NO_STORE});
+}
+
+let activeAi = 0;
+export async function POST(request: Request) {
+  const user = await getCurrentUser();
+  if (!user) return Response.json({error:"Vui lòng đăng nhập"},{status:401,headers:NO_STORE});
+  let body: unknown;
+  try { body = await request.json(); } catch { return Response.json({error:"Dữ liệu không hợp lệ."},{status:400}); }
+  if (!body || typeof body !== "object" || !["classify","recap","mindmap"].includes(String((body as {action?:unknown}).action))) return Response.json({error:"Thao tác không hợp lệ."},{status:400});
+  const action = (body as {action:"classify"|"recap"|"mindmap"}).action;
+  if (!process.env.GEMINI_API_KEY?.trim()) return Response.json({error:"Máy chủ chưa cấu hình GEMINI_API_KEY."},{status:503});
+  if (activeAi >= 4) return Response.json({error:"AI đang bận, vui lòng thử lại."},{status:503});
+  activeAi++;
+  try {
+    if (action === "classify") {
+      const tasks = await prisma.task.findMany({where:{userId:user.id,classificationSource:"UNCLASSIFIED",OR:[{status:"TODO"},{status:"DONE",completedAt:{not:null}}]},select:{id:true,title:true},take:80,orderBy:{createdAt:"desc"}});
+      if (!tasks.length) return Response.json({updated:0,unclassified:0},{headers:NO_STORE});
+      const result = await callGeminiGenerateContent({tier:"lite",timeoutMs:20000,body:{systemInstruction:"Phân loại nhiệm vụ học tập. Chỉ trả JSON {items:[{id,subject,topic,confidence}]}. Nếu tên không đủ rõ, subject và topic là null. Không tự đoán môn học.",contents:[{role:"user",parts:[{text:JSON.stringify(tasks)}]}],generationConfig:{responseMimeType:"application/json"}}});
+      if (!result.ok || !result.text) return Response.json({error:result.errorMessage??"Gemini chưa thể phân loại."},{status:502});
+      let parsed: unknown; try { parsed=cleanJson(result.text); } catch { return Response.json({error:"Gemini trả về dữ liệu không hợp lệ."},{status:502}); }
+      const items = (parsed as {items?:unknown})?.items;
+      if (!Array.isArray(items)) return Response.json({error:"Gemini trả về dữ liệu không hợp lệ."},{status:502});
+      let updated=0;
+      for (const item of items) {
+        if (!item || typeof item!=="object") continue;
+        const row=item as {id?:unknown;subject?:unknown;topic?:unknown;confidence?:unknown};
+        if (typeof row.id!=="string" || !tasks.some(task=>task.id===row.id) || typeof row.subject!=="string" || typeof row.topic!=="string" || typeof row.confidence!=="number" || row.confidence<0.65 || row.confidence>1) continue;
+        const subject=row.subject.trim().replace(/\s+/g," ").slice(0,80); const topic=row.topic.trim().replace(/\s+/g," ").slice(0,100);
+        if (!subject || !topic) continue;
+        const existing=await prisma.task.findFirst({where:{userId:user.id,subject:{equals:subject,mode:"insensitive"}},select:{subject:true}});
+        const saved=await prisma.task.updateMany({where:{id:row.id,userId:user.id,classificationSource:"UNCLASSIFIED"},data:{subject:existing?.subject??subject,topic,classificationSource:"AI",classificationConfidence:row.confidence}});
+        updated+=saved.count;
+      }
+      const unclassified=await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
+      return Response.json({updated,unclassified},{headers:NO_STORE});
+    }
+    const periodParam=(body as {period?:unknown}).period;
+    const period:Period=["all","week","month","year"].includes(String(periodParam))?periodParam as Period:"week";
+    const now=new Date(); const start=periodStart(period,now);
+    const [tasks,sessions]=await Promise.all([
+      prisma.task.findMany({where:{userId:user.id,OR:[{status:"DONE",completedAt:{gte:start,lte:now}},{status:"TODO"}]},select:{id:true,title:true,subject:true,topic:true,status:true,completedAt:true},take:1000}),
+      prisma.focusSession.findMany({where:{userId:user.id,mode:"FOCUS",status:"COMPLETED",endedAt:{gte:start,lte:now}},select:{id:true,taskId:true,startedAt:true,endedAt:true,task:{select:{id:true,title:true,subject:true,topic:true,userId:true}}},take:2000})
+    ]);
+    const summary=buildStudyFacts(tasks,sessions.map(s=>({...s,task:s.task?.userId===user.id?s.task:null})),period,now);
+    const prompt=action==="recap"?`Trả JSON {recap:"..."}. Tạo bản tổng kết học tập ${period} bằng tiếng Việt. Chỉ nêu số liệu đã có trong JSON. Không suy ra số liệu mới. Ghi nhận tiến bộ và nội dung cần tiếp tục. Dữ liệu: ${JSON.stringify(summary)}`:`Tạo mindmap JSON {nodes:[{name,completed,children:[...]}]} theo môn và chủ đề trong dữ liệu. Chỉ dùng môn/chủ đề hiện có. completed true chỉ cho chủ đề có nhiệm vụ hoàn thành. Không thêm môn hay chủ đề suy đoán. Dữ liệu: ${JSON.stringify(summary)}`;
+    const result=await callGeminiGenerateContent({tier:"lite",timeoutMs:20000,body:{systemInstruction:"Bạn diễn giải dữ liệu học tập có thật. Không bịa con số, nhiệm vụ, môn học hay chủ đề. Phần recap không được nêu chữ số, số lượng, giờ, phút hoặc tỷ lệ; backend hiển thị các chỉ số xác thực riêng.",contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{responseMimeType:"application/json"}}});
+    if (!result.ok || !result.text) return Response.json({error:result.errorMessage??"Gemini chưa thể tạo kết quả."},{status:502});
+    let parsed:unknown; try {parsed=cleanJson(result.text);} catch {return Response.json({error:"Gemini trả về dữ liệu không hợp lệ."},{status:502});}
+    if (action==="recap") {
+      const recap=typeof (parsed as {recap?:unknown})?.recap==="string"?(parsed as {recap:string}).recap:result.text;
+      if (!recap.trim()||recap.length>12000) return Response.json({error:"Gemini trả về recap không hợp lệ."},{status:502});
+      return Response.json({recap,summary},{headers:NO_STORE});
+    }
+    const nodes=(parsed as {nodes?:unknown})?.nodes;
+    if (!validMindmap(nodes)) return Response.json({error:"Gemini trả về mindmap không hợp lệ."},{status:502});
+    return Response.json({nodes,summary},{headers:NO_STORE});
+  } catch (error) {
+    console.error("Study AI request failed:",error instanceof Error?error.message:"unknown");
+    return Response.json({error:"Không thể xử lý yêu cầu học tập lúc này."},{status:500});
+  } finally { activeAi--; }
 }

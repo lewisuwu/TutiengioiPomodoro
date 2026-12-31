@@ -32,6 +32,21 @@ export async function PATCH(
     if (typeof body.targetSessions === "number") {
       data.targetSessions = Math.max(1, Math.min(20, body.targetSessions));
     }
+    if (body.classification && typeof body.classification === "object") {
+      const classification = body.classification as { subject?: unknown; topic?: unknown };
+      if ((classification.subject !== null && typeof classification.subject !== "string") || (classification.topic !== null && typeof classification.topic !== "string")) {
+        return NextResponse.json({ error: "Môn học hoặc chủ đề không hợp lệ." }, { status: 400 });
+      }
+      const subject = typeof classification.subject === "string" ? classification.subject.trim().replace(/\s+/g, " ").slice(0, 80) : "";
+      const topic = typeof classification.topic === "string" ? classification.topic.trim().replace(/\s+/g, " ").slice(0, 100) : "";
+      if (subject) {
+        const duplicate = await prisma.task.findFirst({ where: { userId: user.id, id: { not: existing.id }, subject: { equals: subject, mode: "insensitive" } }, select: { subject: true } });
+        data.subject = duplicate?.subject ?? subject;
+      } else data.subject = null;
+      data.topic = topic || null;
+      data.classificationSource = subject || topic ? "MANUAL" : "UNCLASSIFIED";
+      data.classificationConfidence = null;
+    }
 
     const task = await prisma.task.update({
       where: { id: existing.id },
