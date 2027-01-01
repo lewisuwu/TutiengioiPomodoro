@@ -117,10 +117,16 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
           const minutesByCode: Record<string, number> = {};
           const sessionsByCode: Record<string, number> = {};
           for (const row of data.rows) {
-            const code = String(row.code ?? row.subjectCode ?? "").trim().toUpperCase().replace(/\s+/g, "");
-            if (!code) continue;
-            minutesByCode[code] = (minutesByCode[code] ?? 0) + (Number(row.minutes) || 0);
-            sessionsByCode[code] = (sessionsByCode[code] ?? 0) + 1;
+            // Prefer the API's resolved human-readable subject over the legacy raw ID/code.
+            const subject = typeof row.subject === "string" ? row.subject.trim() : "";
+            const rawCode = String(row.code ?? row.subjectCode ?? "").trim();
+            const label = subject || rawCode;
+            const normalizedLabel = label.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").replace(/đ/g, "d").toLocaleLowerCase("vi").replace(/\\s+/g, "");
+            const key = !label || normalizedLabel === "chuaphanmon" || normalizedLabel === "unclassified"
+              ? "__UNCLASSIFIED__"
+              : label.toUpperCase().replace(/\\s+/g, "");
+            minutesByCode[key] = (minutesByCode[key] ?? 0) + (Number(row.minutes) || 0);
+            sessionsByCode[key] = (sessionsByCode[key] ?? 0) + 1;
           }
           setActualMinutesBySubject(minutesByCode);
           setActualSessionsBySubject(sessionsByCode);
@@ -285,6 +291,8 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
       const key = normalizeCode(value);
       return normalizeCode(item.courseCode) === key || normalizeCode(item.id) === key || normalizeCode(item.name) === key;
     });
+    const UNCLASSIFIED_KEY = "__UNCLASSIFIED__";
+    const isUnclassifiedKey = (value:string) => value === UNCLASSIFIED_KEY || value === "CHUAPHANMON" || value === "UNCLASSIFIED";
     const plannedByCode = new Map<string, { name: string; plannedMins: number; plannedPoms: number }>();
     for (const session of currentProfile.sessions) {
       const course = findCourse(session.courseCode);
@@ -300,6 +308,13 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
     // Convert historical UUID keys back to the course's display name/code before aggregating.
     const actualByCode = new Map<string, { minutes: number; sessions: number }>();
     for (const [rawCode, minutes] of Object.entries(actualMinutesBySubject)) {
+      if (isUnclassifiedKey(rawCode)) {
+        const previous = actualByCode.get(UNCLASSIFIED_KEY) ?? { minutes: 0, sessions: 0 };
+        previous.minutes += minutes;
+        previous.sessions += actualSessionsBySubject[rawCode] ?? 0;
+        actualByCode.set(UNCLASSIFIED_KEY, previous);
+        continue;
+      }
       const course = findCourse(rawCode);
       const code = normalizeCode(course?.courseCode && !isUuid(course.courseCode) ? course.courseCode : course?.name ?? rawCode);
       const previous = actualByCode.get(code) ?? { minutes: 0, sessions: 0 };
@@ -310,19 +325,21 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
     for (const [code] of actualByCode) {
       if (plannedByCode.has(code)) continue;
       const course = findCourse(code);
-      plannedByCode.set(code, { name: course?.name ?? (isUuid(code) ? "Môn học" : code), plannedMins: 0, plannedPoms: 0 });
+      plannedByCode.set(code, { name: isUnclassifiedKey(code) ? "CHƯA PHÂN MÔN" : course?.name ?? (isUuid(code) ? "Môn học" : code), plannedMins: 0, plannedPoms: 0 });
     }
 
     return Array.from(plannedByCode.entries()).map(([code, info]) => {
       const actual = actualByCode.get(code) ?? { minutes: 0, sessions: 0 };
       const course = findCourse(code);
-      const displayCode = course
-        ? (isUuid(course.courseCode) ? "" : course.courseCode || "")
-        : isUuid(code) ? "" : code;
+      const displayCode = isUnclassifiedKey(code)
+        ? ""
+        : course
+          ? (isUuid(course.courseCode) ? "" : course.courseCode || "")
+          : isUuid(code) ? "" : code;
       return {
         key: code,
         code: displayCode,
-        name: course?.name ?? info.name,
+        name: isUnclassifiedKey(code) ? "CHƯA PHÂN MÔN" : course?.name ?? info.name,
         plannedMins: info.plannedMins,
         plannedPoms: info.plannedPoms,
         actualMins: actual.minutes,
