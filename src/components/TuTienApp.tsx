@@ -1398,12 +1398,20 @@ export function TuTienApp() {
       }}
     />
   ) : (() => {
+    const isMortal = user.realmLevel <= 0;
+    const mortalMinutesDone = Math.max(0, Number(user.preferences.mortalMinutesDone) || 0);
     const prevReq = user.realm.requiredExp;
     const nextReq = user.nextRealm?.requiredExp ?? user.realm.requiredExp;
     const span = Math.max(1, nextReq - prevReq);
-    const progressPct = user.nextRealm
-      ? Math.min(100, Math.max(0, Math.round(((user.currentExp - prevReq) / span) * 100)))
-      : 100;
+    const rawProgressPct = isMortal
+      ? (mortalMinutesDone / 30) * 100
+      : user.nextRealm
+        ? ((user.currentExp - prevReq) / span) * 100
+        : 100;
+    const progressPct = Math.min(100, Math.max(0, Math.round(Number.isFinite(rawProgressPct) ? rawProgressPct : 0)));
+    const progressCurrent = isMortal ? Math.min(30, mortalMinutesDone) : user.currentExp;
+    const progressRequired = isMortal ? 30 : nextReq;
+    const progressUnit = isMortal ? "phút tập trung" : "Linh Khí";
 
     const miniIsRunning = Boolean(activeSession && activeSession.status === "IN_PROGRESS");
 
@@ -1485,6 +1493,42 @@ export function TuTienApp() {
                         </div>
                       </dialog>
                     )}
+        {zenFocusMode && (
+          <section className="zen-focus-qi-progress" aria-label="Tiến độ tu luyện">
+            <div className="zen-focus-qi-progress-top">
+              <span>
+                <span className="exp-ribbon-sigil" aria-hidden="true" />
+                {isMortal
+                  ? "Tái nhập Luyện Khí"
+                  : user.nextRealm
+                    ? `Tiến tới ${user.nextRealm.fullName}`
+                    : "Đã Phi Thăng Tiên Giới"}
+              </span>
+              <strong>{progressPct}%</strong>
+            </div>
+            <div
+              className="progress-track progress-track-meridian"
+              role="progressbar"
+              aria-label="Tiến độ đột phá"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progressPct}
+            >
+              <div
+                className={`progress-fill ${progressPct > 0 ? "has-qi" : ""} ${user.canBreakthrough ? "ready" : ""}`}
+                style={{ width: `${progressPct}%` }}
+              >
+                <span className="progress-fill-flow" aria-hidden="true" />
+                <span className="progress-fill-orb" aria-hidden="true" />
+              </div>
+            </div>
+            <div className="zen-focus-qi-progress-bottom">
+              <span>{isMortal ? `Còn ${Math.max(0, 30 - mortalMinutesDone)} phút tập trung` : user.canBreakthrough ? "Đủ Linh Khí · Sẵn sàng Độ Kiếp" : `Còn ${Math.max(0, nextReq - user.currentExp).toLocaleString("vi-VN")} Linh Khí`}</span>
+              <strong>{progressCurrent.toLocaleString("vi-VN")} / {progressRequired.toLocaleString("vi-VN")} {progressUnit}</strong>
+            </div>
+          </section>
+        )}
+
         {/* Zen Mode Floating Exit Pill */}
         {zenFocusMode && (
           <div className="zen-exit-bar">
@@ -1681,11 +1725,11 @@ export function TuTienApp() {
                     <span className="exp-ribbon-target">
                       <span className="exp-ribbon-sigil" aria-hidden="true" />
                       <span>
-                        {user.realmLevel <= 0
-                          ? `Phàm Nhân: ${user.preferences.mortalMinutesDone || 0}/30 phút`
+                        {isMortal
+                          ? `Phàm Nhân: ${mortalMinutesDone}/30 phút`
                           : user.nextRealm
-                          ? `Tiến tới ${user.nextRealm.fullName}`
-                          : "Đã Phi Thăng Tiên Giới"}
+                            ? `Tiến tới ${user.nextRealm.fullName}`
+                            : "Đã Phi Thăng Tiên Giới"}
                       </span>
                     </span>
                     <span className="exp-ribbon-pct font-mono">{progressPct}%</span>
@@ -1725,17 +1769,19 @@ export function TuTienApp() {
                   </div>
                   <div className="exp-ribbon-footer">
                     <span className="exp-ribbon-rem">
-                      {!user.nextRealm
-                        ? "✦ Đỉnh phong Tiên Giới"
-                        : user.canBreakthrough
-                        ? "✦ Đủ Linh Khí · Sẵn sàng Độ Kiếp"
-                        : `Còn ${Math.max(0, nextReq - user.currentExp).toLocaleString("vi-VN")} Linh Khí`}
+                      {isMortal
+                        ? `Còn ${Math.max(0, 30 - mortalMinutesDone)} phút tập trung để tái nhập Luyện Khí`
+                        : !user.nextRealm
+                          ? "✦ Đỉnh phong Tiên Giới"
+                          : user.canBreakthrough
+                            ? "✦ Đủ Linh Khí · Sẵn sàng Độ Kiếp"
+                            : `Còn ${Math.max(0, nextReq - user.currentExp).toLocaleString("vi-VN")} Linh Khí`}
                     </span>
                     <div className="exp-ribbon-numbers font-mono">
-                      <strong className="exp-ribbon-cur">{user.currentExp.toLocaleString("vi-VN")}</strong>
+                      <strong className="exp-ribbon-cur">{progressCurrent.toLocaleString("vi-VN")}</strong>
                       <span className="exp-ribbon-sep">/</span>
-                      <span className="exp-ribbon-req">{nextReq.toLocaleString("vi-VN")}</span>
-                      <span className="exp-ribbon-unit">Linh Khí</span>
+                      <span className="exp-ribbon-req">{progressRequired.toLocaleString("vi-VN")}</span>
+                      <span className="exp-ribbon-unit">{progressUnit}</span>
                     </div>
                   </div>
                 </div>
