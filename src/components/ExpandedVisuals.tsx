@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
-  Map,
+  Map as MapIcon,
   AudioLines,
   BookOpen,
   Mountain,
@@ -15,7 +15,7 @@ import {
 import dynamic from "next/dynamic";
 import { REALMS, SPIRIT_ELEMENTS, getVietnamDateKey } from "@/lib/realms";
 import type { UserProfile, FocusSessionItem } from "@/lib/types";
-import { adapt, load, totals, type Subject, type Study } from "@/lib/study16";
+import { adapt, load, totals, type Entry, type Subject, type Study } from "@/lib/study16";
 import { audio16, mixDefault, tone16 } from "@/lib/sound16";
 import { PointerPicker, CursorStatusLine, applyPointer } from "./Figures";
 import { CompanionSprite } from "./CompanionSprite";
@@ -160,7 +160,7 @@ const menu = [
   "Thiên âm",
   "Thiên kiếp",
 ];
-const icons = [Map, Mountain, Gem, PawPrint, BookOpen, AudioLines, Drama];
+const icons = [MapIcon, Mountain, Gem, PawPrint, BookOpen, AudioLines, Drama];
 const scenery = (n: number) => "url('/images/realms/realm-" + n + ".webp')";
 const regions = Array.from({ length: 10 }, (_, i) =>
   REALMS.filter((r) => r.majorIndex === i + 1),
@@ -204,6 +204,46 @@ const defaults = {
   ceremony: true,
   trim: "",
 };
+
+function normalizeSubjectAlias(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .trim()
+    .toLocaleLowerCase("vi")
+    .replace(/\s+/g, "");
+}
+
+function isOpaqueSubjectKey(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) ||
+    /^(?:crs|course|subject)[_-][a-z0-9_-]{6,}$/i.test(value);
+}
+
+function mergeSubjectLists(...sources: unknown[]): Subject[] {
+  const byId = new Map<string, Subject>();
+  for (const source of sources) {
+    if (!Array.isArray(source)) continue;
+    for (const value of source) {
+      if (!value || typeof value !== "object") continue;
+      const item = value as Record<string, unknown>;
+      const id = typeof item.id === "string" ? item.id.trim() : "";
+      const name = typeof item.name === "string" ? item.name.trim() : "";
+      if (!id || !name) continue;
+      const previous = byId.get(id);
+      byId.set(id, {
+        id,
+        name,
+        ...(typeof item.archived === "boolean"
+          ? { archived: item.archived }
+          : previous?.archived !== undefined
+            ? { archived: previous.archived }
+            : {}),
+      });
+    }
+  }
+  return Array.from(byId.values());
+}
 function Relic({ n, rank }: { n: number; rank: number }) {
   return (
     <svg
@@ -294,10 +334,14 @@ export function ExpandedVisuals({
     const mergedTasks: ExamDeadlineItem[] = Object.values(mergedTaskMap).sort((a, b) =>
       a.date.localeCompare(b.date)
     );
+    // Keep built-in, v15 and current custom subjects together. An older or partially
+    // written localStorage object must never replace the subject library with null/[].
+    const mergedSubjects = mergeSubjectLists(defaults.subjects, old.subjects, saved.subjects);
     return {
       ...defaults,
       ...old,
       ...saved,
+      subjects: mergedSubjects,
       tasks: mergedTasks,
       goal: load("tienlo:goal:" + user.id, 60),
       mix: { ...mixDefault, land: old.ambient || "off", ...saved.mix },
@@ -431,11 +475,46 @@ export function ExpandedVisuals({
   );
   const rank = (min: number) =>
     1 + Number(minutes >= min * 2) + Number(minutes >= min * 5);
-  const nameOf = React.useCallback(
-    (id?: string | null) =>
-      p.subjects.find((s) => s.id === id)?.name || id || "Chưa phân môn",
-    [p.subjects],
-  );
+  const subjectNameAliases = useMemo(() => {
+    const aliases = new Map<string, string>();
+    const add = (alias: unknown, name: unknown) => {
+      if (typeof alias !== "string" || typeof name !== "string") return;
+      const key = alias.trim();
+      const label = name.trim();
+      if (!key || !label) return;
+      aliases.set(key, label);
+      aliases.set(normalizeSubjectAlias(key), label);
+    };
+
+    for (const subject of p.subjects) {
+      add(subject.id, subject.name);
+      add(subject.name, subject.name);
+    }
+    for (const course of user.preferences.gpaProfile?.courses ?? []) {
+      const name = typeof course.name === "string" ? course.name.trim() : "";
+      if (!name) continue;
+      add(course.id, name);
+      add(course.courseCode, name);
+      add(name, name);
+    }
+    for (const slot of user.preferences.studyPlannerProfile?.sessions ?? []) {
+      const name = typeof slot.courseName === "string" ? slot.courseName.trim() : "";
+      if (!name) continue;
+      add(slot.courseCode, name);
+      add(name, name);
+    }
+    return aliases;
+  }, [p.subjects, user.preferences.gpaProfile?.courses, user.preferences.studyPlannerProfile?.sessions]);
+
+  const nameOf = React.useCallback((id?: string | null) => {
+    const raw = typeof id === "string" ? id.trim() : "";
+    if (!raw) return "Chưa phân môn";
+    const normalized = normalizeSubjectAlias(raw);
+    if (normalized === "chuaphanmon" || normalized === "unclassified") return "Chưa phân môn";
+    const resolved = subjectNameAliases.get(raw) ?? subjectNameAliases.get(normalized);
+    if (resolved) return resolved;
+    return isOpaqueSubjectKey(raw) ? "Chưa phân môn" : raw;
+  }, [subjectNameAliases]);
   const badges: [string, boolean, string][] = [
     ["Sơ Nhập Tiên Lộ", true, "Khởi hành"],
     ["Thập Thời Tĩnh Tâm", minutes >= 600, "10 giờ"],
@@ -457,6 +536,22 @@ export function ExpandedVisuals({
     .map((x) => x[0])
     .join("|");
   const note = data?.rows.find((x) => x.id === noteID) ?? data?.rows[0];
+  const selectedDaySessions = useMemo(() => {
+    const groups = new Map<string, { key: string; subject: string; minutes: number; rows: Entry[] }>();
+    const selectedDate = chosenDay || today;
+    for (const row of data?.rows ?? []) {
+      if (row.date !== selectedDate) continue;
+      const subject = nameOf(row.subject || row.code);
+      const key = normalizeSubjectAlias(subject) || "chuaphanmon";
+      const group = groups.get(key) ?? { key, subject, minutes: 0, rows: [] };
+      group.minutes += Math.max(0, Number(row.minutes) || 0);
+      group.rows.push(row);
+      groups.set(key, group);
+    }
+    return Array.from(groups.values()).sort((a, b) =>
+      b.minutes - a.minutes || a.subject.localeCompare(b.subject, "vi")
+    );
+  }, [data?.rows, chosenDay, today, nameOf]);
   const selected = regions[zone - 1][0];
   function open(i: number) {
     if (i === 6 && !canPresent) return;
@@ -1466,6 +1561,38 @@ export function ExpandedVisuals({
                   <p>Chưa có dữ liệu từ máy chủ.</p>
                 )}
                 <h3>Độ thuần thục</h3>
+                <form
+                  className="row16 subject-add-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    const name = String(new FormData(form).get("subject") ?? "").trim();
+                    if (!name) return;
+                    const normalized = normalizeSubjectAlias(name);
+                    if (p.subjects.some((subject) => normalizeSubjectAlias(subject.name) === normalized)) {
+                      warn("Môn học này đã có trong danh sách.");
+                      return;
+                    }
+                    const id = crypto.randomUUID();
+                    update({
+                      subjects: [...p.subjects, { id, name }],
+                      subject: id,
+                    });
+                    warn("");
+                    form.reset();
+                  }}
+                >
+                  <input
+                    type="text"
+                    placeholder="Tên môn học mới (ví dụ: Linear Algebra)"
+                    aria-label="Tên môn học mới"
+                    name="subject"
+                    maxLength={64}
+                    autoComplete="off"
+                    required
+                  />
+                  <button type="submit">Thêm môn</button>
+                </form>
                 {p.subjects.map((s) => (
                   <div key={s.id} className="row16">
                     <input
@@ -1477,18 +1604,19 @@ export function ExpandedVisuals({
                         e.target.value = name;
                         update({
                           subjects: p.subjects.map((x) =>
-                            x === s ? { ...x, name } : x,
+                            x.id === s.id ? { ...x, name } : x,
                           ),
                         });
                       }}
                     />
                     <small>{stats.subjects[s.id] || 0} phút</small>
                     <button
+                      type="button"
                       onClick={() =>
                         update({
                           subject: p.subject === s.id ? "" : p.subject,
                           subjects: p.subjects.map((x) =>
-                            x === s ? { ...x, archived: !x.archived } : x,
+                            x.id === s.id ? { ...x, archived: !x.archived } : x,
                           ),
                         })
                       }
@@ -1497,31 +1625,6 @@ export function ExpandedVisuals({
                     </button>
                   </div>
                 ))}
-                <form
-                  className="row16"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const name = String(
-                      new FormData(e.currentTarget).get("subject"),
-                    ).trim();
-                    if (name) {
-                      const id = crypto.randomUUID();
-                      update({
-                        subjects: [...p.subjects, { id, name }],
-                        subject: id,
-                      });
-                      e.currentTarget.reset();
-                    }
-                  }}
-                >
-                  <input
-                    placeholder="Tên công pháp"
-                    name="subject"
-                    maxLength={64}
-                    required
-                  />
-                  <button>Thêm môn</button>
-                </form>
                 <h3>Lịch thi và hạn nộp</h3>
                 <form
                   className="row16"
@@ -1654,17 +1757,33 @@ export function ExpandedVisuals({
                   {chosenDay || today} · {stats.days[chosenDay || today] || 0}{" "}
                   phút
                 </p>
-                {data?.rows
-                  .filter((r) => r.date === (chosenDay || today))
-                  .map((r) => (
-                    <button
-                      key={r.id}
-                      aria-pressed={note === r}
-                      onClick={() => write(r.id)}
-                    >
-                      {nameOf(r.code)} · {r.minutes} phút
-                    </button>
+                <div className="study-subject-session-groups">
+                  {selectedDaySessions.length === 0 ? (
+                    <p>Ngày này chưa có phiên học.</p>
+                  ) : selectedDaySessions.map((group) => (
+                    <details key={group.key} className="study-subject-session-group">
+                      <summary>
+                        <span>{group.subject}</span>
+                        <strong>{group.minutes} phút</strong>
+                        <small>{group.rows.length} phiên</small>
+                      </summary>
+                      <div className="study-subject-session-details">
+                        {group.rows.map((row, index) => (
+                          <button
+                            type="button"
+                            key={row.id}
+                            aria-pressed={note === row}
+                            onClick={() => write(row.id)}
+                          >
+                            <span>Phiên {index + 1}</span>
+                            <strong>{row.minutes} phút</strong>
+                            {row.art && <small>{row.art}</small>}
+                          </button>
+                        ))}
+                      </div>
+                    </details>
                   ))}
+                </div>
                 <h3>Nhật ký kiến thức</h3>
                 {note ? (
                   <>
