@@ -53,6 +53,14 @@ function formatShort(minutes: number): string {
     : `${hours}g ${remainingMinutes}p`;
 }
 
+function sessionLabel(item: Entry): string {
+  const subject = item.subject?.trim();
+  if (subject) return subject;
+  const code = item.code?.trim() ?? "";
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(code);
+  return isUuid ? "Môn học" : code || "Phiên tập trung";
+}
+
 function downloadStatsCsv(mode: PeriodMode, periodLabel: string, rows: StatRow[]) {
   const modeLabel = mode === "day" ? "Ngày" : mode === "month" ? "Tháng" : "Năm";
   const cells = [
@@ -809,7 +817,7 @@ export const ProgressStatsPanel = React.memo(function ProgressStatsPanel({
                     <Clock3 size={14} />
                   </span>
                   <div>
-                    <strong>{item.code || "Phiên tập trung"}</strong>
+                    <strong>{sessionLabel(item)}</strong>
                     <small>
                       {item.date}{item.art ? ` · ${item.art}` : ""}
                     </small>
