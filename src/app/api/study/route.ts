@@ -56,6 +56,35 @@ function cleanJson(text: string): unknown {
   const clean = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   return JSON.parse(clean);
 }
+function normalizeStudyText(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").toLocaleLowerCase("vi");
+}
+function inferTaskClassification(title: string): { subject: string; topic: string | null } | null {
+  const value = normalizeStudyText(title);
+  const topicRules: Array<[RegExp, string]> = [
+    [/vong lap/, "Vòng lặp"], [/con tro/, "Con trỏ"], [/\bstruct\b/, "Struct"],
+    [/\bclass\b|\boop\b|huong doi tuong/, "Lập trình hướng đối tượng"],
+    [/\bmang\b/, "Mảng"], [/\bham\b/, "Hàm"], [/tich phan/, "Tích phân"],
+    [/dao ham/, "Đạo hàm"], [/gioi han/, "Giới hạn"], [/ma tran/, "Ma trận"],
+    [/dinh thuc/, "Định thức"], [/vector/, "Vector"], [/speaking|\bnoi\b/, "Luyện nói"],
+    [/ngu phap/, "Ngữ pháp"], [/tu vung/, "Từ vựng"], [/\bgit\b|github/, "Git và quản lý phiên bản"],
+    [/luyen de|giai de|de thi/, "Luyện đề"], [/on tap|on lai/, "Ôn tập"],
+  ];
+  const topic = topicRules.find(([pattern]) => pattern.test(value))?.[1] ?? null;
+  if (value.includes("c++") || /\bcpp\b/.test(value)) return { subject: "C++", topic };
+  if (/\b(nmlt|nhap mon lap trinh)\b/.test(value)) return { subject: "Nhập môn lập trình", topic };
+  if (/\b(dstt|dai so tuyen tinh)\b|ma tran|dinh thuc|khong gian vector/.test(value)) return { subject: "Đại số tuyến tính", topic };
+  if (/\b(pldc|phap luat dai cuong)\b/.test(value)) return { subject: "Pháp luật đại cương", topic };
+  if (/\bgt\b|giai tich|tich phan|dao ham|gioi han/.test(value)) return { subject: "Giải tích", topic };
+  if (/tieng anh|\benglish\b/.test(value)) return { subject: "Tiếng Anh", topic };
+  if (/\bgit\b|github/.test(value)) return { subject: "Công cụ phát triển phần mềm", topic: topic ?? "Git và quản lý phiên bản" };
+  if (/\btypescript\b/.test(value)) return { subject: "TypeScript", topic };
+  if (/\bjavascript\b/.test(value)) return { subject: "JavaScript", topic };
+  if (/\bpython\b/.test(value)) return { subject: "Python", topic };
+  if (/\bjava\b/.test(value)) return { subject: "Java", topic };
+  if (/\bsql\b|co so du lieu/.test(value)) return { subject: "Cơ sở dữ liệu", topic };
+  return null;
+}
 function validMindmap(value: unknown, depth = 0, count = { n: 0 }): value is Node[] {
   if (!Array.isArray(value) || depth > 4) return false;
   return value.every((node) => {
@@ -74,7 +103,7 @@ export async function GET(request: Request) {
   const end = new Date();
   const preferences = parsePreferences(user.preferences);
   const [tasks,sessions,log] = await Promise.all([
-    prisma.task.findMany({where:{userId:user.id,OR:[{status:"DONE",completedAt:{gte:start,lte:end}},{status:"TODO"}]},select:{id:true,title:true,subject:true,topic:true,status:true,completedAt:true,classificationSource:true,classificationConfidence:true},orderBy:[{completedAt:"desc"},{createdAt:"desc"}]}),
+    prisma.task.findMany({where:{userId:user.id,OR:[{status:"DONE",completedAt:{gte:start,lte:end}},{status:"TODO"}]},select:{id:true,title:true,subject:true,topic:true,status:true,completedAt:true,category:true,createdAt:true,classificationSource:true,classificationConfidence:true},orderBy:[{completedAt:"desc"},{createdAt:"desc"}]}),
     prisma.focusSession.findMany({where:{userId:user.id,mode:"FOCUS",status:"COMPLETED",endedAt:{gte:start,lte:end}},select:{id:true,taskId:true,startedAt:true,endedAt:true,task:{select:{id:true,title:true,subject:true,topic:true,userId:true}}},orderBy:{endedAt:"desc"}}),
     prisma.worldLog.findMany({where:{userId:user.id,eventType:{in:["BREAKTHROUGH","DEVIATION","BREAKTHROUGH_FAIL"]}},select:{id:true,createdAt:true,message:true},orderBy:{createdAt:"desc"}})
   ]);
@@ -90,8 +119,8 @@ export async function POST(request: Request) {
   if (!user) return Response.json({error:"Vui lòng đăng nhập"},{status:401,headers:NO_STORE});
   let body: unknown;
   try { body = await request.json(); } catch { return Response.json({error:"Dữ liệu không hợp lệ."},{status:400}); }
-  if (!body || typeof body !== "object" || !["classify","manual","renameSubject","mergeSubject","recap","mindmap"].includes(String((body as {action?:unknown}).action))) return Response.json({error:"Thao tác không hợp lệ."},{status:400});
-  const action = (body as {action:"classify"|"manual"|"renameSubject"|"mergeSubject"|"recap"|"mindmap"}).action;
+  if (!body || typeof body !== "object" || !["classify","manual","attachSession","renameSubject","mergeSubject","recap","mindmap"].includes(String((body as {action?:unknown}).action))) return Response.json({error:"Thao tác không hợp lệ."},{status:400});
+  const action = (body as {action:"classify"|"manual"|"attachSession"|"renameSubject"|"mergeSubject"|"recap"|"mindmap"}).action;
   const input = body as Record<string, unknown>;
   const cleanSubject = (value: unknown) => typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, 80) : "";
   const subjectKey = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("vi");
@@ -106,6 +135,26 @@ export async function POST(request: Request) {
     const canonical = subject ? (await prisma.task.findFirst({where:{userId:user.id,subject:{equals:subject,mode:"insensitive"}},select:{subject:true}}))?.subject ?? subject : null;
     const task = await prisma.task.update({where:{id:taskId},data:{subject:canonical,topic:topic||null,classificationSource:"MANUAL",classificationConfidence:null}});
     return Response.json({ok:true,manualOverride:true,task},{headers:NO_STORE});
+  }
+
+  if (action === "attachSession") {
+    const sessionId = typeof input.sessionId === "string" ? input.sessionId.trim() : "";
+    const taskId = typeof input.taskId === "string" ? input.taskId.trim() : "";
+    if (!sessionId || !taskId) return Response.json({error:"Phiên học hoặc nhiệm vụ không hợp lệ."},{status:400,headers:NO_STORE});
+    const [session, task] = await Promise.all([
+      prisma.focusSession.findFirst({where:{id:sessionId,userId:user.id,mode:"FOCUS",status:"COMPLETED",taskId:null},select:{id:true}}),
+      prisma.task.findFirst({where:{id:taskId,userId:user.id},select:{id:true}})
+    ]);
+    if (!session) return Response.json({error:"Phiên không tồn tại, chưa hoàn thành hoặc đã được gắn nhiệm vụ."},{status:409,headers:NO_STORE});
+    if (!task) return Response.json({error:"Không tìm thấy nhiệm vụ thuộc tài khoản này."},{status:404,headers:NO_STORE});
+    const attached = await prisma.$transaction(async tx => {
+      const changed = await tx.focusSession.updateMany({where:{id:sessionId,userId:user.id,taskId:null,status:"COMPLETED"},data:{taskId}});
+      if (!changed.count) return false;
+      await tx.task.update({where:{id:taskId},data:{completedSessions:{increment:1}}});
+      return true;
+    });
+    if (!attached) return Response.json({error:"Phiên vừa được gắn ở nơi khác. Hãy tải lại dữ liệu."},{status:409,headers:NO_STORE});
+    return Response.json({ok:true,sessionId,taskId},{headers:NO_STORE});
   }
 
   if (action === "renameSubject" || action === "mergeSubject") {
@@ -137,36 +186,82 @@ export async function POST(request: Request) {
         if (subject) knownByKey.set(subjectKey(subject), subject);
       }
       const knownSubjects = Array.from(knownByKey.values());
-      if (!tasks.length) return Response.json({ok:true,updated:0,skipped:0,unclassified:0,results:[],knownSubjects},{headers:NO_STORE});
-      const preferences = parsePreferences(user.preferences);
-      const notebook = (Array.isArray(preferences.studyPlannerNotebook) ? preferences.studyPlannerNotebook : []).slice(-300).map(item => ({
-        date: item.date,
-        courseCode: typeof item.courseCode === "string" ? item.courseCode.trim().slice(0,40) : "",
-        courseName: typeof item.courseName === "string" ? item.courseName.trim().slice(0,120) : "",
-        goal: typeof item.goal === "string" ? item.goal.trim().slice(0,500) : "",
-        focusType: item.focusType,
-        durationMinutes: Number.isFinite(item.durationMinutes) ? item.durationMinutes : null
-      }));
-      const result = await callGeminiGenerateContent({tier:"lite",timeoutMs:30000,body:{systemInstruction:`Bạn là bộ phân loại nhiệm vụ học tập. Nguồn sự thật ưu tiên: (1) tiêu đề nhiệm vụ người dùng tạo, (2) nội dung Sổ tay kế hoạch học tập gồm courseCode, courseName, goal. Hãy đối chiếu các nhiệm vụ với các dòng sổ tay phù hợp để nhận diện môn và chủ đề; courseCode/courseName là tín hiệu môn học mạnh, goal là tín hiệu chủ đề/nội dung. Chỉ trả JSON {items:[{id,subject,topic}]}, đúng một item cho mỗi task id. Ưu tiên dùng tên trong knownSubjects nếu cùng nghĩa. Được tạo tên môn mới nếu bằng chứng đủ rõ. Ví dụ: "Ôn vòng lặp C++" => subject "C++", topic "Vòng lặp"; "Luyện struct (C++)" => subject "C++", topic "Struct"; "Luyện con trỏ C++" => subject "C++", topic "Con trỏ"; nếu sổ tay ghi courseCode "IT001", courseName "Nhập môn lập trình" và goal "Luyện vòng lặp, mảng" thì nhiệm vụ tương ứng thuộc môn "Nhập môn lập trình", topic cụ thể lấy từ goal. Không gán tất cả nhiệm vụ vào một môn chỉ vì môn đó xuất hiện trong sổ tay; phải có liên hệ hợp lý giữa title và courseName/goal. Nếu không có bằng chứng đủ rõ thì subject phải là "${UNCLASSIFIED_LABEL}" và topic rỗng. Không tự bịa môn/chủ đề. Trả đủ một item cho mỗi id.`,contents:[{role:"user",parts:[{text:JSON.stringify({knownSubjects,tasks,notebook})}]}],generationConfig:{responseMimeType:"application/json"}}});
-      const fallback = tasks.map(task => ({id:task.id,subject:UNCLASSIFIED_LABEL,applied:false,reason:"ambiguous_or_unavailable"}));
-      if (!result.ok || !result.text) return Response.json({ok:false,updated:0,skipped:tasks.length,unclassified:tasks.length,results:fallback,knownSubjects,error:result.errorMessage??"Gemini chưa thể phân loại."},{status:502,headers:NO_STORE});
-      let parsed: unknown; try { parsed=cleanJson(result.text); } catch { return Response.json({ok:false,updated:0,skipped:tasks.length,unclassified:tasks.length,results:fallback,knownSubjects,error:"Gemini trả về dữ liệu không hợp lệ."},{status:502,headers:NO_STORE}); }
-      const items = (parsed as {items?:unknown})?.items;
-      if (!Array.isArray(items)) return Response.json({ok:false,updated:0,skipped:tasks.length,unclassified:tasks.length,results:fallback,knownSubjects,error:"Gemini trả về dữ liệu không hợp lệ."},{status:502,headers:NO_STORE});
-      const allowed = new Map<string, string>();
-      for (const subject of knownSubjects) allowed.set(subjectKey(subject), subject);
-      let updated=0; const results: Array<{id:string;subject:string;applied:boolean;reason:string}> = tasks.map(task => ({id:task.id,subject:UNCLASSIFIED_LABEL,applied:false,reason:"ambiguous"}));
-      for (const item of items) {
-        if (!item || typeof item!=="object") continue;
-        const row=item as {id?:unknown;subject?:unknown;topic?:unknown};
-        if (typeof row.id!=="string" || !tasks.some(task=>task.id===row.id) || typeof row.subject!=="string") continue;
-        const subject = cleanSubject(row.subject);
-        const canonical = subjectKey(subject)===subjectKey(UNCLASSIFIED_LABEL) ? null : (allowed.get(subjectKey(subject)) ?? subject);
-        const topic = typeof row.topic==="string" ? row.topic.trim().replace(/\s+/g," ").slice(0,100) : "";
-        if (!canonical) continue;
-        const saved=await prisma.task.updateMany({where:{id:row.id,userId:user.id,classificationSource:"UNCLASSIFIED"},data:{subject:canonical,topic:topic||null,classificationSource:"AI",classificationConfidence:1}});
-        updated+=saved.count;
-        const resultRow=results.find(item=>item.id===row.id); if (resultRow && saved.count) { resultRow.subject=canonical; resultRow.applied=true; resultRow.reason="classified"; }
+      if (!tasks.length) {
+        const unclassified = await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
+        return Response.json({ok:true,updated:0,skipped:0,unclassified,results:[],knownSubjects},{headers:NO_STORE});
+      }
+
+      const results: Array<{id:string;subject:string;applied:boolean;reason:string}> =
+        tasks.map(task => ({id:task.id,subject:UNCLASSIFIED_LABEL,applied:false,reason:"ambiguous"}));
+      const alreadyClassified = new Set<string>();
+      let updated = 0;
+      const canonicalSubject = (candidate:string) => knownByKey.get(subjectKey(candidate)) ?? candidate;
+
+      // Resolve reliable course abbreviations and explicit subject keywords first.
+      // Common Sổ tu luyện tasks are therefore classified even if Gemini is incomplete.
+      for (const task of tasks) {
+        const inferred = inferTaskClassification(task.title);
+        if (!inferred) continue;
+        const subject = canonicalSubject(inferred.subject);
+        const saved = await prisma.task.updateMany({
+          where:{id:task.id,userId:user.id,classificationSource:"UNCLASSIFIED"},
+          data:{subject,topic:inferred.topic,classificationSource:"AI",classificationConfidence:0.98}
+        });
+        if (saved.count) {
+          updated += saved.count;
+          alreadyClassified.add(task.id);
+          const resultRow = results.find(item=>item.id===task.id);
+          if (resultRow) { resultRow.subject=subject; resultRow.applied=true; resultRow.reason="recognized_course_alias"; }
+        }
+      }
+
+      const pendingTasks = tasks.filter(task=>!alreadyClassified.has(task.id));
+      if (pendingTasks.length) {
+        const result = await callGeminiGenerateContent({
+          tier:"lite",
+          timeoutMs:30000,
+          body:{
+            systemInstruction:`Bạn là bộ phân loại nhiệm vụ học tập cho Học Phủ. Nguồn dữ liệu đúng là các nhiệm vụ người dùng lưu trong Sổ tu luyện (mỗi dòng được lưu thành một Task). Trường category chỉ cho biết ngày và buổi, không phải tên môn. Hãy đọc title của từng nhiệm vụ để suy ra môn học và chủ đề; chỉ dùng suy luận khi có bằng chứng rõ. Chỉ trả JSON {items:[{id,subject,topic}]}, đúng một item cho mỗi id. Giữ tên môn nhất quán, ưu tiên knownSubjects nếu cùng nghĩa. Các mã môn thường gặp: ĐSTT = Đại số tuyến tính; PLĐC = Pháp luật đại cương; GT = Giải tích; NMLT = Nhập môn lập trình. Ví dụ "Ôn vòng lặp C++" => môn "C++", chủ đề "Vòng lặp"; "Luyện struct (C++)" => môn "C++", chủ đề "Struct"; "Luyện con trỏ C++" => môn "C++", chủ đề "Con trỏ"; "Giải bài tích phân" => môn "Giải tích", chủ đề "Tích phân"; "Làm bài tập Git" => môn "Công cụ phát triển phần mềm", chủ đề "Git và quản lý phiên bản"; "Luyện nói tiếng Anh" => môn "Tiếng Anh", chủ đề "Luyện nói". Không gán tất cả nhiệm vụ vào một môn chung; không lấy nội dung của nhiệm vụ khác để bịa môn. Nếu không đủ bằng chứng thì subject phải là "${UNCLASSIFIED_LABEL}" và topic rỗng. Trả đủ một item cho mỗi id.`,
+            contents:[{role:"user",parts:[{text:JSON.stringify({knownSubjects,tasks:pendingTasks.map(task=>({id:task.id,title:task.title,category:task.category,createdAt:task.createdAt}))})}]}],
+            generationConfig:{responseMimeType:"application/json"}
+          }
+        });
+        if (!result.ok || !result.text) {
+          const unclassified = await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
+          return Response.json({ok:updated>0,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:result.errorMessage??"Gemini chưa thể phân loại một số nhiệm vụ."},{status:updated>0?200:502,headers:NO_STORE});
+        }
+        let parsed: unknown;
+        try { parsed=cleanJson(result.text); }
+        catch {
+          const unclassified = await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
+          return Response.json({ok:updated>0,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:"Gemini trả về dữ liệu không hợp lệ; các nhiệm vụ nhận diện chắc chắn đã được lưu."},{status:updated>0?200:502,headers:NO_STORE});
+        }
+        const items = (parsed as {items?:unknown})?.items;
+        if (!Array.isArray(items)) {
+          const unclassified = await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
+          return Response.json({ok:updated>0,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:"Gemini trả về dữ liệu không hợp lệ; các nhiệm vụ nhận diện chắc chắn đã được lưu."},{status:updated>0?200:502,headers:NO_STORE});
+        }
+        for (const item of items) {
+          if (!item || typeof item!=="object") continue;
+          const row=item as {id?:unknown;subject?:unknown;topic?:unknown};
+          const task = pendingTasks.find(candidate=>candidate.id===row.id);
+          if (!task || typeof row.id!=="string") continue;
+          const aiSubject = typeof row.subject==="string" ? cleanSubject(row.subject) : "";
+          const aiIsUnclassified = !aiSubject || normalizeStudyText(aiSubject)===normalizeStudyText(UNCLASSIFIED_LABEL);
+          const inferred = aiIsUnclassified ? inferTaskClassification(task.title) : null;
+          const chosenSubject = inferred?.subject ?? aiSubject;
+          if (!chosenSubject || normalizeStudyText(chosenSubject)===normalizeStudyText(UNCLASSIFIED_LABEL)) continue;
+          const subject = canonicalSubject(chosenSubject);
+          const aiTopic = typeof row.topic==="string" ? row.topic.trim().replace(/\s+/g," ").slice(0,100) : "";
+          const topic = aiTopic || inferred?.topic || "";
+          const saved=await prisma.task.updateMany({
+            where:{id:row.id,userId:user.id,classificationSource:"UNCLASSIFIED"},
+            data:{subject,topic:topic||null,classificationSource:"AI",classificationConfidence:inferred?0.98:0.9}
+          });
+          updated+=saved.count;
+          const resultRow=results.find(item=>item.id===row.id);
+          if (resultRow && saved.count) { resultRow.subject=subject; resultRow.applied=true; resultRow.reason=inferred?"recognized_course_alias":"gemini_classified"; }
+        }
       }
       const unclassified=await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
       return Response.json({ok:true,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects},{headers:NO_STORE});
