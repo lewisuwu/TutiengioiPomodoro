@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildStudyFacts } from "../src/app/api/study/route";
+import { buildStudyFacts } from "../src/lib/studyFacts";
 
 test("study facts use Task titles and keep task and session counts distinct", () => {
   const completedAt = new Date("2026-12-31T04:00:00Z");
