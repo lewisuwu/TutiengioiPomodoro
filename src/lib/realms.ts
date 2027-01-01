@@ -326,7 +326,7 @@ export interface SmartCalendarRateWindow {
 }
 
 export interface UserPreferences {
-  theme: "ink" | "night" | "jade" | "crimson" | "lotus" | "frost" | "bamboo" | "sun";
+  theme: "ink" | "night" | "jade" | "crimson" | "lotus" | "frost" | "bamboo" | "sun" | "muse";
   defaultFocusMinutes: number;
   shortBreakMinutes: number;
   longBreakMinutes: number;

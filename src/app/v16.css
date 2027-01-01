@@ -842,6 +842,7 @@ html[data-v15-quality="low"] .app-shell .v15-atmosphere {
 [data-theme=frost] .app-shell[data-land]{--theme-scene:url('/images/realms/realm-4.webp');--theme-veil:linear-gradient(180deg,#07182a9d,#0b2542bc 50%,#061426de)}
 [data-theme=bamboo] .app-shell[data-land]{--theme-scene:url('/images/realms/realm-7.webp');--theme-veil:linear-gradient(180deg,#041a15b4,#07271fc0 48%,#03130ee3)}
 [data-theme=sun] .app-shell[data-land]{--theme-scene:url('/images/realms/realm-5.webp');--theme-veil:linear-gradient(180deg,#fff0c298,#f4d59eb8 50%,#d8a35acb)}
+[data-theme=muse] .app-shell[data-land]{--theme-scene:url("https://i.pinimg.com/736x/76/52/95/76529594ea381e4d4cd1f821ef19e56e.jpg");--theme-veil:linear-gradient(180deg,#100d1cae,#171126c9 48%,#0b0918e8)}
 [data-theme] .app-shell[data-land] .xianxia-bg-scene{background-image:var(--theme-scene)!important;background-position:center;background-size:cover}
 [data-theme] .app-shell[data-land] .xianxia-bg-veil{background:var(--theme-veil)!important}
 button:not(:disabled), a, label, select, input, summary, [role="button"] {
@@ -857,6 +858,7 @@ button:not(:disabled), a, label, select, input, summary, [role="button"] {
 [data-theme=frost]{--rim:#8bcaef}
 [data-theme=bamboo]{--rim:#7acdac}
 [data-theme=sun]{--rim:#c7862c}
+[data-theme=muse]{--rim:#b18dcc}
 .app-shell[data-land] :is(.status-command-card,.exp-ribbon-box,.top-bar,.tools16){
   border-color:var(--rim,#c9a86d);
   min-width:0;
@@ -1010,24 +1012,24 @@ button:not(:disabled), a, label, select, input, summary, [role="button"] {
 }
 
 /* High-contrast Dark Theme Surfaces (Tinh Hải, Tử Tiêu, Huyết Nguyệt, Hàn Băng, Trúc Lâm) */
-:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]){
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]){
   color-scheme:dark;
 }
 :is([data-theme=ink],[data-theme=lotus],[data-theme=sun]){
   color-scheme:light;
 }
-:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .top-bar :is(.brand-title,.brand-sub){
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]) .app-shell[data-land] .top-bar :is(.brand-title,.brand-sub){
   color:#f5edd9!important;
 }
-:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .top-bar .brand-sub{
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]) .app-shell[data-land] .top-bar .brand-sub{
   color:#cbd7e2!important;
 }
-:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .theme-quick-btn{
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]) .app-shell[data-land] .theme-quick-btn{
   background:rgba(12,24,36,.88)!important;
   color:#f4ecda!important;
   border-color:var(--border-strong)!important;
 }
-:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .status-command-card{
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]) .app-shell[data-land] .status-command-card{
   color:#f8f0dc!important;
 }
 [data-theme=night] .app-shell[data-land] .status-command-card{
@@ -1045,13 +1047,16 @@ button:not(:disabled), a, label, select, input, summary, [role="button"] {
 [data-theme=bamboo] .app-shell[data-land] .status-command-card{
   background-image:linear-gradient(97deg,rgba(6,28,22,.94),rgba(12,48,38,.82) 48%,rgba(5,22,18,.92)),var(--theme-scene);
 }
-:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .status-command-card :is(.stat-chip,.exp-ribbon-top,.exp-ribbon-top *,h1,h2,h3,strong,p,small,span){
+[data-theme=muse] .app-shell[data-land] .status-command-card{
+  background-image:linear-gradient(97deg,rgba(16,12,28,.94),rgba(27,20,40,.82) 48%,rgba(11,8,20,.92)),var(--theme-scene);
+}
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]) .app-shell[data-land] .status-command-card :is(.stat-chip,.exp-ribbon-top,.exp-ribbon-top *,h1,h2,h3,strong,p,small,span){
   color:#f7eed9!important;
 }
-:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .status-command-card .stat-chip-muted{
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]) .app-shell[data-land] .status-command-card .stat-chip-muted{
   color:#d2dde6!important;
 }
-:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .status-command-card .exp-ribbon-box{
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]) .app-shell[data-land] .status-command-card .exp-ribbon-box{
   background:rgba(5,16,26,.9)!important;
   color:#ffedc0!important;
 }
@@ -1340,7 +1345,7 @@ dialog.ascension-dialog.realm-stage .is-realm-stage-card.is-revealed {
   color:var(--text-primary)!important;
   box-shadow:none;
 }
-:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .exp-ribbon-pct{
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]) .app-shell[data-land] .exp-ribbon-pct{
   background:linear-gradient(180deg,rgba(255,214,108,.22),rgba(180,126,32,.14))!important;
   border:1px solid rgba(255,216,118,.58)!important;
   color:#ffebb0!important;
@@ -1453,13 +1458,13 @@ dialog.ascension-dialog.realm-stage .is-realm-stage-card.is-revealed {
   font-size:.78rem;
   font-variant-numeric:tabular-nums;
 }
-:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .exp-ribbon-cur{
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]) .app-shell[data-land] .exp-ribbon-cur{
   color:#7ef5dc!important;
 }
-:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .exp-ribbon-unit{
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]) .app-shell[data-land] .exp-ribbon-unit{
   color:#ffdf8c!important;
 }
-:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo]) .app-shell[data-land] .exp-ribbon-rem{
+:is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]) .app-shell[data-land] .exp-ribbon-rem{
   color:#d7e4ec!important;
 }
 :is([data-theme=ink],[data-theme=lotus],[data-theme=sun]) .app-shell[data-land] .exp-ribbon-cur{

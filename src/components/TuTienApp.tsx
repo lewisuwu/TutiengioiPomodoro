@@ -1487,7 +1487,9 @@ export function TuTienApp() {
                                 <span
                                   className="theme-swatch-badge"
                                   style={{
-                                    background: `linear-gradient(135deg, ${opt.swatches[0]} 52%, ${opt.swatches[2]} 52%)`,
+                                    background: opt.id === "muse"
+                                      ? `linear-gradient(135deg, rgba(23, 19, 33, .22), rgba(23, 19, 33, .12)), url("${opt.background}") center / cover`
+                                      : `linear-gradient(135deg, ${opt.swatches[0]} 52%, ${opt.swatches[2]} 52%)`,
                                   }}
                                   aria-hidden="true"
                                 />
