@@ -5541,7 +5541,8 @@ html.perf-lite .app-shell * {
 .dao-phases span:before{content:"◇ ";color:#ccb574}
 .dao-phases .lit{color:#ffebad}
 .dao-phases .lit:before{content:"◆ "}
-.dao-garden[data-live=true] .dao-picker{display:none}
+/* Keep the landscape selector available during an active Bế Quan session. */
+.dao-garden[data-live=true] .dao-phases{bottom:48px}
 .altar-topbar .mode-switch,.altar-topbar .zen-toggle-btn{background:#071826d6;border-color:#ffe6a761;color:#ffe8ba}
 .altar-topbar .mode-btn{color:#f5eddd}
 .altar-topbar .mode-btn.active{background:linear-gradient(120deg,#ffebbc,#dfb876);color:#36250f}
