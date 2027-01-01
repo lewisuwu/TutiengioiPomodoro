@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
-    "build": "npm run validate:cursors && prisma generate && next build --webpack",
+    "build": "npm run validate:cursors && prisma db execute --file prisma/ensure-task-study-columns.sql --schema prisma/schema.prisma && prisma generate && next build --webpack",
     "start": "next start",
     "lint": "eslint",
     "test": "node --import tsx --test tests/*.test.ts",
