@@ -5694,3 +5694,53 @@ dialog.ascension-dialog .realm-restore-card-btn{
 .subject-add-form input{flex:1 1 220px;min-width:0}
 .subject-add-form button{flex:0 0 auto;white-space:nowrap}
 @media(max-width:540px){.study-subject-session-group>summary{width:100%;border-radius:12px}.study-subject-session-group{width:100%}.subject-add-form input,.subject-add-form button{flex-basis:100%;width:100%}}
+
+/* V16.6 · Knowledge journal fields grow with the amount of writing, like the cultivation planner. */
+.atlas16 .knowledge-journal-editor{
+  display:grid;
+  gap:14px;
+  width:100%;
+  margin:12px 0 18px;
+}
+.atlas16 .knowledge-journal-field{
+  display:block;
+  width:100%;
+  min-width:0;
+  margin:0;
+  color:var(--ivory16,#ffedc0);
+  font:600 14px/1.5 var(--font-sans),system-ui,sans-serif;
+}
+.atlas16 .knowledge-journal-textarea{
+  display:block;
+  box-sizing:border-box;
+  width:100%;
+  min-width:0;
+  min-height:220px;
+  height:auto;
+  max-height:56dvh;
+  margin:7px 0 0;
+  padding:13px 15px;
+  overflow-y:hidden;
+  resize:vertical;
+  border:1px solid rgba(216,180,126,.48);
+  border-radius:10px 3px 10px 3px;
+  background:linear-gradient(145deg,rgba(8,31,40,.94),rgba(4,20,29,.96));
+  color:#f2f5e8;
+  font:400 14px/1.75 var(--font-sans),system-ui,sans-serif;
+  box-shadow:inset 0 2px 9px rgba(0,0,0,.2);
+}
+.atlas16 .knowledge-journal-textarea:focus{
+  outline:none;
+  border-color:#82bba1;
+  box-shadow:0 0 0 3px rgba(94,176,143,.16),inset 0 2px 9px rgba(0,0,0,.2);
+}
+.atlas16 .knowledge-journal-textarea::placeholder{color:rgba(207,222,212,.55)}
+@media(max-width:540px){
+  .atlas16 .knowledge-journal-editor{gap:11px}
+  .atlas16 .knowledge-journal-textarea{
+    min-height:185px;
+    max-height:50dvh;
+    padding:11px 12px;
+    font-size:13px;
+  }
+}
