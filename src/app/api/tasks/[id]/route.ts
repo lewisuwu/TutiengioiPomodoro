@@ -44,7 +44,10 @@ export async function PATCH(
         data.subject = duplicate?.subject ?? subject;
       } else data.subject = null;
       data.topic = topic || null;
-      data.classificationSource = subject || topic ? "MANUAL" : "UNCLASSIFIED";
+      // Any explicit classification payload is a human decision, including
+      // clearing the visible subject. Keep the manual override sticky so a
+      // later Gemini pass can never write over that decision.
+      data.classificationSource = "MANUAL";
       data.classificationConfidence = null;
     }
 

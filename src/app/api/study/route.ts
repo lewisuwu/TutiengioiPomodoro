@@ -7,6 +7,9 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 const TZ = "Asia/Ho_Chi_Minh";
 const NO_STORE = { "Cache-Control": "private, no-store" };
+const UNCLASSIFIED_LABEL = "CHƯA PHÂN MÔN";
+const MAX_CLASSIFY_TASKS = 80;
+const MAX_SUBJECTS = 120;
 type Period = "all" | "week" | "month" | "year";
 type Node = { name: string; completed: boolean; children: Node[] };
 
@@ -88,33 +91,69 @@ export async function POST(request: Request) {
   if (!user) return Response.json({error:"Vui lòng đăng nhập"},{status:401,headers:NO_STORE});
   let body: unknown;
   try { body = await request.json(); } catch { return Response.json({error:"Dữ liệu không hợp lệ."},{status:400}); }
-  if (!body || typeof body !== "object" || !["classify","recap","mindmap"].includes(String((body as {action?:unknown}).action))) return Response.json({error:"Thao tác không hợp lệ."},{status:400});
-  const action = (body as {action:"classify"|"recap"|"mindmap"}).action;
+  if (!body || typeof body !== "object" || !["classify","manual","renameSubject","mergeSubject","recap","mindmap"].includes(String((body as {action?:unknown}).action))) return Response.json({error:"Thao tác không hợp lệ."},{status:400});
+  const action = (body as {action:"classify"|"manual"|"renameSubject"|"mergeSubject"|"recap"|"mindmap"}).action;
+  const input = body as Record<string, unknown>;
+  const cleanSubject = (value: unknown) => typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, 80) : "";
+  const subjectKey = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("vi");
+
+  if (action === "manual") {
+    const taskId = typeof input.taskId === "string" ? input.taskId.trim() : "";
+    const subject = cleanSubject(input.subject);
+    const topic = typeof input.topic === "string" ? input.topic.trim().replace(/\s+/g, " ").slice(0, 100) : "";
+    if (!taskId || (input.subject !== null && input.subject !== undefined && typeof input.subject !== "string")) return Response.json({error:"Nhiệm vụ hoặc môn học không hợp lệ."},{status:400,headers:NO_STORE});
+    const existing = await prisma.task.findFirst({where:{id:taskId,userId:user.id},select:{id:true}});
+    if (!existing) return Response.json({error:"Không tìm thấy nhiệm vụ."},{status:404,headers:NO_STORE});
+    const canonical = subject ? (await prisma.task.findFirst({where:{userId:user.id,subject:{equals:subject,mode:"insensitive"}},select:{subject:true}}))?.subject ?? subject : null;
+    const task = await prisma.task.update({where:{id:taskId},data:{subject:canonical,topic:topic||null,classificationSource:"MANUAL",classificationConfidence:null}});
+    return Response.json({ok:true,manualOverride:true,task},{headers:NO_STORE});
+  }
+
+  if (action === "renameSubject" || action === "mergeSubject") {
+    const from = cleanSubject(input.from);
+    const to = cleanSubject(input.to);
+    if (!from || !to || subjectKey(from) === subjectKey(to)) return Response.json({error:"Tên môn nguồn và đích không hợp lệ hoặc trùng nhau."},{status:400,headers:NO_STORE});
+    const result = await prisma.$transaction(async (tx) => {
+      const source = await tx.task.count({where:{userId:user.id,subject:{equals:from,mode:"insensitive"}}});
+      if (!source) return {updated:0,from,to};
+      const target = (await tx.task.findFirst({where:{userId:user.id,subject:{equals:to,mode:"insensitive"}},select:{subject:true}}))?.subject ?? to;
+      const updated = await tx.task.updateMany({where:{userId:user.id,subject:{equals:from,mode:"insensitive"}},data:{subject:target}});
+      return {updated:updated.count,from,to:target,merged:action === "mergeSubject"};
+    });
+    return Response.json({ok:true,manualOverridePreserved:true,...result},{headers:NO_STORE});
+  }
+
   if (!process.env.GEMINI_API_KEY?.trim()) return Response.json({error:"Máy chủ chưa cấu hình GEMINI_API_KEY."},{status:503});
   if (activeAi >= 4) return Response.json({error:"AI đang bận, vui lòng thử lại."},{status:503});
   activeAi++;
   try {
     if (action === "classify") {
-      const tasks = await prisma.task.findMany({where:{userId:user.id,classificationSource:"UNCLASSIFIED",OR:[{status:"TODO"},{status:"DONE",completedAt:{not:null}}]},select:{id:true,title:true},take:80,orderBy:{createdAt:"desc"}});
-      if (!tasks.length) return Response.json({updated:0,unclassified:0},{headers:NO_STORE});
-      const result = await callGeminiGenerateContent({tier:"lite",timeoutMs:20000,body:{systemInstruction:"Phân loại nhiệm vụ học tập. Chỉ trả JSON {items:[{id,subject,topic,confidence}]}. Nếu tên không đủ rõ, subject và topic là null. Không tự đoán môn học.",contents:[{role:"user",parts:[{text:JSON.stringify(tasks)}]}],generationConfig:{responseMimeType:"application/json"}}});
-      if (!result.ok || !result.text) return Response.json({error:result.errorMessage??"Gemini chưa thể phân loại."},{status:502});
-      let parsed: unknown; try { parsed=cleanJson(result.text); } catch { return Response.json({error:"Gemini trả về dữ liệu không hợp lệ."},{status:502}); }
+      const [tasks, knownRows] = await Promise.all([
+        prisma.task.findMany({where:{userId:user.id,classificationSource:"UNCLASSIFIED",status:"DONE",completedAt:{not:null}},select:{id:true,title:true},take:MAX_CLASSIFY_TASKS,orderBy:{completedAt:"desc"}}),
+        prisma.task.findMany({where:{userId:user.id,subject:{not:null},classificationSource:{not:"UNCLASSIFIED"}},select:{subject:true},distinct:["subject"],take:MAX_SUBJECTS}),
+      ]);
+      const knownSubjects = Array.from(new Map(knownRows.map(row => [subjectKey(row.subject ?? ""), row.subject!.trim()]).filter(([key]) => !!key)).values());
+      if (!tasks.length) return Response.json({ok:true,updated:0,skipped:0,unclassified:0,results:[],knownSubjects},{headers:NO_STORE});
+      const result = await callGeminiGenerateContent({tier:"lite",timeoutMs:20000,body:{systemInstruction:`Phân loại nhiệm vụ học tập và chỉ trả JSON {items:[{id,subject}]}. Chỉ được chọn đúng một tên trong danh sách môn có sẵn hoặc ${UNCLASSIFIED_LABEL}. Tên viết tắt, mơ hồ, thiếu ngữ cảnh hoặc không chắc chắn bắt buộc chọn ${UNCLASSIFIED_LABEL}; không đoán bừa, không tạo tên môn mới, không trả topic. Gom các cách viết khác nhau về tên môn có sẵn.`,contents:[{role:"user",parts:[{text:JSON.stringify({knownSubjects,tasks})}]}],generationConfig:{responseMimeType:"application/json"}}});
+      const fallback = tasks.map(task => ({id:task.id,subject:UNCLASSIFIED_LABEL,applied:false,reason:"ambiguous_or_unavailable"}));
+      if (!result.ok || !result.text) return Response.json({ok:false,updated:0,skipped:tasks.length,unclassified:tasks.length,results:fallback,knownSubjects,error:result.errorMessage??"Gemini chưa thể phân loại."},{status:502,headers:NO_STORE});
+      let parsed: unknown; try { parsed=cleanJson(result.text); } catch { return Response.json({ok:false,updated:0,skipped:tasks.length,unclassified:tasks.length,results:fallback,knownSubjects,error:"Gemini trả về dữ liệu không hợp lệ."},{status:502,headers:NO_STORE}); }
       const items = (parsed as {items?:unknown})?.items;
-      if (!Array.isArray(items)) return Response.json({error:"Gemini trả về dữ liệu không hợp lệ."},{status:502});
-      let updated=0;
+      if (!Array.isArray(items)) return Response.json({ok:false,updated:0,skipped:tasks.length,unclassified:tasks.length,results:fallback,knownSubjects,error:"Gemini trả về dữ liệu không hợp lệ."},{status:502,headers:NO_STORE});
+      const allowed = new Map(knownSubjects.map(subject => [subjectKey(subject), subject]));
+      let updated=0; const results = tasks.map(task => ({id:task.id,subject:UNCLASSIFIED_LABEL,applied:false,reason:"ambiguous"}));
       for (const item of items) {
         if (!item || typeof item!=="object") continue;
-        const row=item as {id?:unknown;subject?:unknown;topic?:unknown;confidence?:unknown};
-        if (typeof row.id!=="string" || !tasks.some(task=>task.id===row.id) || typeof row.subject!=="string" || typeof row.topic!=="string" || typeof row.confidence!=="number" || row.confidence<0.65 || row.confidence>1) continue;
-        const subject=row.subject.trim().replace(/\s+/g," ").slice(0,80); const topic=row.topic.trim().replace(/\s+/g," ").slice(0,100);
-        if (!subject || !topic) continue;
-        const existing=await prisma.task.findFirst({where:{userId:user.id,subject:{equals:subject,mode:"insensitive"}},select:{subject:true}});
-        const saved=await prisma.task.updateMany({where:{id:row.id,userId:user.id,classificationSource:"UNCLASSIFIED"},data:{subject:existing?.subject??subject,topic,classificationSource:"AI",classificationConfidence:row.confidence}});
+        const row=item as {id?:unknown;subject?:unknown};
+        if (typeof row.id!=="string" || !tasks.some(task=>task.id===row.id) || typeof row.subject!=="string") continue;
+        const subject = cleanSubject(row.subject); const canonical = allowed.get(subjectKey(subject));
+        if (!canonical) continue;
+        const saved=await prisma.task.updateMany({where:{id:row.id,userId:user.id,status:"DONE",completedAt:{not:null},classificationSource:"UNCLASSIFIED"},data:{subject:canonical,topic:null,classificationSource:"AI",classificationConfidence:1}});
         updated+=saved.count;
+        const resultRow=results.find(item=>item.id===row.id); if (resultRow && saved.count) { resultRow.subject=canonical; resultRow.applied=true; resultRow.reason="classified"; }
       }
       const unclassified=await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
-      return Response.json({updated,unclassified},{headers:NO_STORE});
+      return Response.json({ok:true,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects},{headers:NO_STORE});
     }
     const periodParam=(body as {period?:unknown}).period;
     const period:Period=["all","week","month","year"].includes(String(periodParam))?periodParam as Period:"week";
