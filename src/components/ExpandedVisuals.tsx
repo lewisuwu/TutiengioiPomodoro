@@ -1768,16 +1768,16 @@ export function ExpandedVisuals({
                         <small>{group.rows.length} phiên</small>
                       </summary>
                       <div className="study-subject-session-details">
-                        {group.rows.map((row, index) => (
+                        {group.rows.map((row) => (
                           <button
                             type="button"
                             key={row.id}
                             aria-pressed={note === row}
                             onClick={() => write(row.id)}
+                            title={row.taskTitle?.trim() || "Phiên không gắn nhiệm vụ"}
                           >
-                            <span>Phiên {index + 1}</span>
+                            <span>{row.taskTitle?.trim() || "Phiên không gắn nhiệm vụ"}</span>
                             <strong>{row.minutes} phút</strong>
-                            {row.art && <small>{row.art}</small>}
                           </button>
                         ))}
                       </div>
