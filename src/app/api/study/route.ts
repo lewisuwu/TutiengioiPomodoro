@@ -128,7 +128,7 @@ export async function POST(request: Request) {
   try {
     if (action === "classify") {
       const [tasks, knownRows] = await Promise.all([
-        prisma.task.findMany({where:{userId:user.id,classificationSource:"UNCLASSIFIED",status:"DONE",completedAt:{not:null}},select:{id:true,title:true},take:MAX_CLASSIFY_TASKS,orderBy:{completedAt:"desc"}}),
+        prisma.task.findMany({where:{userId:user.id,classificationSource:"UNCLASSIFIED",OR:[{status:"DONE",completedAt:{not:null}},{sessions:{some:{mode:"FOCUS",status:"COMPLETED"}}}]},select:{id:true,title:true},take:MAX_CLASSIFY_TASKS,orderBy:{createdAt:"desc"}}),
         prisma.task.findMany({where:{userId:user.id,subject:{not:null},classificationSource:{not:"UNCLASSIFIED"}},select:{subject:true},distinct:["subject"],take:MAX_SUBJECTS}),
       ]);
       const knownByKey = new Map<string, string>();
@@ -138,7 +138,7 @@ export async function POST(request: Request) {
       }
       const knownSubjects = Array.from(knownByKey.values());
       if (!tasks.length) return Response.json({ok:true,updated:0,skipped:0,unclassified:0,results:[],knownSubjects},{headers:NO_STORE});
-      const result = await callGeminiGenerateContent({tier:"lite",timeoutMs:20000,body:{systemInstruction:`Phân loại nhiệm vụ học tập và chỉ trả JSON {items:[{id,subject}]}. Chỉ được chọn đúng một tên trong danh sách môn có sẵn hoặc ${UNCLASSIFIED_LABEL}. Tên viết tắt, mơ hồ, thiếu ngữ cảnh hoặc không chắc chắn bắt buộc chọn ${UNCLASSIFIED_LABEL}; không đoán bừa, không tạo tên môn mới, không trả topic. Gom các cách viết khác nhau về tên môn có sẵn.`,contents:[{role:"user",parts:[{text:JSON.stringify({knownSubjects,tasks})}]}],generationConfig:{responseMimeType:"application/json"}}});
+      const result = await callGeminiGenerateContent({tier:"lite",timeoutMs:20000,body:{systemInstruction:`Phân loại từng nhiệm vụ học tập dựa trực tiếp vào tên nhiệm vụ người dùng đã ghi trong Sổ tu luyện. Chỉ trả JSON {items:[{id,subject,topic}]}. Được phép tạo tên môn mới khi nội dung nhiệm vụ thể hiện rõ môn học; ưu tiên dùng tên trong knownSubjects nếu cùng nghĩa. Ví dụ: "Ôn vòng lặp C++" => subject "C++", topic "Vòng lặp"; "Giải bài tích phân" => subject "Giải tích", topic "Tích phân"; "Luyện nói tiếng Anh" => subject "English", topic "Luyện nói"; "Luyện struct (C++)" => subject "C++", topic "Struct"; "Luyện con trỏ C++" => subject "C++", topic "Con trỏ". Chỉ chọn ${UNCLASSIFIED_LABEL} khi tên nhiệm vụ thật sự không đủ thông tin để xác định môn. Không suy diễn môn học từ thông tin không có trong tên nhiệm vụ. Trả đủ một item cho mỗi id.`,contents:[{role:"user",parts:[{text:JSON.stringify({knownSubjects,tasks})}]}],generationConfig:{responseMimeType:"application/json"}}});
       const fallback = tasks.map(task => ({id:task.id,subject:UNCLASSIFIED_LABEL,applied:false,reason:"ambiguous_or_unavailable"}));
       if (!result.ok || !result.text) return Response.json({ok:false,updated:0,skipped:tasks.length,unclassified:tasks.length,results:fallback,knownSubjects,error:result.errorMessage??"Gemini chưa thể phân loại."},{status:502,headers:NO_STORE});
       let parsed: unknown; try { parsed=cleanJson(result.text); } catch { return Response.json({ok:false,updated:0,skipped:tasks.length,unclassified:tasks.length,results:fallback,knownSubjects,error:"Gemini trả về dữ liệu không hợp lệ."},{status:502,headers:NO_STORE}); }
@@ -149,7 +149,7 @@ export async function POST(request: Request) {
       let updated=0; const results: Array<{id:string;subject:string;applied:boolean;reason:string}> = tasks.map(task => ({id:task.id,subject:UNCLASSIFIED_LABEL,applied:false,reason:"ambiguous"}));
       for (const item of items) {
         if (!item || typeof item!=="object") continue;
-        const row=item as {id?:unknown;subject?:unknown};
+        const row=item as {id?:unknown;subject?:unknown;topic?:unknown};
         if (typeof row.id!=="string" || !tasks.some(task=>task.id===row.id) || typeof row.subject!=="string") continue;
         const subject = cleanSubject(row.subject); const canonical = allowed.get(subjectKey(subject));
         if (!canonical) continue;
