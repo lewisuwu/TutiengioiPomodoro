@@ -163,9 +163,10 @@ export async function POST(request: Request) {
         const subject = cleanSubject(row.subject);
         const canonical = subjectKey(subject)===subjectKey(UNCLASSIFIED_LABEL) ? null : (allowed.get(subjectKey(subject)) ?? subject);
         const topic = typeof row.topic==="string" ? row.topic.trim().replace(/\s+/g," ").slice(0,100) : "";
-        const saved=await prisma.task.updateMany({where:{id:row.id,userId:user.id,classificationSource:"UNCLASSIFIED"},data:{subject:canonical,topic:topic||null,classificationSource:"AI",classificationConfidence:canonical?1:0}});
+        if (!canonical) continue;
+        const saved=await prisma.task.updateMany({where:{id:row.id,userId:user.id,classificationSource:"UNCLASSIFIED"},data:{subject:canonical,topic:topic||null,classificationSource:"AI",classificationConfidence:1}});
         updated+=saved.count;
-        const resultRow=results.find(item=>item.id===row.id); if (resultRow && saved.count) { resultRow.subject=canonical??UNCLASSIFIED_LABEL; resultRow.applied=true; resultRow.reason=canonical?"classified":"ambiguous"; }
+        const resultRow=results.find(item=>item.id===row.id); if (resultRow && saved.count) { resultRow.subject=canonical; resultRow.applied=true; resultRow.reason="classified"; }
       }
       const unclassified=await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
       return Response.json({ok:true,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects},{headers:NO_STORE});
