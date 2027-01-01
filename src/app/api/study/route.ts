@@ -29,7 +29,7 @@ function elapsedMinutes(startedAt: Date, endedAt: Date | null) {
   if (!endedAt || endedAt <= startedAt) return 0;
   return Math.max(0, Math.floor((endedAt.getTime() - startedAt.getTime()) / 60000));
 }
-function buildStudyFacts(tasks: Array<{id:string;title:string;subject:string|null;topic:string|null;status:string;completedAt:Date|null}>, sessions: Array<{id:string;taskId:string|null;startedAt:Date;endedAt:Date|null;task:{id:string;title:string;subject:string|null;topic:string|null}|null}>, period: Period, now: Date) {
+function buildStudyFacts(tasks: Array<{id:string;title:string;subject:string|null;topic:string|null;status:string;completedAt:Date|null}>, sessions: Array<{id:string;taskId:string|null;startedAt:Date;endedAt:Date|null;task:{id:string;title:string;subject:string|null;topic:string|null}|null;fallbackSubject?:string|null;fallbackTopic?:string|null}>, period: Period, now: Date) {
   const start = periodStart(period, now);
   const selectedTasks = tasks.filter(t => t.status === "DONE" && t.completedAt && t.completedAt >= start && t.completedAt <= now);
   const selectedSessions = sessions.filter(s => s.endedAt && s.endedAt >= start && s.endedAt <= now);
@@ -44,13 +44,14 @@ function buildStudyFacts(tasks: Array<{id:string;title:string;subject:string|nul
     bySubject.set(subject,group);
   }
   for (const session of selectedSessions) {
-    const subject = session.task?.subject?.trim() || "CHƯA PHÂN MÔN";
+    const subject = session.task?.subject?.trim() || session.fallbackSubject?.trim() || "CHƯA PHÂN MÔN";
     const group = bySubject.get(subject) ?? {subject,minutes:0,completedTasks:0,topics:new Set<string>(),tasks:[]};
     group.minutes += elapsedMinutes(session.startedAt, session.endedAt);
-    if (session.task?.topic?.trim()) group.topics.add(session.task.topic.trim());
+    const topic = session.task?.topic?.trim() || session.fallbackTopic?.trim();
+    if (topic) group.topics.add(topic);
     bySubject.set(subject,group);
   }
-  return {period,periodStart:start.toISOString(),periodEnd:now.toISOString(),completedTaskCount:selectedTasks.length,sessionCount:selectedSessions.length,totalMinutes,subjects:Array.from(bySubject.values()).map(g=>({...g,topics:Array.from(g.topics),tasks:g.tasks})).sort((a,b)=>b.minutes-a.minutes),completedTasks:selectedTasks.map(t=>({id:t.id,title:t.title,subject:t.subject,topic:t.topic,completedAt:t.completedAt?.toISOString()??null})),unfinishedTasks:tasks.filter(t=>t.status!=="DONE").map(t=>({title:t.title,subject:t.subject,topic:t.topic})),sessions:selectedSessions.map(s=>({id:s.id,taskId:s.taskId,taskTitle:s.task?.title??"Phiên không gắn nhiệm vụ",minutes:elapsedMinutes(s.startedAt,s.endedAt),endedAt:s.endedAt?.toISOString()??null,subject:s.task?.subject??null,topic:s.task?.topic??null}))};
+  return {period,periodStart:start.toISOString(),periodEnd:now.toISOString(),completedTaskCount:selectedTasks.length,sessionCount:selectedSessions.length,totalMinutes,subjects:Array.from(bySubject.values()).map(g=>({...g,topics:Array.from(g.topics),tasks:g.tasks})).sort((a,b)=>b.minutes-a.minutes),completedTasks:selectedTasks.map(t=>({id:t.id,title:t.title,subject:t.subject,topic:t.topic,completedAt:t.completedAt?.toISOString()??null})),unfinishedTasks:tasks.filter(t=>t.status!=="DONE").map(t=>({title:t.title,subject:t.subject,topic:t.topic})),sessions:selectedSessions.map(s=>({id:s.id,taskId:s.taskId,taskTitle:s.task?.title??"Phiên không gắn nhiệm vụ",minutes:elapsedMinutes(s.startedAt,s.endedAt),endedAt:s.endedAt?.toISOString()??null,subject:s.task?.subject??s.fallbackSubject??null,topic:s.task?.topic??s.fallbackTopic??null}))};
 }
 function cleanJson(text: string): unknown {
   const clean = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
@@ -85,6 +86,35 @@ function inferTaskClassification(title: string): { subject: string; topic: strin
   if (/\bsql\b|co so du lieu/.test(value)) return { subject: "Cơ sở dữ liệu", topic };
   return null;
 }
+function enrichSessionSubjects(
+  sessions: Array<{id:string;taskId:string|null;startedAt:Date;endedAt:Date|null;subjectCode:string|null;task:{id:string;title:string;subject:string|null;topic:string|null;userId:string}|null}>,
+  preferences: ReturnType<typeof parsePreferences>,
+  userId: string
+) {
+  const byCode = new Map<string,string>();
+  for (const course of preferences.gpaProfile?.courses ?? []) {
+    const key = course.courseCode.trim().toUpperCase().replace(/\s+/g,"");
+    if (key && course.name.trim()) byCode.set(key,course.name.trim());
+  }
+  for (const slot of preferences.studyPlannerProfile?.sessions ?? []) {
+    const key = slot.courseCode.trim().toUpperCase().replace(/\s+/g,"");
+    if (key && slot.courseName.trim()) byCode.set(key,slot.courseName.trim());
+  }
+  return sessions.map(session => {
+    const task = session.task?.userId === userId
+      ? {id:session.task.id,title:session.task.title,subject:session.task.subject,topic:session.task.topic}
+      : null;
+    const code = session.subjectCode?.trim() ?? "";
+    const key = code.toUpperCase().replace(/\s+/g,"");
+    const codeInference = code ? inferTaskClassification(code) : null;
+    return {
+      ...session,
+      task,
+      fallbackSubject: task?.subject ?? byCode.get(key) ?? codeInference?.subject ?? null,
+      fallbackTopic: task?.topic ?? codeInference?.topic ?? null
+    };
+  });
+}
 function validMindmap(value: unknown, depth = 0, count = { n: 0 }): value is Node[] {
   if (!Array.isArray(value) || depth > 4) return false;
   return value.every((node) => {
@@ -104,12 +134,12 @@ export async function GET(request: Request) {
   const preferences = parsePreferences(user.preferences);
   const [tasks,sessions,log] = await Promise.all([
     prisma.task.findMany({where:{userId:user.id,OR:[{status:"DONE",completedAt:{gte:start,lte:end}},{status:"TODO"}]},select:{id:true,title:true,subject:true,topic:true,status:true,completedAt:true,category:true,createdAt:true,classificationSource:true,classificationConfidence:true},orderBy:[{completedAt:"desc"},{createdAt:"desc"}]}),
-    prisma.focusSession.findMany({where:{userId:user.id,mode:"FOCUS",status:"COMPLETED",endedAt:{gte:start,lte:end}},select:{id:true,taskId:true,startedAt:true,endedAt:true,task:{select:{id:true,title:true,subject:true,topic:true,userId:true}}},orderBy:{endedAt:"desc"}}),
+    prisma.focusSession.findMany({where:{userId:user.id,mode:"FOCUS",status:"COMPLETED",endedAt:{gte:start,lte:end}},select:{id:true,taskId:true,subjectCode:true,startedAt:true,endedAt:true,task:{select:{id:true,title:true,subject:true,topic:true,userId:true}}},orderBy:{endedAt:"desc"}}),
     prisma.worldLog.findMany({where:{userId:user.id,eventType:{in:["BREAKTHROUGH","DEVIATION","BREAKTHROUGH_FAIL"]}},select:{id:true,createdAt:true,message:true},orderBy:{createdAt:"desc"}})
   ]);
-  const safeSessions = sessions.map(s=>({...s,task:s.task?.userId===user.id?s.task:null}));
+  const safeSessions = enrichSessionSubjects(sessions,preferences,user.id);
   const summary = buildStudyFacts(tasks,safeSessions,period,end);
-  const rows = safeSessions.map(s=>({id:s.id,date:s.endedAt?dateKey(s.endedAt):"",time:s.endedAt?new Intl.DateTimeFormat("vi-VN",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hour12:false}).format(s.endedAt):"",part:s.endedAt?Number(new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"2-digit",hourCycle:"h23"}).format(s.endedAt))<12?"Buổi sáng":Number(new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"2-digit",hourCycle:"h23"}).format(s.endedAt))<18?"Buổi chiều":"Buổi tối":"",minutes:elapsedMinutes(s.startedAt,s.endedAt),code:null,art:null,taskId:s.taskId,taskTitle:s.task?.title??"Phiên không gắn nhiệm vụ",subject:s.task?.subject??null,topic:s.task?.topic??null}));
+  const rows = safeSessions.map(s=>({id:s.id,date:s.endedAt?dateKey(s.endedAt):"",time:s.endedAt?new Intl.DateTimeFormat("vi-VN",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hour12:false}).format(s.endedAt):"",part:s.endedAt?Number(new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"2-digit",hourCycle:"h23"}).format(s.endedAt))<12?"Buổi sáng":Number(new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"2-digit",hourCycle:"h23"}).format(s.endedAt))<18?"Buổi chiều":"Buổi tối":"",minutes:elapsedMinutes(s.startedAt,s.endedAt),code:null,art:null,taskId:s.taskId,taskTitle:s.task?.title??"Phiên không gắn nhiệm vụ",subject:s.task?.subject??s.fallbackSubject??null,topic:s.task?.topic??s.fallbackTopic??null}));
   return Response.json({owner:user.id,rows,completedTasks:summary.completedTasks,tasks,summary,log,plannerRows:preferences.studyPlannerNotebook??[]},{headers:NO_STORE});
 }
 
@@ -277,9 +307,9 @@ export async function POST(request: Request) {
     const now=new Date(); const start=periodStart(period,now);
     const [tasks,sessions]=await Promise.all([
       prisma.task.findMany({where:{userId:user.id,OR:[{status:"DONE",completedAt:{gte:start,lte:now}},{status:"TODO"}]},select:{id:true,title:true,subject:true,topic:true,status:true,completedAt:true},take:1000}),
-      prisma.focusSession.findMany({where:{userId:user.id,mode:"FOCUS",status:"COMPLETED",endedAt:{gte:start,lte:now}},select:{id:true,taskId:true,startedAt:true,endedAt:true,task:{select:{id:true,title:true,subject:true,topic:true,userId:true}}},take:2000})
+      prisma.focusSession.findMany({where:{userId:user.id,mode:"FOCUS",status:"COMPLETED",endedAt:{gte:start,lte:now}},select:{id:true,taskId:true,subjectCode:true,startedAt:true,endedAt:true,task:{select:{id:true,title:true,subject:true,topic:true,userId:true}}},take:2000})
     ]);
-    const summary=buildStudyFacts(tasks,sessions.map(s=>({...s,task:s.task?.userId===user.id?s.task:null})),period,now);
+    const summary=buildStudyFacts(tasks,enrichSessionSubjects(sessions,parsePreferences(user.preferences),user.id),period,now);
     const prompt=action==="recap"?`Trả JSON {recap:"..."}. Tạo bản tổng kết học tập ${period} bằng tiếng Việt. Chỉ nêu số liệu đã có trong JSON. Không suy ra số liệu mới. Ghi nhận tiến bộ và nội dung cần tiếp tục. Dữ liệu: ${JSON.stringify(summary)}`:`Tạo mindmap JSON {nodes:[{name,completed,children:[...]}]} theo môn và chủ đề trong dữ liệu. Chỉ dùng môn/chủ đề hiện có. completed true chỉ cho chủ đề có nhiệm vụ hoàn thành. Không thêm môn hay chủ đề suy đoán. Dữ liệu: ${JSON.stringify(summary)}`;
     const result=await callGeminiGenerateContent({tier:"lite",timeoutMs:20000,body:{systemInstruction:"Bạn diễn giải dữ liệu học tập có thật. Không bịa con số, nhiệm vụ, môn học hay chủ đề. Phần recap không được nêu chữ số, số lượng, giờ, phút hoặc tỷ lệ; backend hiển thị các chỉ số xác thực riêng.",contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{responseMimeType:"application/json"}}});
     if (!result.ok || !result.text) return Response.json({error:result.errorMessage??"Gemini chưa thể tạo kết quả."},{status:502});
