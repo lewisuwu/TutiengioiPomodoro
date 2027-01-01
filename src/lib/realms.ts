@@ -220,6 +220,33 @@ export function getNextRealm(level: number): RealmStage | null {
   return REALMS[level];
 }
 
+// On 2027-01-01 the thresholds for Kết Đan and above were raised.
+// Existing accounts had already earned their realm using the previous thresholds.
+// Use the old stage-entry threshold as their progress baseline, while keeping
+// the new next-realm threshold as the actual breakthrough target.
+export const REALM_EXP_REBALANCE_AT = Date.parse("2027-01-01T12:52:39.000Z");
+
+export function getLegacyRealmRequiredExp(level: number): number {
+  if (level <= 0) return 0;
+  if (level <= 17) return getRealmByLevel(level).requiredExp;
+
+  const legacyRanges = [
+    { start: 18, base: 15000, step: 2500 },
+    { start: 22, base: 26000, step: 4000 },
+    { start: 26, base: 44000, step: 6000 },
+    { start: 30, base: 70000, step: 9000 },
+    { start: 34, base: 108000, step: 13000 },
+    { start: 38, base: 162000, step: 18000 },
+    { start: 42, base: 238000, step: 25000 },
+  ];
+  if (level === 46) return 350000;
+
+  const range = legacyRanges.find((item) => level >= item.start && level < item.start + 4);
+  return range
+    ? range.base + (level - range.start) * range.step
+    : getRealmByLevel(level).requiredExp;
+}
+
 /**
  * Breakthrough success rate (%) scales down as realm level climbs higher.
  * Luyện Khí: 92% -> 76% | Trúc Cơ: 70% -> 64% | Kết Đan: 58% -> 52% |
