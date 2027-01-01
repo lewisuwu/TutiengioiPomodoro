@@ -57,7 +57,7 @@ function cleanJson(text: string): unknown {
   return JSON.parse(clean);
 }
 function normalizeStudyText(value: string) {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").toLocaleLowerCase("vi");
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("vi").replace(/đ/g, "d");
 }
 function inferTaskClassification(title: string): { subject: string; topic: string | null } | null {
   const value = normalizeStudyText(title);
