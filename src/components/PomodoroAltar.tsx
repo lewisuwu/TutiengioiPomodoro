@@ -73,6 +73,8 @@ interface PomodoroAltarProps {
   zenMode?: boolean;
   onToggleZenMode?: () => void;
   onOpenBreakthrough?: () => void;
+  pendingStudySelection?: { subjectCode: string; plannedMinutes: number; goalText?: string } | null;
+  onPendingStudySelectionConsumed?: () => void;
 }
 
 const FOCUS_PRESETS = [15, 25, 30, 45, 60];
@@ -280,6 +282,8 @@ export function PomodoroAltar({
   zenMode = false,
   onToggleZenMode,
   onOpenBreakthrough,
+  pendingStudySelection = null,
+  onPendingStudySelectionConsumed,
 }: PomodoroAltarProps) {
   const [mode, setMode] = useState<"FOCUS" | "SHORT_BREAK" | "LONG_BREAK">(
     activeSession?.mode || "FOCUS"
@@ -293,6 +297,12 @@ export function PomodoroAltar({
   const [taskSelectionTouched, setTaskSelectionTouched] = useState(false);
   const [autoTaskId, setAutoTaskId] = useState("");
   const [gardenProgress, setGardenProgress] = useState<number>(0);
+
+  useEffect(() => {
+    if (!pendingStudySelection || activeSession) return;
+    setMode("FOCUS");
+    setPlannedMinutes(Math.max(10, Math.min(180, Math.round(pendingStudySelection.plannedMinutes || 25))));
+  }, [pendingStudySelection, activeSession]);
   const [timerExpired, setTimerExpired] = useState<boolean>(false);
   const handleQuarterChange = useCallback((q: number) => {
     setGardenProgress((prev) => (prev === q ? prev : q));
@@ -659,7 +669,11 @@ export function PomodoroAltar({
         body: JSON.stringify({
           mode,
           plannedMinutes: mins,
-          taskId: chosenTask?.id ?? null,...sessionMeta(user.id),
+          taskId: chosenTask?.id ?? null,
+          ...sessionMeta(user.id),
+          subjectCode: mode === "FOCUS"
+            ? (pendingStudySelection?.subjectCode ?? sessionMeta(user.id).subjectCode ?? null)
+            : null,
         }),
       });
       const data = await res.json();
@@ -670,6 +684,7 @@ export function PomodoroAltar({
       }
       // Seamlessly swap tempId for persisted DB session & sync active fellows immediately
       setActiveSession(data.session);
+      if (mode === "FOCUS" && pendingStudySelection) onPendingStudySelectionConsumed?.();
       void onRefreshWorld?.();
     } catch {
       setActiveSession(null);
