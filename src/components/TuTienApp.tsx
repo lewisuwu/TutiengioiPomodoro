@@ -20,6 +20,7 @@ const ExpandedVisuals=dynamic(()=>import("./ExpandedVisuals").then(m=>m.Expanded
 const WorldPlaza=dynamic(()=>import("./WorldPlaza").then(m=>m.WorldPlaza),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở Tiên Giới Quảng Trường…</div>});
 const CultivationCodex=dynamic(()=>import("./CultivationCodex").then(m=>m.CultivationCodex),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở Tàng Kinh Các…</div>});
 const DongPhuSettings=dynamic(()=>import("./DongPhuSettings").then(m=>m.DongPhuSettings),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở Động Phủ…</div>});
+const AcademyHall=dynamic(()=>import("./AcademyHall").then(m=>m.AcademyHall),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở Học Phủ…</div>});
 const BreakthroughModal=dynamic(()=>import("./AscensionModal").then(m=>m.BreakthroughModal),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở trận pháp…</div>});
 const ThienDaoPanel=dynamic(()=>import("./ThienDaoPanel").then(m=>m.ThienDaoPanel),{ssr:false,loading:()=> <div role="status" className="stage16">Đang mở Thiên Đạo Khống Chế…</div>});
 const ThienDaoAuraCanvas=dynamic(()=>import("./ThienDaoAuraCanvas").then(m=>m.ThienDaoAuraCanvas),{ssr:false});
@@ -50,7 +51,8 @@ import {
   Zap,
 } from "lucide-react";
 
-type ActiveTab = "altar" | "world" | "codex" | "settings" | "thiendao";
+type ActiveTab = "altar" | "world" | "codex" | "academy" | "settings" | "thiendao";
+type PendingStudySelection = { subjectCode: string; plannedMinutes: number; goalText?: string } | null;
 
 import { THEMES } from "@/lib/themes";
 type ThemeId = (typeof THEMES)[number]["id"];
@@ -142,6 +144,7 @@ export function TuTienApp() {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [world, setWorld] = useState<WorldSyncData | null>(null);
   const [tab, selectTab] = useState<ActiveTab>("altar");
+  const [pendingStudySelection, setPendingStudySelection] = useState<PendingStudySelection>(null);
   function setTab(t:ActiveTab){if(t!=="altar")setZenFocusMode(false);selectTab(t)}
   const [advisorDockOpen, setAdvisorDockOpen] = useState(false);
   const [toast, setToast] = useState<{ id: number; msg: string } | null>(null);
@@ -1043,7 +1046,9 @@ export function TuTienApp() {
       sessionEpoch.current++;
       miniActionBusyRef.current = true;
       const nowMs = Date.now();
-      const mins = user.preferences.defaultFocusMinutes || 25;
+      const mins = pendingStudySelection?.plannedMinutes ?? user.preferences.defaultFocusMinutes ?? 25;
+      const studyMeta = sessionMeta(user.id);
+      const subjectCode = pendingStudySelection?.subjectCode ?? studyMeta.subjectCode ?? null;
       const totalSec = mins * 60;
       const tempId = `temp_${nowMs}`;
 
@@ -1082,7 +1087,7 @@ export function TuTienApp() {
           signal: AbortSignal.timeout(15000),
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "FOCUS", plannedMinutes: mins,...sessionMeta(user!.id) }),
+          body: JSON.stringify({ mode: "FOCUS", plannedMinutes: mins, ...studyMeta, subjectCode }),
         });
         const data = await res.json();
 
@@ -1092,6 +1097,7 @@ export function TuTienApp() {
             activeSessionRef.current = persisted;
             setActiveSession(persisted);
           }
+          if (pendingStudySelection) setPendingStudySelection(null);
           void fetchWorld();
           notifyOtherTabsSync();
         } else if (activeSessionRef.current?.id === tempId) {
@@ -1261,6 +1267,7 @@ export function TuTienApp() {
             window.dispatchEvent(new CustomEvent("session16", {
               detail: { ...data, owner: user?.id, session: sess, optimistic: false },
             }));
+            if (sess.mode === "FOCUS") window.dispatchEvent(new Event("tienlo:focus-session-completed"));
             notify(
               data.mode === "FOCUS"
                 ? `Xuất quan viên mãn! +${data.expEarned} Linh Khí, +${data.stonesEarned} Linh Thạch, +${data.contributionEarned} Cống Hiến.`
@@ -1538,6 +1545,15 @@ export function TuTienApp() {
                   </button>
                   <button
                     type="button"
+                    className={`nav-tab ${tab === "academy" ? "active" : ""}`}
+                    onClick={() => setTab("academy")}
+                    id="nav-tab-academy"
+                  >
+                    <GraduationCap size={15} />
+                    Học Phủ
+                  </button>
+                  <button
+                    type="button"
                     className={`nav-tab ${tab === "settings" ? "active" : ""}`}
                     onClick={() => setTab("settings")}
                     id="nav-tab-settings"
@@ -1737,7 +1753,7 @@ export function TuTienApp() {
         />
         <main className="main-content">
           <div key={tab} className="tab-stage-panel">
-            {tab !== "altar" && <div className="jade-scroll"><span aria-hidden="true">道</span><div><strong>{{world:"Vân Hải Tông Môn",codex:"Cửu Thiên Tiên Lộ",settings:"Thanh Tĩnh Động Phủ",thiendao:"Thiên Đạo Điện"}[tab]}</strong><p>{{world:"Một người ngộ đạo, vạn hữu đồng hành.",codex:"Qua từng tầng mây, khắc tên mình giữa tinh hà.",settings:"Chỉnh âm, chọn cảnh, dưỡng một niệm an nhiên.",thiendao:"Giữ cân bằng giữa các cõi."}[tab]}</p></div></div>}
+            {tab !== "altar" && <div className="jade-scroll"><span aria-hidden="true">道</span><div><strong>{{world:"Vân Hải Tông Môn",codex:"Cửu Thiên Tiên Lộ",academy:"Học Phủ",settings:"Thanh Tĩnh Động Phủ",thiendao:"Thiên Đạo Điện"}[tab]}</strong><p>{{world:"Một người ngộ đạo, vạn hữu đồng hành.",codex:"Qua từng tầng mây, khắc tên mình giữa tinh hà.",academy:"Luyện từng môn, tích lũy từng phiên, nuôi dưỡng độ thuần thục.",settings:"Chỉnh âm, chọn cảnh, dưỡng một niệm an nhiên.",thiendao:"Giữ cân bằng giữa các cõi."}[tab]}</p></div></div>}
             {tab === "altar" && (
               <PomodoroAltar
                 user={user}
@@ -1754,6 +1770,8 @@ export function TuTienApp() {
                 onRefreshWorld={fetchWorld}
                 onNotify={notify}
                 onUpdatePreferences={handleUpdatePreferences}
+                pendingStudySelection={pendingStudySelection}
+                onPendingStudySelectionConsumed={() => setPendingStudySelection(null)}
                 onCalendarSaved={(examDeadlines, enrolledCoursesText) => {
                   profileReadVersion.current++;
                   setUser(prev => !prev || prev.id !== user.id ? prev : {
@@ -1793,6 +1811,28 @@ export function TuTienApp() {
                 onBreakthrough={async () => {
                   setBreakthroughPreviewOutcome(null);
                   setBreakthroughModalOpen(true);
+                }}
+              />
+            )}
+
+            {tab === "academy" && (
+              <AcademyHall
+                user={user}
+                onUpdatePreferences={handleUpdatePreferences}
+                onNotify={notify}
+                onStartPomodoro={(subjectCode, plannedMinutes, goalText) => {
+                  const normalizedCode = subjectCode.trim().toUpperCase().replace(/\s+/g, "");
+                  if (!normalizedCode) {
+                    notify("Không xác định được công pháp/môn học cho phiên tiếp theo.");
+                    return;
+                  }
+                  setPendingStudySelection({
+                    subjectCode: normalizedCode,
+                    plannedMinutes: Math.max(10, Math.min(180, Math.round(plannedMinutes || 25))),
+                    goalText: goalText?.trim().slice(0, 300),
+                  });
+                  setTab("altar");
+                  notify(`Đã chọn ${normalizedCode} cho phiên tu luyện kế tiếp. Bắt đầu Pomodoro để ghi nhận độ thuần thục.`);
                 }}
               />
             )}
