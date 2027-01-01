@@ -280,37 +280,53 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
   // Planned vs Actual Pomodoro per subject
   const subjectProgress = useMemo(() => {
     const normalizeCode = (value: string) => value.trim().toUpperCase().replace(/\s+/g, "");
+    const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+    const findCourse = (value: string) => courses.find(item => {
+      const key = normalizeCode(value);
+      return normalizeCode(item.courseCode) === key || normalizeCode(item.id) === key || normalizeCode(item.name) === key;
+    });
     const plannedByCode = new Map<string, { name: string; plannedMins: number; plannedPoms: number }>();
-    for (const s of currentProfile.sessions) {
-      const code = normalizeCode(s.courseCode);
+    for (const session of currentProfile.sessions) {
+      const course = findCourse(session.courseCode);
+      const rawCode = normalizeCode(session.courseCode);
+      const code = normalizeCode(course?.courseCode && !isUuid(course.courseCode) ? course.courseCode : course?.name ?? rawCode);
       if (!code) continue;
-      const prev = plannedByCode.get(code) ?? { name: s.courseName, plannedMins: 0, plannedPoms: 0 };
-      prev.plannedMins += s.durationMinutes;
-      prev.plannedPoms += s.pomodoroCount;
-      plannedByCode.set(code, prev);
+      const previous = plannedByCode.get(code) ?? { name: course?.name ?? session.courseName, plannedMins: 0, plannedPoms: 0 };
+      previous.plannedMins += session.durationMinutes;
+      previous.plannedPoms += session.pomodoroCount;
+      plannedByCode.set(code, previous);
     }
 
-    // Include every course with a completed focus session, even when it has no
-    // future timetable slot. Mastery is based on completed sessions, not planning.
-    for (const code of Object.keys(actualMinutesBySubject)) {
+    // Convert historical UUID keys back to the course's display name/code before aggregating.
+    const actualByCode = new Map<string, { minutes: number; sessions: number }>();
+    for (const [rawCode, minutes] of Object.entries(actualMinutesBySubject)) {
+      const course = findCourse(rawCode);
+      const code = normalizeCode(course?.courseCode && !isUuid(course.courseCode) ? course.courseCode : course?.name ?? rawCode);
+      const previous = actualByCode.get(code) ?? { minutes: 0, sessions: 0 };
+      previous.minutes += minutes;
+      previous.sessions += actualSessionsBySubject[rawCode] ?? 0;
+      actualByCode.set(code, previous);
+    }
+    for (const [code] of actualByCode) {
       if (plannedByCode.has(code)) continue;
-      const course = courses.find(item => normalizeCode(item.courseCode) === code);
-      plannedByCode.set(code, {
-        name: course?.name ?? code,
-        plannedMins: 0,
-        plannedPoms: 0,
-      });
+      const course = findCourse(code);
+      plannedByCode.set(code, { name: course?.name ?? (isUuid(code) ? "Môn học" : code), plannedMins: 0, plannedPoms: 0 });
     }
 
     return Array.from(plannedByCode.entries()).map(([code, info]) => {
-      const actualMins = actualMinutesBySubject[code] ?? 0;
+      const actual = actualByCode.get(code) ?? { minutes: 0, sessions: 0 };
+      const course = findCourse(code);
+      const displayCode = course?.courseCode && !isUuid(course.courseCode)
+        ? course.courseCode
+        : isUuid(code) ? "" : code;
       return {
-        code,
-        name: info.name,
+        key: code,
+        code: displayCode,
+        name: course?.name ?? info.name,
         plannedMins: info.plannedMins,
         plannedPoms: info.plannedPoms,
-        actualMins,
-        actualPoms: actualSessionsBySubject[code] ?? 0,
+        actualMins: actual.minutes,
+        actualPoms: actual.sessions,
       };
     }).sort((a,b) => b.actualMins - a.actualMins || a.name.localeCompare(b.name,"vi"));
   }, [courses, currentProfile.sessions, actualMinutesBySubject, actualSessionsBySubject]);
@@ -765,8 +781,8 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
             {subjectProgress.map((sp) => {
               const mastery = sp.actualMins >= 300 ? "Thuần thục" : sp.actualMins >= 120 ? "Tinh thông" : sp.actualMins > 0 ? "Nhập môn" : "Chưa tu luyện";
               return (
-                <div key={sp.code} className="planner-progress-item">
-                  <span className="exam-code-badge font-mono">{sp.code}</span>
+                <div key={sp.key} className="planner-progress-item">
+                  {sp.code && <span className="exam-code-badge font-mono">{sp.code}</span>}
                   <span>
                     {sp.name} · <small className="academy-muted">{mastery}</small>
                   </span>
