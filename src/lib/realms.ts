@@ -147,15 +147,17 @@ function buildRealms(): RealmStage[] {
   }
 
   // 2..9: Trúc Cơ -> Độ Kiếp (each has 4 sub-stages)
+  // Keep the early game approachable, then increase each later realm's
+  // cumulative EXP threshold progressively so high-realm breakthroughs feel earned.
   const higherMajors: Array<{ name: string; subStages: string[]; baseExp: number; step: number }> = [
     { name: "Trúc Cơ Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 8000, step: 1500 },
-    { name: "Kết Đan Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 15000, step: 2500 },
-    { name: "Nguyên Anh Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 26000, step: 4000 },
-    { name: "Hóa Thần Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 44000, step: 6000 },
-    { name: "Luyện Hư Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 70000, step: 9000 },
-    { name: "Hợp Thể Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 108000, step: 13000 },
-    { name: "Đại Thừa Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 162000, step: 18000 },
-    { name: "Độ Kiếp Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Lôi Kiếp Viên Mãn"], baseExp: 238000, step: 25000 },
+    { name: "Kết Đan Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 16000, step: 3000 },
+    { name: "Nguyên Anh Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 32000, step: 5000 },
+    { name: "Hóa Thần Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 60000, step: 8000 },
+    { name: "Luyện Hư Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 105000, step: 14000 },
+    { name: "Hợp Thể Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 180000, step: 22000 },
+    { name: "Đại Thừa Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Đại Viên Mãn"], baseExp: 290000, step: 35000 },
+    { name: "Độ Kiếp Kỳ", subStages: ["Sơ Kỳ", "Trung Kỳ", "Hậu Kỳ", "Lôi Kiếp Viên Mãn"], baseExp: 460000, step: 55000 },
   ];
 
   higherMajors.forEach((major, idx) => {
@@ -184,7 +186,7 @@ function buildRealms(): RealmStage[] {
     subName: "Chân Tiên",
     fullName: "Chân Tiên (Phi Thăng)",
     tier: immortalInfo.tier,
-    requiredExp: 350000,
+    requiredExp: 850000,
     lore: immortalInfo.lore,
     breakthroughNote: immortalInfo.breakthroughNote,
   });
