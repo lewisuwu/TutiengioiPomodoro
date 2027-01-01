@@ -290,6 +290,8 @@ export function PomodoroAltar({
   const [selectedTaskId, setSelectedTaskId] = useState<string>(
     activeSession?.taskId || ""
   );
+  const [taskSelectionTouched, setTaskSelectionTouched] = useState(false);
+  const [autoTaskId, setAutoTaskId] = useState("");
   const [gardenProgress, setGardenProgress] = useState<number>(0);
   const [timerExpired, setTimerExpired] = useState<boolean>(false);
   const handleQuarterChange = useCallback((q: number) => {
@@ -438,6 +440,29 @@ export function PomodoroAltar({
     }, 60_000);
     return () => clearInterval(t);
   }, []);
+
+  // Prefer the next unfinished task written in today's Sổ tu luyện.
+  // Users can still explicitly choose another task or free meditation.
+  useEffect(() => {
+    if (activeSession || taskSelectionTouched) return;
+    const isCurrentAutoSelection = Boolean(autoTaskId && selectedTaskId === autoTaskId);
+    if (selectedTaskId && !isCurrentAutoSelection) return;
+    const hour = Number(new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", hourCycle: "h23"
+    }).format(new Date()));
+    const period = hour < 12 ? "Sáng" : "Chiều & tối";
+    const category = `${todayVnKey} · ${period}`;
+    const nextTask = tasks
+      .filter(task => task.status === "TODO" && task.category === category && task.completedSessions < task.targetSessions)
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
+    if (nextTask && nextTask.id !== selectedTaskId) {
+      setSelectedTaskId(nextTask.id);
+      setAutoTaskId(nextTask.id);
+    } else if (!nextTask && isCurrentAutoSelection) {
+      setSelectedTaskId("");
+      setAutoTaskId("");
+    }
+  }, [tasks, todayVnKey, activeSession, taskSelectionTouched, autoTaskId, selectedTaskId]);
 
   const activeDailyQuote =
     dailyQuote && dailyQuote.dateKey === todayVnKey ? dailyQuote : null;
@@ -1188,7 +1213,7 @@ export function PomodoroAltar({
                 <Target size={15} className="focus-target-icon" />
                 <span className="focus-target-label">
                   {selectedTask
-                    ? selectedTask.title
+                    ? (autoTaskId === selectedTask.id && !taskSelectionTouched ? `Tự động gắn: ${selectedTask.title}` : selectedTask.title)
                     : "Tự do tọa thiền (chọn nhiệm vụ gắn phiên...)"}
                 </span>
                 {selectedTask && (
@@ -1210,6 +1235,8 @@ export function PomodoroAltar({
                     type="button"
                     className={`focus-target-option ${!selectedTaskId ? "is-selected" : ""}`}
                     onClick={() => {
+                      setTaskSelectionTouched(true);
+                      setAutoTaskId("");
                       setSelectedTaskId("");
                       setTaskPickerOpen(false);
                     }}
@@ -1222,6 +1249,8 @@ export function PomodoroAltar({
                       type="button"
                       className={`focus-target-option ${selectedTaskId === t.id ? "is-selected" : ""}`}
                       onClick={() => {
+                        setTaskSelectionTouched(true);
+                        setAutoTaskId("");
                         setSelectedTaskId(t.id);
                         setTaskPickerOpen(false);
                       }}
