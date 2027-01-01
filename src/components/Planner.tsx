@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { TaskItem } from "@/lib/types";
 
 const periods = ["Sáng", "Chiều & tối"] as const;
@@ -20,6 +20,18 @@ export const Planner = React.memo(function Planner({
   const [targets, target] = useState<Record<string, number>>({});
   const [saving, save] = useState(false);
   const [error, warn] = useState("");
+  const textareaRefs = useRef<Array<HTMLTextAreaElement | null>>([]);
+
+  useEffect(() => {
+    textareaRefs.current.forEach((field) => {
+      if (!field) return;
+      const viewportRatio = window.innerWidth <= 540 ? 0.5 : window.innerWidth <= 760 ? 0.54 : 0.56;
+      const maxHeight = Math.max(160, Math.floor(window.innerHeight * viewportRatio));
+      field.style.height = "auto";
+      field.style.height = `${Math.min(Math.max(field.scrollHeight, 170), maxHeight)}px`;
+      field.style.overflowY = field.scrollHeight > maxHeight ? "auto" : "hidden";
+    });
+  }, [draft]);
 
   // Stable key by period:lineIndex so typing in textarea NEVER unmounts/remounts <select> DOM nodes!
   const entries = useMemo(
@@ -138,6 +150,8 @@ export const Planner = React.memo(function Planner({
                   </p>
                 ))}
               <textarea
+                ref={(field) => { textareaRefs.current[i] = field; }}
+                rows={7}
                 aria-label={"Việc mới " + period}
                 disabled={saving}
                 value={draft[i]}

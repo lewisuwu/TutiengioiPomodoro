@@ -25,6 +25,13 @@ function periodStart(period: Period, now: Date) {
   const weekday = new Date(localMidnight.getTime() + 7 * 3600000).getUTCDay();
   return new Date(localMidnight.getTime() - ((weekday + 6) % 7) * 86400000);
 }
+function studySubjectLabel(value: string | null | undefined) {
+  const clean = value?.normalize("NFKC").trim().replace(/\s+/g, " ");
+  if (!clean || normalizeStudyText(clean) === normalizeStudyText(UNCLASSIFIED_LABEL) || clean.toLocaleLowerCase("en") === "unclassified") {
+    return UNCLASSIFIED_LABEL;
+  }
+  return clean;
+}
 function buildStudyFacts(tasks: Array<{id:string;title:string;subject:string|null;topic:string|null;status:string;completedAt:Date|null}>, sessions: Array<{id:string;taskId:string|null;plannedMinutes:number;startedAt:Date;endedAt:Date|null;task:{id:string;title:string;subject:string|null;topic:string|null}|null;fallbackSubject?:string|null;fallbackTopic?:string|null}>, period: Period, now: Date) {
   const start = periodStart(period, now);
   const selectedTasks = tasks.filter(t => t.status === "DONE" && t.completedAt && t.completedAt >= start && t.completedAt <= now);
@@ -32,20 +39,22 @@ function buildStudyFacts(tasks: Array<{id:string;title:string;subject:string|nul
   const totalMinutes = selectedSessions.reduce((sum, s) => sum + s.plannedMinutes, 0);
   const bySubject = new Map<string, {subject:string;minutes:number;completedTasks:number;topics:Set<string>;tasks:Array<{id:string;title:string;completedAt:string|null}>}>();
   for (const task of selectedTasks) {
-    const subject = task.subject?.trim() || "CHƯA PHÂN MÔN";
-    const group = bySubject.get(subject) ?? {subject,minutes:0,completedTasks:0,topics:new Set<string>(),tasks:[]};
+    const subject = studySubjectLabel(task.subject);
+    const subjectKey = normalizeStudyText(subject);
+    const group = bySubject.get(subjectKey) ?? {subject,minutes:0,completedTasks:0,topics:new Set<string>(),tasks:[]};
     group.completedTasks++;
     if (task.topic?.trim()) group.topics.add(task.topic.trim());
     group.tasks.push({id:task.id,title:task.title,completedAt:task.completedAt?.toISOString() ?? null});
-    bySubject.set(subject,group);
+    bySubject.set(subjectKey,group);
   }
   for (const session of selectedSessions) {
-    const subject = session.task?.subject?.trim() || session.fallbackSubject?.trim() || "CHƯA PHÂN MÔN";
-    const group = bySubject.get(subject) ?? {subject,minutes:0,completedTasks:0,topics:new Set<string>(),tasks:[]};
+    const subject = studySubjectLabel(session.task?.subject?.trim() || session.fallbackSubject);
+    const subjectKey = normalizeStudyText(subject);
+    const group = bySubject.get(subjectKey) ?? {subject,minutes:0,completedTasks:0,topics:new Set<string>(),tasks:[]};
     group.minutes += session.plannedMinutes;
     const topic = session.task?.topic?.trim() || session.fallbackTopic?.trim();
     if (topic) group.topics.add(topic);
-    bySubject.set(subject,group);
+    bySubject.set(subjectKey,group);
   }
   return {period,periodStart:start.toISOString(),periodEnd:now.toISOString(),completedTaskCount:selectedTasks.length,sessionCount:selectedSessions.length,totalMinutes,subjects:Array.from(bySubject.values()).map(g=>({...g,topics:Array.from(g.topics),tasks:g.tasks})).sort((a,b)=>b.minutes-a.minutes),completedTasks:selectedTasks.map(t=>({id:t.id,title:t.title,subject:t.subject,topic:t.topic,completedAt:t.completedAt?.toISOString()??null})),unfinishedTasks:tasks.filter(t=>t.status!=="DONE").map(t=>({title:t.title,subject:t.subject,topic:t.topic})),sessions:selectedSessions.map(s=>({id:s.id,taskId:s.taskId,taskTitle:s.task?.title??"Phiên không gắn nhiệm vụ",minutes:s.plannedMinutes,endedAt:s.endedAt?.toISOString()??null,subject:s.task?.subject??s.fallbackSubject??null,topic:s.task?.topic??s.fallbackTopic??null}))};
 }
@@ -70,6 +79,7 @@ function inferTaskClassification(title: string): { subject: string; topic: strin
   const topic = topicRules.find(([pattern]) => pattern.test(value))?.[1] ?? null;
   if (value.includes("c++") || /\bcpp\b/.test(value)) return { subject: "C++", topic };
   if (/\b(nmlt|nhap mon lap trinh)\b/.test(value)) return { subject: "Nhập môn lập trình", topic };
+  if (/\blinear algebra\b/.test(value)) return { subject: "Linear Algebra", topic };
   if (/\b(dstt|dai so tuyen tinh)\b|ma tran|dinh thuc|khong gian vector/.test(value)) return { subject: "Đại số tuyến tính", topic };
   if (/\b(pldc|phap luat dai cuong)\b/.test(value)) return { subject: "Pháp luật đại cương", topic };
   if (/\bgt\b|giai tich|tich phan|dao ham|gioi han/.test(value)) return { subject: "Giải tích", topic };
@@ -88,11 +98,18 @@ function enrichSessionSubjects(
   userId: string
 ) {
   const byCode = new Map<string,string>();
+  const addCourseAlias = (alias: unknown, name: string) => {
+    if (typeof alias !== "string") return;
+    const key = alias.trim().toUpperCase().replace(/\s+/g, "");
+    if (key) byCode.set(key, name);
+  };
   for (const course of preferences.gpaProfile?.courses ?? []) {
-    const code = typeof course.courseCode === "string" ? course.courseCode : "";
     const name = typeof course.name === "string" ? course.name.trim() : "";
-    const key = code.trim().toUpperCase().replace(/\s+/g,"");
-    if (key && name) byCode.set(key,name);
+    if (!name) continue;
+    // Some historical sessions stored the course UUID instead of its course code.
+    addCourseAlias(course.courseCode, name);
+    addCourseAlias(course.id, name);
+    addCourseAlias(course.name, name);
   }
   for (const slot of preferences.studyPlannerProfile?.sessions ?? []) {
     const code = typeof slot.courseCode === "string" ? slot.courseCode : "";

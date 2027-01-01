@@ -3203,10 +3203,16 @@ export const AcademyHall = React.memo(function AcademyHall({
           profile={studyProfile}
           onSaveProfile={persistStudyProfile}
           onStartPomodoro={(subjectCode, plannedMinutes, goalText) => {
+            const key = normalizeCode(subjectCode);
+            const course = courses.find(item => normalizeCode(item.courseCode) === key || normalizeCode(item.id) === key || normalizeCode(item.name) === key);
+            const isUuid = (value:string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+            const resolvedCode = course
+              ? (isUuid(course.courseCode) ? course.name : course.courseCode)
+              : subjectCode;
             if (onStartPomodoro) {
-              onStartPomodoro(subjectCode, plannedMinutes, goalText);
+              onStartPomodoro(resolvedCode, plannedMinutes, goalText);
             } else {
-              onNotify(`Đã chọn môn ${subjectCode} (${plannedMinutes} phút). Mở Tĩnh Tâm Đàn để bắt đầu!`);
+              onNotify(`Đã chọn môn ${course?.name ?? resolvedCode} (${plannedMinutes} phút). Mở Tĩnh Tâm Đàn để bắt đầu!`);
             }
           }}
           onNotify={onNotify}

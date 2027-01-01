@@ -1821,7 +1821,7 @@ export function TuTienApp() {
                 onUpdatePreferences={handleUpdatePreferences}
                 onNotify={notify}
                 onStartPomodoro={(subjectCode, plannedMinutes, goalText) => {
-                  const normalizedCode = subjectCode.trim().toUpperCase().replace(/\s+/g, "");
+                  const normalizedCode = subjectCode.trim().toUpperCase();
                   if (!normalizedCode) {
                     notify("Không xác định được công pháp/môn học cho phiên tiếp theo.");
                     return;

@@ -5671,3 +5671,8 @@ dialog.ascension-dialog .realm-restore-card-btn{
 .academy-footprint-metrics small{display:flex;align-items:center;gap:3px}
 .academy-footprint-empty{margin:8px 0 0;padding:12px;color:var(--text-muted);font-size:.75rem;text-align:center}
 @media(max-width:680px){.academy-footprint{padding:13px}.academy-footprint-list{grid-template-columns:1fr}.academy-footprint-head{align-items:flex-start;flex-direction:column}.academy-footprint-summary{justify-content:flex-start}.academy-footprint-total{align-items:flex-start}.academy-footprint-total strong{font-size:1.2rem}.academy-footprint-ai-grid{grid-template-columns:1fr}.academy-classified-task{grid-template-columns:1fr 1fr}.academy-classified-task span{grid-column:1/-1}.academy-footprint-actions{width:100%}.academy-footprint-actions button{flex:1}}
+
+.academy-study-session-details{margin-top:6px;color:var(--text-muted);font-size:.68rem}
+.academy-study-session-details summary{width:max-content;max-width:100%;cursor:pointer;color:var(--accent-secondary,#8bb9a5);font-weight:700}
+.academy-study-session-details[open] summary{margin-bottom:7px}
+.academy-study-session-details .academy-classified-task{margin:5px 0}
