@@ -202,6 +202,45 @@
   --paper-grain: radial-gradient(rgba(255, 220, 190, 0.025) 1px, transparent 0);
 }
 
+
+[data-theme="muse"] {
+  --bg-page: #100e19;
+  --bg-surface: #1b1826;
+  --bg-surface-alt: #252033;
+  --bg-elevated: #30283f;
+  --surface-glass: rgba(20, 17, 30, 0.78);
+  --surface-glass-alt: rgba(31, 25, 43, 0.74);
+  --surface-glass-strong: rgba(34, 27, 48, 0.9);
+  --text-primary: #f5edf8;
+  --text-secondary: #d8cadd;
+  --text-muted: #b8a9c0;
+  --accent-primary: #b18dcc;
+  --accent-primary-hover: #c4a3dc;
+  --accent-secondary: #82b8ae;
+  --accent-gold: #dfbd8d;
+  --border-subtle: rgba(177, 141, 204, 0.23);
+  --border-strong: rgba(198, 163, 220, 0.44);
+  --gold-line: rgba(223, 189, 141, 0.5);
+  --gold-inner-line: rgba(177, 141, 204, 0.2);
+  --corner-accent: rgba(223, 189, 141, 0.72);
+  --shadow-soft: 0 18px 46px rgba(5, 3, 14, 0.62), 0 0 28px rgba(177, 141, 204, 0.12);
+  --shadow-card: 0 6px 20px rgba(5, 3, 14, 0.4);
+  --ring-track: rgba(198, 163, 220, 0.18);
+  --btn-primary-bg: linear-gradient(180deg, #8f68ae 0%, #694987 100%);
+  --btn-gold-bg: linear-gradient(180deg, #e2ba8b 0%, #b98a55 100%);
+  --btn-jade-bg: linear-gradient(180deg, #4e9c8e 0%, #2e7067 100%);
+  --hero-image: url("https://i.pinimg.com/736x/76/52/95/76529594ea381e4d4cd1f821ef19e56e.jpg");
+  --scene-opacity: 0.84;
+  --scene-filter: saturate(1.08) contrast(1.08) brightness(0.82);
+  --scene-veil: radial-gradient(circle at 50% 10%, rgba(177, 141, 204, 0.16) 0%, transparent 48%),
+    linear-gradient(180deg, rgba(15, 12, 24, 0.38) 0%, rgba(16, 13, 26, 0.62) 44%, rgba(10, 8, 18, 0.84) 100%);
+  --hero-overlay: linear-gradient(to bottom, rgba(15, 12, 24, 0.42), rgba(16, 13, 26, 0.66));
+  --mist-color: rgba(188, 157, 215, 0.13);
+  --qi-mote-color: rgba(235, 203, 148, 0.88);
+  --qi-mote-glow: rgba(177, 141, 204, 0.72);
+  --paper-grain: radial-gradient(rgba(225, 210, 255, 0.025) 1px, transparent 0);
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
