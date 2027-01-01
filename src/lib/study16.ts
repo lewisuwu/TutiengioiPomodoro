@@ -3,6 +3,9 @@ export type Entry = {
   date: string;
   minutes: number;
   code: string | null;
+  subject?: string | null;
+  topic?: string | null;
+  taskTitle?: string | null;
   art: string | null;
 };
 export type Subject = { id: string; name: string; archived?: boolean };
