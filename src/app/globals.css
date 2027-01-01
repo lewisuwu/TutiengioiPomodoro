@@ -6748,3 +6748,75 @@ html[data-v15-quality=low] :is(.v15-atmosphere i,.xianxia-bg-mist,.xianxia-bg-qi
     margin-right:0;
   }
 }
+
+/* Keep cultivation progress visible while the main header is intentionally hidden in Zen Focus. */
+.zen-focus-qi-progress{
+  position:fixed;
+  z-index:44;
+  top:16px;
+  left:22px;
+  width:min(460px,calc(100vw - 300px));
+  min-width:260px;
+  display:grid;
+  gap:7px;
+  padding:11px 14px 10px;
+  border:1px solid rgba(245,205,112,.42);
+  border-radius:13px;
+  background:linear-gradient(150deg,rgba(8,24,39,.94),rgba(5,13,27,.96));
+  box-shadow:0 8px 24px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,244,206,.12);
+  color:#f6f9ff;
+  backdrop-filter:blur(12px);
+}
+.zen-focus-qi-progress-top,
+.zen-focus-qi-progress-bottom{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  min-width:0;
+}
+.zen-focus-qi-progress-top>span{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  min-width:0;
+  overflow-wrap:anywhere;
+  font-size:.82rem;
+  font-weight:700;
+}
+.zen-focus-qi-progress-top .exp-ribbon-sigil{flex:0 0 9px}
+.zen-focus-qi-progress-top>strong{
+  flex:0 0 auto;
+  color:#ffe598;
+  font-size:.82rem;
+  font-variant-numeric:tabular-nums;
+}
+.zen-focus-qi-progress .progress-track.progress-track-meridian{
+  width:100%;
+  height:11px;
+}
+.zen-focus-qi-progress .progress-fill{min-width:0}
+.zen-focus-qi-progress .progress-fill.has-qi{min-width:12px}
+.zen-focus-qi-progress-bottom{
+  color:rgba(220,232,246,.76);
+  font-size:.68rem;
+  line-height:1.35;
+}
+.zen-focus-qi-progress-bottom>span{min-width:0;overflow-wrap:anywhere}
+.zen-focus-qi-progress-bottom>strong{
+  flex:0 0 auto;
+  color:#ffdfa0;
+  font-variant-numeric:tabular-nums;
+  text-align:right;
+}
+@media(max-width:700px){
+  .zen-focus-qi-progress{
+    top:54px;
+    left:10px;
+    width:calc(100vw - 20px);
+    min-width:0;
+    padding:9px 11px;
+  }
+  .zen-focus-qi-progress-top>span{font-size:.76rem}
+  .zen-focus-qi-progress-bottom{font-size:.64rem}
+}
