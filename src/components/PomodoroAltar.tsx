@@ -1025,6 +1025,17 @@ export function PomodoroAltar({
             onExpiredChange={handleExpiredChange}
           />
 
+          {pendingStudySelection && !activeSession && (
+            <div className="planner-progress-box" style={{ marginTop: 12 }}>
+              <div className="row-wrap" style={{ justifyContent: "space-between", gap: 8 }}>
+                <strong>Đã chọn từ Học Phủ cho phiên kế tiếp</strong>
+                <span className="exam-code-badge font-mono">{pendingStudySelection.subjectCode}</span>
+              </div>
+              {pendingStudySelection.goalText && <p className="planner-slot-goal">{pendingStudySelection.goalText}</p>}
+              <small className="academy-muted">{plannedMinutes} phút · Hoàn thành phiên này sẽ cộng thời gian vào Độ thuần thục của môn/công pháp đã chọn.</small>
+            </div>
+          )}
+
           {(() => {
             const doneCount = Math.max(0, Math.round(user.totalCompletedSessions || 0));
             const cyclePos = doneCount % 4;
