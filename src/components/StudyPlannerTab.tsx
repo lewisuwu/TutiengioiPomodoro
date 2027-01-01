@@ -316,8 +316,8 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
     return Array.from(plannedByCode.entries()).map(([code, info]) => {
       const actual = actualByCode.get(code) ?? { minutes: 0, sessions: 0 };
       const course = findCourse(code);
-      const displayCode = course?.courseCode && !isUuid(course.courseCode)
-        ? course.courseCode
+      const displayCode = course
+        ? (isUuid(course.courseCode) ? "" : course.courseCode || "")
         : isUuid(code) ? "" : code;
       return {
         key: code,
