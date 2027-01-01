@@ -83,7 +83,7 @@ function inferTaskClassification(title: string): { subject: string; topic: strin
   return null;
 }
 function enrichSessionSubjects(
-  sessions: Array<{id:string;taskId:string|null;plannedMinutes:number;startedAt:Date;endedAt:Date|null;subjectCode:string|null;task:{id:string;title:string;subject:string|null;topic:string|null;userId:string}|null}>,
+  sessions: Array<{id:string;taskId:string|null;plannedMinutes:number;startedAt:Date;endedAt:Date|null;subjectCode:string|null;companionCode:string|null;task:{id:string;title:string;subject:string|null;topic:string|null;userId:string}|null}>,
   preferences: ReturnType<typeof parsePreferences>,
   userId: string
 ) {
@@ -134,12 +134,12 @@ export async function GET(request: Request) {
   const preferences = parsePreferences(user.preferences);
   const [tasks,sessions,log] = await Promise.all([
     prisma.task.findMany({where:{userId:user.id,OR:[{status:"DONE",completedAt:{gte:start,lte:end}},{status:"TODO"}]},select:{id:true,title:true,subject:true,topic:true,status:true,completedAt:true,category:true,createdAt:true,classificationSource:true,classificationConfidence:true},orderBy:[{completedAt:"desc"},{createdAt:"desc"}]}),
-    prisma.focusSession.findMany({where:{userId:user.id,mode:"FOCUS",status:"COMPLETED",endedAt:{gte:start,lte:end}},select:{id:true,taskId:true,plannedMinutes:true,subjectCode:true,startedAt:true,endedAt:true,task:{select:{id:true,title:true,subject:true,topic:true,userId:true}}},orderBy:{endedAt:"desc"}}),
+    prisma.focusSession.findMany({where:{userId:user.id,mode:"FOCUS",status:"COMPLETED",endedAt:{gte:start,lte:end}},select:{id:true,taskId:true,plannedMinutes:true,subjectCode:true,companionCode:true,startedAt:true,endedAt:true,task:{select:{id:true,title:true,subject:true,topic:true,userId:true}}},orderBy:{endedAt:"desc"}}),
     prisma.worldLog.findMany({where:{userId:user.id,eventType:{in:["BREAKTHROUGH","DEVIATION","BREAKTHROUGH_FAIL"]}},select:{id:true,createdAt:true,message:true},orderBy:{createdAt:"desc"}})
   ]);
   const safeSessions = enrichSessionSubjects(sessions,preferences,user.id);
   const summary = buildStudyFacts(tasks,safeSessions,period,end);
-  const rows = safeSessions.map(s=>({id:s.id,date:s.endedAt?dateKey(s.endedAt):"",time:s.endedAt?new Intl.DateTimeFormat("vi-VN",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hour12:false}).format(s.endedAt):"",part:s.endedAt?Number(new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"2-digit",hourCycle:"h23"}).format(s.endedAt))<12?"Buổi sáng":Number(new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"2-digit",hourCycle:"h23"}).format(s.endedAt))<18?"Buổi chiều":"Buổi tối":"",minutes:s.plannedMinutes,code:null,art:null,taskId:s.taskId,taskTitle:s.task?.title??"Phiên không gắn nhiệm vụ",subject:s.task?.subject??s.fallbackSubject??null,topic:s.task?.topic??s.fallbackTopic??null}));
+  const rows = safeSessions.map(s=>({id:s.id,date:s.endedAt?dateKey(s.endedAt):"",time:s.endedAt?new Intl.DateTimeFormat("vi-VN",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hour12:false}).format(s.endedAt):"",part:s.endedAt?Number(new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"2-digit",hourCycle:"h23"}).format(s.endedAt))<12?"Buổi sáng":Number(new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"2-digit",hourCycle:"h23"}).format(s.endedAt))<18?"Buổi chiều":"Buổi tối":"",minutes:s.plannedMinutes,code:s.subjectCode??null,art:s.companionCode??null,taskId:s.taskId,taskTitle:s.task?.title??"Phiên không gắn nhiệm vụ",subject:s.task?.subject??s.fallbackSubject??null,topic:s.task?.topic??s.fallbackTopic??null}));
   return Response.json({owner:user.id,rows,completedTasks:summary.completedTasks,tasks,summary,log,plannerRows:preferences.studyPlannerNotebook??[]},{headers:NO_STORE});
 }
 
@@ -308,7 +308,7 @@ export async function POST(request: Request) {
     const now=new Date(); const start=periodStart(period,now);
     const [tasks,sessions]=await Promise.all([
       prisma.task.findMany({where:{userId:user.id,OR:[{status:"DONE",completedAt:{gte:start,lte:now}},{status:"TODO"}]},select:{id:true,title:true,subject:true,topic:true,status:true,completedAt:true},take:1000}),
-      prisma.focusSession.findMany({where:{userId:user.id,mode:"FOCUS",status:"COMPLETED",endedAt:{gte:start,lte:now}},select:{id:true,taskId:true,plannedMinutes:true,subjectCode:true,startedAt:true,endedAt:true,task:{select:{id:true,title:true,subject:true,topic:true,userId:true}}},take:2000})
+      prisma.focusSession.findMany({where:{userId:user.id,mode:"FOCUS",status:"COMPLETED",endedAt:{gte:start,lte:now}},select:{id:true,taskId:true,plannedMinutes:true,subjectCode:true,companionCode:true,startedAt:true,endedAt:true,task:{select:{id:true,title:true,subject:true,topic:true,userId:true}}},take:2000})
     ]);
     const summary=buildStudyFacts(tasks,enrichSessionSubjects(sessions,parsePreferences(user.preferences),user.id),period,now);
     const prompt=action==="recap"?`Trả JSON {recap:"..."}. Tạo bản tổng kết học tập ${period} bằng tiếng Việt. Chỉ nêu số liệu đã có trong JSON. Không suy ra số liệu mới. Ghi nhận tiến bộ và nội dung cần tiếp tục. Dữ liệu: ${JSON.stringify(summary)}`:`Tạo mindmap JSON {nodes:[{name,completed,children:[...]}]} theo môn và chủ đề trong dữ liệu. Chỉ dùng môn/chủ đề hiện có. completed true chỉ cho chủ đề có nhiệm vụ hoàn thành. Không thêm môn hay chủ đề suy đoán. Dữ liệu: ${JSON.stringify(summary)}`;
