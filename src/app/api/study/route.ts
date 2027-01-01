@@ -128,7 +128,7 @@ export async function POST(request: Request) {
   try {
     if (action === "classify") {
       const [tasks, knownRows] = await Promise.all([
-        prisma.task.findMany({where:{userId:user.id,classificationSource:"UNCLASSIFIED",OR:[{status:"DONE",completedAt:{not:null}},{sessions:{some:{mode:"FOCUS",status:"COMPLETED"}}}]},select:{id:true,title:true},take:MAX_CLASSIFY_TASKS,orderBy:{createdAt:"desc"}}),
+        prisma.task.findMany({where:{userId:user.id,classificationSource:"UNCLASSIFIED"},select:{id:true,title:true,category:true,createdAt:true},take:MAX_CLASSIFY_TASKS,orderBy:{createdAt:"desc"}}),
         prisma.task.findMany({where:{userId:user.id,subject:{not:null},classificationSource:{not:"UNCLASSIFIED"}},select:{subject:true},distinct:["subject"],take:MAX_SUBJECTS}),
       ]);
       const knownByKey = new Map<string, string>();
@@ -138,7 +138,16 @@ export async function POST(request: Request) {
       }
       const knownSubjects = Array.from(knownByKey.values());
       if (!tasks.length) return Response.json({ok:true,updated:0,skipped:0,unclassified:0,results:[],knownSubjects},{headers:NO_STORE});
-      const result = await callGeminiGenerateContent({tier:"lite",timeoutMs:20000,body:{systemInstruction:`Phân loại từng nhiệm vụ học tập dựa trực tiếp vào tên nhiệm vụ người dùng đã ghi trong Sổ tu luyện. Chỉ trả JSON {items:[{id,subject,topic}]}. Được phép tạo tên môn mới khi nội dung nhiệm vụ thể hiện rõ môn học; ưu tiên dùng tên trong knownSubjects nếu cùng nghĩa. Ví dụ: "Ôn vòng lặp C++" => subject "C++", topic "Vòng lặp"; "Giải bài tích phân" => subject "Giải tích", topic "Tích phân"; "Luyện nói tiếng Anh" => subject "English", topic "Luyện nói"; "Luyện struct (C++)" => subject "C++", topic "Struct"; "Luyện con trỏ C++" => subject "C++", topic "Con trỏ". Chỉ chọn ${UNCLASSIFIED_LABEL} khi tên nhiệm vụ thật sự không đủ thông tin để xác định môn. Không suy diễn môn học từ thông tin không có trong tên nhiệm vụ. Trả đủ một item cho mỗi id.`,contents:[{role:"user",parts:[{text:JSON.stringify({knownSubjects,tasks})}]}],generationConfig:{responseMimeType:"application/json"}}});
+      const preferences = parsePreferences(user.preferences);
+      const notebook = (Array.isArray(preferences.studyPlannerNotebook) ? preferences.studyPlannerNotebook : []).slice(-300).map(item => ({
+        date: item.date,
+        courseCode: typeof item.courseCode === "string" ? item.courseCode.trim().slice(0,40) : "",
+        courseName: typeof item.courseName === "string" ? item.courseName.trim().slice(0,120) : "",
+        goal: typeof item.goal === "string" ? item.goal.trim().slice(0,500) : "",
+        focusType: item.focusType,
+        durationMinutes: Number.isFinite(item.durationMinutes) ? item.durationMinutes : null
+      }));
+      const result = await callGeminiGenerateContent({tier:"lite",timeoutMs:30000,body:{systemInstruction:`Bạn là bộ phân loại nhiệm vụ học tập. Nguồn sự thật ưu tiên: (1) tiêu đề nhiệm vụ người dùng tạo, (2) nội dung Sổ tay kế hoạch học tập gồm courseCode, courseName, goal. Hãy đối chiếu các nhiệm vụ với các dòng sổ tay phù hợp để nhận diện môn và chủ đề; courseCode/courseName là tín hiệu môn học mạnh, goal là tín hiệu chủ đề/nội dung. Chỉ trả JSON {items:[{id,subject,topic}]}, đúng một item cho mỗi task id. Ưu tiên dùng tên trong knownSubjects nếu cùng nghĩa. Được tạo tên môn mới nếu bằng chứng đủ rõ. Ví dụ: "Ôn vòng lặp C++" => subject "C++", topic "Vòng lặp"; "Luyện struct (C++)" => subject "C++", topic "Struct"; "Luyện con trỏ C++" => subject "C++", topic "Con trỏ"; nếu sổ tay ghi courseCode "IT001", courseName "Nhập môn lập trình" và goal "Luyện vòng lặp, mảng" thì nhiệm vụ tương ứng thuộc môn "Nhập môn lập trình", topic cụ thể lấy từ goal. Không gán tất cả nhiệm vụ vào một môn chỉ vì môn đó xuất hiện trong sổ tay; phải có liên hệ hợp lý giữa title và courseName/goal. Nếu không có bằng chứng đủ rõ thì subject phải là "${UNCLASSIFIED_LABEL}" và topic rỗng. Không tự bịa môn/chủ đề. Trả đủ một item cho mỗi id.`,contents:[{role:"user",parts:[{text:JSON.stringify({knownSubjects,tasks,notebook})}]}],generationConfig:{responseMimeType:"application/json"}}});
       const fallback = tasks.map(task => ({id:task.id,subject:UNCLASSIFIED_LABEL,applied:false,reason:"ambiguous_or_unavailable"}));
       if (!result.ok || !result.text) return Response.json({ok:false,updated:0,skipped:tasks.length,unclassified:tasks.length,results:fallback,knownSubjects,error:result.errorMessage??"Gemini chưa thể phân loại."},{status:502,headers:NO_STORE});
       let parsed: unknown; try { parsed=cleanJson(result.text); } catch { return Response.json({ok:false,updated:0,skipped:tasks.length,unclassified:tasks.length,results:fallback,knownSubjects,error:"Gemini trả về dữ liệu không hợp lệ."},{status:502,headers:NO_STORE}); }
