@@ -55,6 +55,7 @@ type ActiveTab = "altar" | "world" | "codex" | "academy" | "settings" | "thienda
 type PendingStudySelection = { subjectCode: string; plannedMinutes: number; goalText?: string } | null;
 
 import { THEMES } from "@/lib/themes";
+import { getRealmByLevel, getNextRealm } from "@/lib/realms";
 type ThemeId = (typeof THEMES)[number]["id"];
 const THEME_LABELS = Object.fromEntries(THEMES.map(t=>[t.id,t.name]));
 
@@ -1398,18 +1399,22 @@ export function TuTienApp() {
       }}
     />
   ) : (() => {
-    const isMortal = user.realmLevel <= 0;
-    const mortalMinutesDone = Math.max(0, Number(user.preferences.mortalMinutesDone) || 0);
-    const prevReq = user.realm.requiredExp;
-    const nextReq = user.nextRealm?.requiredExp ?? user.realm.requiredExp;
-    const span = Math.max(1, nextReq - prevReq);
+    const isMortal = Number(user.realmLevel) <= 0;
+    const mortalMinutesDone = Math.max(0, Number(user.preferences?.mortalMinutesDone) || 0);
+    // Resolve thresholds from the canonical realm table instead of relying on
+    // nested profile objects that may be stale or partially serialized.
+    const currentRealmThreshold = Number(getRealmByLevel(Number(user.realmLevel)).requiredExp) || 0;
+    const nextRealmStage = getNextRealm(Number(user.realmLevel));
+    const nextReq = nextRealmStage ? Number(nextRealmStage.requiredExp) : currentRealmThreshold;
+    const currentExp = Math.max(0, Number(user.currentExp) || 0);
+    const span = Math.max(1, nextReq - currentRealmThreshold);
     const rawProgressPct = isMortal
       ? (mortalMinutesDone / 30) * 100
-      : user.nextRealm
-        ? ((user.currentExp - prevReq) / span) * 100
+      : nextRealmStage
+        ? ((currentExp - currentRealmThreshold) / span) * 100
         : 100;
     const progressPct = Math.min(100, Math.max(0, Math.round(Number.isFinite(rawProgressPct) ? rawProgressPct : 0)));
-    const progressCurrent = isMortal ? Math.min(30, mortalMinutesDone) : user.currentExp;
+    const progressCurrent = isMortal ? Math.min(30, mortalMinutesDone) : currentExp;
     const progressRequired = isMortal ? 30 : nextReq;
     const progressUnit = isMortal ? "phút tập trung" : "Linh Khí";
 
@@ -1523,7 +1528,7 @@ export function TuTienApp() {
               </div>
             </div>
             <div className="zen-focus-qi-progress-bottom">
-              <span>{isMortal ? `Còn ${Math.max(0, 30 - mortalMinutesDone)} phút tập trung` : user.canBreakthrough ? "Đủ Linh Khí · Sẵn sàng Độ Kiếp" : `Còn ${Math.max(0, nextReq - user.currentExp).toLocaleString("vi-VN")} Linh Khí`}</span>
+              <span>{isMortal ? `Còn ${Math.max(0, 30 - mortalMinutesDone)} phút tập trung` : user.canBreakthrough ? "Đủ Linh Khí · Sẵn sàng Độ Kiếp" : `Còn ${Math.max(0, nextReq - currentExp).toLocaleString("vi-VN")} Linh Khí`}</span>
               <strong>{progressCurrent.toLocaleString("vi-VN")} / {progressRequired.toLocaleString("vi-VN")} {progressUnit}</strong>
             </div>
           </section>
@@ -1775,7 +1780,7 @@ export function TuTienApp() {
                           ? "✦ Đỉnh phong Tiên Giới"
                           : user.canBreakthrough
                             ? "✦ Đủ Linh Khí · Sẵn sàng Độ Kiếp"
-                            : `Còn ${Math.max(0, nextReq - user.currentExp).toLocaleString("vi-VN")} Linh Khí`}
+                            : `Còn ${Math.max(0, nextReq - currentExp).toLocaleString("vi-VN")} Linh Khí`}
                     </span>
                     <div className="exp-ribbon-numbers font-mono">
                       <strong className="exp-ribbon-cur">{progressCurrent.toLocaleString("vi-VN")}</strong>
