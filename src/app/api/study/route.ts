@@ -93,12 +93,16 @@ function enrichSessionSubjects(
 ) {
   const byCode = new Map<string,string>();
   for (const course of preferences.gpaProfile?.courses ?? []) {
-    const key = course.courseCode.trim().toUpperCase().replace(/\s+/g,"");
-    if (key && course.name.trim()) byCode.set(key,course.name.trim());
+    const code = typeof course.courseCode === "string" ? course.courseCode : "";
+    const name = typeof course.name === "string" ? course.name.trim() : "";
+    const key = code.trim().toUpperCase().replace(/\s+/g,"");
+    if (key && name) byCode.set(key,name);
   }
   for (const slot of preferences.studyPlannerProfile?.sessions ?? []) {
-    const key = slot.courseCode.trim().toUpperCase().replace(/\s+/g,"");
-    if (key && slot.courseName.trim()) byCode.set(key,slot.courseName.trim());
+    const code = typeof slot.courseCode === "string" ? slot.courseCode : "";
+    const name = typeof slot.courseName === "string" ? slot.courseName.trim() : "";
+    const key = code.trim().toUpperCase().replace(/\s+/g,"");
+    if (key && name) byCode.set(key,name);
   }
   return sessions.map(session => {
     const task = session.task?.userId === userId
@@ -231,6 +235,8 @@ export async function POST(request: Request) {
       const pendingTasks = tasks;
       const applyLocalFallback = async () => {
         for (const task of pendingTasks) {
+          const resultRow = results.find(item=>item.id===task.id);
+          if (resultRow?.applied) continue;
           const inferred = inferTaskClassification(task.title);
           if (!inferred) continue;
           const subject = canonicalSubject(inferred.subject);
