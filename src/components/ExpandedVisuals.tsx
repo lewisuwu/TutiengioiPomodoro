@@ -208,11 +208,11 @@ const defaults = {
 function normalizeSubjectAlias(value: string) {
   return value
     .normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/gi, "d")
     .trim()
     .toLocaleLowerCase("vi")
-    .replace(/\\s+/g, "");
+    .replace(/\s+/g, "");
 }
 
 function isOpaqueSubjectKey(value: string) {
@@ -541,7 +541,7 @@ export function ExpandedVisuals({
     const selectedDate = chosenDay || today;
     for (const row of data?.rows ?? []) {
       if (row.date !== selectedDate) continue;
-      const subject = nameOf(row.code);
+      const subject = nameOf(row.subject || row.code);
       const key = normalizeSubjectAlias(subject) || "chuaphanmon";
       const group = groups.get(key) ?? { key, subject, minutes: 0, rows: [] };
       group.minutes += Math.max(0, Number(row.minutes) || 0);
