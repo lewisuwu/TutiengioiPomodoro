@@ -193,29 +193,25 @@ export async function POST(request: Request) {
 
       const results: Array<{id:string;subject:string;applied:boolean;reason:string}> =
         tasks.map(task => ({id:task.id,subject:UNCLASSIFIED_LABEL,applied:false,reason:"ambiguous"}));
-      const alreadyClassified = new Set<string>();
       let updated = 0;
       const canonicalSubject = (candidate:string) => knownByKey.get(subjectKey(candidate)) ?? candidate;
-
-      // Resolve reliable course abbreviations and explicit subject keywords first.
-      // Common Sổ tu luyện tasks are therefore classified even if Gemini is incomplete.
-      for (const task of tasks) {
-        const inferred = inferTaskClassification(task.title);
-        if (!inferred) continue;
-        const subject = canonicalSubject(inferred.subject);
-        const saved = await prisma.task.updateMany({
-          where:{id:task.id,userId:user.id,classificationSource:"UNCLASSIFIED"},
-          data:{subject,topic:inferred.topic,classificationSource:"AI",classificationConfidence:0.98}
-        });
-        if (saved.count) {
+      // Send every unclassified Sổ tu luyện row through Gemini. Deterministic aliases are
+      // authoritative fallbacks, not a replacement for the Gemini analysis.
+      const pendingTasks = tasks;
+      const applyLocalFallback = async () => {
+        for (const task of pendingTasks) {
+          const inferred = inferTaskClassification(task.title);
+          if (!inferred) continue;
+          const subject = canonicalSubject(inferred.subject);
+          const saved = await prisma.task.updateMany({
+            where:{id:task.id,userId:user.id,classificationSource:"UNCLASSIFIED"},
+            data:{subject,topic:inferred.topic,classificationSource:"AI",classificationConfidence:0.98}
+          });
           updated += saved.count;
-          alreadyClassified.add(task.id);
           const resultRow = results.find(item=>item.id===task.id);
-          if (resultRow) { resultRow.subject=subject; resultRow.applied=true; resultRow.reason="recognized_course_alias"; }
+          if (resultRow && saved.count) { resultRow.subject=subject; resultRow.applied=true; resultRow.reason="local_fallback"; }
         }
-      }
-
-      const pendingTasks = tasks.filter(task=>!alreadyClassified.has(task.id));
+      };
       if (pendingTasks.length) {
         const result = await callGeminiGenerateContent({
           tier:"lite",
@@ -227,19 +223,22 @@ export async function POST(request: Request) {
           }
         });
         if (!result.ok || !result.text) {
+          await applyLocalFallback();
           const unclassified = await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
-          return Response.json({ok:updated>0,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:result.errorMessage??"Gemini chưa thể phân loại một số nhiệm vụ."},{status:updated>0?200:502,headers:NO_STORE});
+          return Response.json({ok:updated>0,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:result.errorMessage??"Gemini chưa thể phân loại một số nhiệm vụ; hệ thống đã dùng quy tắc chắc chắn làm dự phòng."},{status:updated>0?200:502,headers:NO_STORE});
         }
         let parsed: unknown;
         try { parsed=cleanJson(result.text); }
         catch {
+          await applyLocalFallback();
           const unclassified = await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
-          return Response.json({ok:updated>0,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:"Gemini trả về dữ liệu không hợp lệ; các nhiệm vụ nhận diện chắc chắn đã được lưu."},{status:updated>0?200:502,headers:NO_STORE});
+          return Response.json({ok:updated>0,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:"Gemini trả về dữ liệu không hợp lệ; hệ thống đã dùng quy tắc chắc chắn làm dự phòng."},{status:updated>0?200:502,headers:NO_STORE});
         }
         const items = (parsed as {items?:unknown})?.items;
         if (!Array.isArray(items)) {
+          await applyLocalFallback();
           const unclassified = await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
-          return Response.json({ok:updated>0,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:"Gemini trả về dữ liệu không hợp lệ; các nhiệm vụ nhận diện chắc chắn đã được lưu."},{status:updated>0?200:502,headers:NO_STORE});
+          return Response.json({ok:updated>0,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:"Gemini trả về dữ liệu không hợp lệ; hệ thống đã dùng quy tắc chắc chắn làm dự phòng."},{status:updated>0?200:502,headers:NO_STORE});
         }
         for (const item of items) {
           if (!item || typeof item!=="object") continue;
@@ -248,12 +247,12 @@ export async function POST(request: Request) {
           if (!task || typeof row.id!=="string") continue;
           const aiSubject = typeof row.subject==="string" ? cleanSubject(row.subject) : "";
           const aiIsUnclassified = !aiSubject || normalizeStudyText(aiSubject)===normalizeStudyText(UNCLASSIFIED_LABEL);
-          const inferred = aiIsUnclassified ? inferTaskClassification(task.title) : null;
-          const chosenSubject = inferred?.subject ?? aiSubject;
+          const inferred = inferTaskClassification(task.title);
+          const chosenSubject = inferred?.subject ?? (aiIsUnclassified ? "" : aiSubject);
           if (!chosenSubject || normalizeStudyText(chosenSubject)===normalizeStudyText(UNCLASSIFIED_LABEL)) continue;
           const subject = canonicalSubject(chosenSubject);
           const aiTopic = typeof row.topic==="string" ? row.topic.trim().replace(/\s+/g," ").slice(0,100) : "";
-          const topic = aiTopic || inferred?.topic || "";
+          const topic = inferred?.topic || aiTopic;
           const saved=await prisma.task.updateMany({
             where:{id:row.id,userId:user.id,classificationSource:"UNCLASSIFIED"},
             data:{subject,topic:topic||null,classificationSource:"AI",classificationConfidence:inferred?0.98:0.9}
