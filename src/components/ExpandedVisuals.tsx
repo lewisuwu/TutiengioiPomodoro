@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
-  Map,
+  Map as MapIcon,
   AudioLines,
   BookOpen,
   Mountain,
@@ -160,7 +160,7 @@ const menu = [
   "Thiên âm",
   "Thiên kiếp",
 ];
-const icons = [Map, Mountain, Gem, PawPrint, BookOpen, AudioLines, Drama];
+const icons = [MapIcon, Mountain, Gem, PawPrint, BookOpen, AudioLines, Drama];
 const scenery = (n: number) => "url('/images/realms/realm-" + n + ".webp')";
 const regions = Array.from({ length: 10 }, (_, i) =>
   REALMS.filter((r) => r.majorIndex === i + 1),
