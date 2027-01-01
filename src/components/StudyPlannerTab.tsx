@@ -93,6 +93,7 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
 
   // Actual completed Pomodoro minutes per subject from /api/study (read-only sync with Học phủ cũ)
   const [actualMinutesBySubject, setActualMinutesBySubject] = useState<Record<string, number>>({});
+  const [actualSessionsBySubject, setActualSessionsBySubject] = useState<Record<string, number>>({});
   const legacyDailyGoalMins = useMemo(() => {
     if (!userId || typeof window === "undefined") return 60;
     try {
@@ -113,22 +114,32 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (!alive || !data || !Array.isArray(data.rows)) return;
-          const map: Record<string, number> = {};
+          const minutesByCode: Record<string, number> = {};
+          const sessionsByCode: Record<string, number> = {};
           for (const row of data.rows) {
-            const code = String(row.code ?? "").trim().toUpperCase().replace(/\s+/g, "");
+            const code = String(row.code ?? row.subjectCode ?? "").trim().toUpperCase().replace(/\s+/g, "");
             if (!code) continue;
-            map[code] = (map[code] ?? 0) + (Number(row.minutes) || 0);
+            minutesByCode[code] = (minutesByCode[code] ?? 0) + (Number(row.minutes) || 0);
+            sessionsByCode[code] = (sessionsByCode[code] ?? 0) + 1;
           }
-          setActualMinutesBySubject(map);
+          setActualMinutesBySubject(minutesByCode);
+          setActualSessionsBySubject(sessionsByCode);
         })
         .catch(() => {});
     };
     refreshActualMinutes();
     window.addEventListener("tienlo:focus-session-completed", refreshActualMinutes);
+    window.addEventListener("focus", refreshActualMinutes);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refreshActualMinutes();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       alive = false;
       controller?.abort();
       window.removeEventListener("tienlo:focus-session-completed", refreshActualMinutes);
+      window.removeEventListener("focus", refreshActualMinutes);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [userId]);
 
@@ -268,14 +279,29 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
 
   // Planned vs Actual Pomodoro per subject
   const subjectProgress = useMemo(() => {
+    const normalizeCode = (value: string) => value.trim().toUpperCase().replace(/\s+/g, "");
     const plannedByCode = new Map<string, { name: string; plannedMins: number; plannedPoms: number }>();
     for (const s of currentProfile.sessions) {
-      const code = s.courseCode.trim().toUpperCase().replace(/\s+/g, "");
+      const code = normalizeCode(s.courseCode);
+      if (!code) continue;
       const prev = plannedByCode.get(code) ?? { name: s.courseName, plannedMins: 0, plannedPoms: 0 };
       prev.plannedMins += s.durationMinutes;
       prev.plannedPoms += s.pomodoroCount;
       plannedByCode.set(code, prev);
     }
+
+    // Include every course with a completed focus session, even when it has no
+    // future timetable slot. Mastery is based on completed sessions, not planning.
+    for (const code of Object.keys(actualMinutesBySubject)) {
+      if (plannedByCode.has(code)) continue;
+      const course = courses.find(item => normalizeCode(item.courseCode) === code);
+      plannedByCode.set(code, {
+        name: course?.name ?? code,
+        plannedMins: 0,
+        plannedPoms: 0,
+      });
+    }
+
     return Array.from(plannedByCode.entries()).map(([code, info]) => {
       const actualMins = actualMinutesBySubject[code] ?? 0;
       return {
@@ -284,10 +310,10 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
         plannedMins: info.plannedMins,
         plannedPoms: info.plannedPoms,
         actualMins,
-        actualPoms: Math.floor(actualMins / 25),
+        actualPoms: actualSessionsBySubject[code] ?? 0,
       };
-    });
-  }, [currentProfile.sessions, actualMinutesBySubject]);
+    }).sort((a,b) => b.actualMins - a.actualMins || a.name.localeCompare(b.name,"vi"));
+  }, [courses, currentProfile.sessions, actualMinutesBySubject, actualSessionsBySubject]);
 
   return (
     <div className="academy-planner-pane" id="academy-planner-pane">
