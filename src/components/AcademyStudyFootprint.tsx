@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Calendar, CheckCircle2, Clock3, Flame, Footprints, Layers3, Sparkles } from "lucide-react";
 import type { UserProfile } from "@/lib/types";
 
@@ -14,7 +14,7 @@ const fmt = (minutes:number) => `${Math.floor(minutes/60)} giờ ${minutes%60} p
 
 export function AcademyStudyFootprint({ user }: { user?: UserProfile }) {
   const [rows,setRows]=useState<StudyRow[]>([]); const [tasks,setTasks]=useState<TaskRow[]>([]); const [summary,setSummary]=useState<Summary|null>(null); const [plannerRows,setPlannerRows]=useState<PlannerNotebookRow[]>([]);
-  const [loading,setLoading]=useState(true); const [failed,setFailed]=useState(false); const [period,setPeriod]=useState("all"); const [day,setDay]=useState(""); const [part,setPart]=useState(""); const [subjectFilter,setSubjectFilter]=useState(""); const [allTasks,setAllTasks]=useState<TaskRow[]>([]);
+  const [loading,setLoading]=useState(true); const [failed,setFailed]=useState(false); const [period,setPeriod]=useState("all"); const autoRepairStarted=useRef(false); const [day,setDay]=useState(""); const [part,setPart]=useState(""); const [subjectFilter,setSubjectFilter]=useState(""); const [allTasks,setAllTasks]=useState<TaskRow[]>([]);
   const [busy,setBusy]=useState(""); const [attachingSession,setAttachingSession]=useState(""); const [message,setMessage]=useState(""); const [error,setError]=useState(""); const [recap,setRecap]=useState(""); const [mindmap,setMindmap]=useState<MindNode[]>([]);
   const load=useCallback(async(signal?:AbortSignal)=>{ setLoading(true); try { const response=await fetch(`/api/study?period=${period}`,{signal,cache:"no-store"}); if(!response.ok)throw new Error("Không tải được lịch sử học tập."); const data=await response.json(); setRows(Array.isArray(data.rows)?data.rows:[]); setTasks(Array.isArray(data.completedTasks)?data.completedTasks:[]); setAllTasks(Array.isArray(data.tasks)?data.tasks:[]); setSummary(data.summary??null); setPlannerRows(Array.isArray(data.plannerRows)?data.plannerRows:[]); setFailed(false); } catch { if(!signal?.aborted)setFailed(true); } finally {if(!signal?.aborted)setLoading(false);} },[period]);
   useEffect(()=>{const controller=new AbortController(); void load(controller.signal); return()=>controller.abort();},[load]);
@@ -22,6 +22,18 @@ export function AcademyStudyFootprint({ user }: { user?: UserProfile }) {
   const grouped=useMemo(()=>{const map=new Map<string,{subject:string;minutes:number;tasks:TaskRow[];topics:Set<string>}>(); for(const task of classifiedTasks){const subject=task.subject?.trim()||"CHƯA PHÂN MÔN";const group=map.get(subject)??{subject,minutes:0,tasks:[],topics:new Set<string>()};group.tasks.push(task);if(task.topic)group.topics.add(task.topic);map.set(subject,group);} for(const row of rows){const subject=row.subject?.trim()||"CHƯA PHÂN MÔN";const group=map.get(subject)??{subject,minutes:0,tasks:[],topics:new Set<string>()};group.minutes+=row.minutes;if(row.topic)group.topics.add(row.topic);map.set(subject,group);} return [...map.values()].sort((a,b)=>b.minutes-a.minutes||a.subject.localeCompare(b.subject,"vi"));},[classifiedTasks,rows]);
   const visibleRows=useMemo(()=>rows.filter(row=>(!day||row.date===day)&&(!part||row.part===part)&&(!subjectFilter||(row.subject??"CHƯA PHÂN MÔN")===subjectFilter)),[rows,day,part,subjectFilter]);
   async function runAi(action:"classify"|"recap"|"mindmap") {setBusy(action);setError("");setMessage("");try{const response=await fetch("/api/study",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,period}),cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Không thể hoàn thành yêu cầu.");if(action==="classify"){setMessage(`Đã phân loại ${data.updated} nhiệm vụ; còn ${data.unclassified} nhiệm vụ chưa phân môn.${data.warning?` ${data.warning}`:""}`);await load();}else if(action==="recap")setRecap(data.recap);else setMindmap(data.nodes);}catch(e){setError(e instanceof Error?e.message:"Không thể hoàn thành yêu cầu.");}finally{setBusy("");}}
+  // Repair legacy AI-null classifications once when Học Phủ opens; manual choices stay untouched.
+  useEffect(()=>{
+    if(loading||failed||busy||autoRepairStarted.current)return;
+    const hasLegacyUnclassified=allTasks.some(task=>
+      task.classificationSource==="UNCLASSIFIED" ||
+      (task.classificationSource==="AI" && (!task.subject?.trim() || task.subject.trim().toLocaleLowerCase("vi")==="chưa phân môn"))
+    );
+    if(hasLegacyUnclassified){
+      autoRepairStarted.current=true;
+      void runAi("classify");
+    }
+  },[loading,failed,busy,allTasks,period]);
   async function saveClassification(task:TaskRow,subject:string,topic:string){if(subject==="__new"){const next=window.prompt("Tên môn học mới");if(!next?.trim())return;subject=next.trim();}setError("");try{const response=await fetch(`/api/tasks/${task.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({classification:{subject,topic}})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Không lưu được phân loại.");setAllTasks(current=>current.map(item=>item.id===task.id?{...item,...data.task}:item));setTasks(current=>current.map(item=>item.id===task.id?{...item,...data.task}:item));setMessage("Đã lưu phân loại thủ công.");}catch(e){setError(e instanceof Error?e.message:"Không lưu được phân loại.");}}
   async function attachSession(row:StudyRow,taskId:string){if(!taskId||attachingSession)return;setAttachingSession(row.id);setError("");setMessage("");try{const response=await fetch("/api/study",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"attachSession",sessionId:row.id,taskId}),cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Không thể gắn phiên với nhiệm vụ.");setMessage("Đã gắn phiên với nhiệm vụ trong Sổ tu luyện. Thời gian sẽ được tính vào môn học sau khi tải lại.");await load();}catch(e){setError(e instanceof Error?e.message:"Không thể gắn phiên với nhiệm vụ.");}finally{setAttachingSession("");}}
   const availableSubjects=useMemo(()=>[...new Set(allTasks.map(t=>t.subject?.trim()).filter((v):v is string=>Boolean(v)))].sort((a,b)=>a.localeCompare(b,"vi")),[allTasks]);
