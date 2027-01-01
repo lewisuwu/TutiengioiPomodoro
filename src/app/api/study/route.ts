@@ -48,7 +48,7 @@ function buildStudyFacts(tasks: Array<{id:string;title:string;subject:string|nul
     bySubject.set(subjectKey,group);
   }
   for (const session of selectedSessions) {
-    const subject = studySubjectLabel(session.task?.subject ?? session.fallbackSubject);
+    const subject = studySubjectLabel(session.task?.subject?.trim() || session.fallbackSubject);
     const subjectKey = normalizeStudyText(subject);
     const group = bySubject.get(subjectKey) ?? {subject,minutes:0,completedTasks:0,topics:new Set<string>(),tasks:[]};
     group.minutes += session.plannedMinutes;
