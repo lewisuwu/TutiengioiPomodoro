@@ -55,7 +55,7 @@ type ActiveTab = "altar" | "world" | "codex" | "academy" | "settings" | "thienda
 type PendingStudySelection = { subjectCode: string; plannedMinutes: number; goalText?: string } | null;
 
 import { THEMES } from "@/lib/themes";
-import { getRealmByLevel, getNextRealm } from "@/lib/realms";
+import { getRealmByLevel, getNextRealm, getLegacyRealmRequiredExp, REALM_EXP_REBALANCE_AT } from "@/lib/realms";
 type ThemeId = (typeof THEMES)[number]["id"];
 const THEME_LABELS = Object.fromEntries(THEMES.map(t=>[t.id,t.name]));
 
@@ -1403,15 +1403,21 @@ export function TuTienApp() {
     const mortalMinutesDone = Math.max(0, Number(user.preferences?.mortalMinutesDone) || 0);
     // Resolve thresholds from the canonical realm table instead of relying on
     // nested profile objects that may be stale or partially serialized.
-    const currentRealmThreshold = Number(getRealmByLevel(Number(user.realmLevel)).requiredExp) || 0;
-    const nextRealmStage = getNextRealm(Number(user.realmLevel));
+    const realmLevel = Number(user.realmLevel) || 0;
+    const currentRealmThreshold = Number(getRealmByLevel(realmLevel).requiredExp) || 0;
+    const nextRealmStage = getNextRealm(realmLevel);
     const nextReq = nextRealmStage ? Number(nextRealmStage.requiredExp) : currentRealmThreshold;
     const currentExp = Math.max(0, Number(user.currentExp) || 0);
-    const span = Math.max(1, nextReq - currentRealmThreshold);
+    const accountCreatedAt = Date.parse(user.createdAt);
+    const hasLegacyRealmProgress = Number.isFinite(accountCreatedAt) && accountCreatedAt < REALM_EXP_REBALANCE_AT;
+    const progressBaseline = hasLegacyRealmProgress
+      ? Math.min(currentRealmThreshold, getLegacyRealmRequiredExp(realmLevel))
+      : currentRealmThreshold;
+    const span = Math.max(1, nextReq - progressBaseline);
     const rawProgressPct = isMortal
       ? (mortalMinutesDone / 30) * 100
       : nextRealmStage
-        ? ((currentExp - currentRealmThreshold) / span) * 100
+        ? ((currentExp - progressBaseline) / span) * 100
         : 100;
     const progressPct = Math.min(100, Math.max(0, Math.round(Number.isFinite(rawProgressPct) ? rawProgressPct : 0)));
     const progressCurrent = isMortal ? Math.min(30, mortalMinutesDone) : currentExp;
