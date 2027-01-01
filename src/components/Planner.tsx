@@ -25,9 +25,10 @@ export const Planner = React.memo(function Planner({
   useEffect(() => {
     textareaRefs.current.forEach((field) => {
       if (!field) return;
-      const maxHeight = Math.max(220, Math.floor(window.innerHeight * 0.56));
+      const viewportRatio = window.innerWidth <= 540 ? 0.5 : window.innerWidth <= 760 ? 0.54 : 0.56;
+      const maxHeight = Math.max(160, Math.floor(window.innerHeight * viewportRatio));
       field.style.height = "auto";
-      field.style.height = `${Math.min(Math.max(field.scrollHeight, 220), maxHeight)}px`;
+      field.style.height = `${Math.min(Math.max(field.scrollHeight, 170), maxHeight)}px`;
       field.style.overflowY = field.scrollHeight > maxHeight ? "auto" : "hidden";
     });
   }, [draft]);
