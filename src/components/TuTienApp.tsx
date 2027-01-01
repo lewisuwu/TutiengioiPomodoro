@@ -1504,43 +1504,9 @@ export function TuTienApp() {
                         </div>
                       </dialog>
                     )}
-        {zenFocusMode && (
-          <section className="zen-focus-qi-progress" aria-label="Tiến độ tu luyện">
-            <div className="zen-focus-qi-progress-top">
-              <span>
-                <span className="exp-ribbon-sigil" aria-hidden="true" />
-                {isMortal
-                  ? "Tái nhập Luyện Khí"
-                  : user.nextRealm
-                    ? `Tiến tới ${user.nextRealm.fullName}`
-                    : "Đã Phi Thăng Tiên Giới"}
-              </span>
-              <strong>{progressPct}%</strong>
-            </div>
-            <div
-              className="progress-track progress-track-meridian"
-              role="progressbar"
-              aria-label="Tiến độ đột phá"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={progressPct}
-            >
-              <div
-                className={`progress-fill ${progressPct > 0 ? "has-qi" : ""} ${user.canBreakthrough ? "ready" : ""}`}
-                style={{ width: `${progressPct}%` }}
-              >
-                <span className="progress-fill-flow" aria-hidden="true" />
-                <span className="progress-fill-orb" aria-hidden="true" />
-              </div>
-            </div>
-            <div className="zen-focus-qi-progress-bottom">
-              <span>{isMortal ? `Còn ${Math.max(0, 30 - mortalMinutesDone)} phút tập trung` : user.canBreakthrough ? "Đủ Linh Khí · Sẵn sàng Độ Kiếp" : `Còn ${Math.max(0, nextReq - currentExp).toLocaleString("vi-VN")} Linh Khí`}</span>
-              <strong>{progressCurrent.toLocaleString("vi-VN")} / {progressRequired.toLocaleString("vi-VN")} {progressUnit}</strong>
-            </div>
-          </section>
-        )}
+        {/* Breakthrough progress is intentionally hidden in Zen Focus. */}
 
-        {/* Zen Mode Floating Exit Pill */}
+
         {zenFocusMode && (
           <div className="zen-exit-bar">
             <span className="zen-exit-hint">Chế Độ Tĩnh Tâm</span>
