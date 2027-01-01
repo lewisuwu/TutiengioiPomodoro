@@ -39,6 +39,7 @@ const originals: CompanionEntry[] = [
   { name: "Tử Dạ Ảnh Nhẫn", art: "shadow", at: 2400, lore: "Khăn đỏ lướt qua màn sương, thân nhẹ như bóng." },
   { name: "Thanh Vân Kiếm Tiên", art: "sage", at: 4500, lore: "Ngự kiếm vượt ngàn tầng mây." },
   { name: "Thiên Cơ Thần Giáp", art: "titan", at: 7200, lore: "Giáp bạc, cánh lam, trái tim là một viên linh ngọc." },
+  { name: "Tinh La Thiên Đế", art: "celestial-sovereign", at: 0, lore: "Chưởng quản tinh hà, nâng nhật nguyệt trong tay và vận chuyển vạn tinh theo ý chí Thiên Đạo.", badge: "THIÊN ĐẠO · VẠN TINH", motionLabel: "Chưởng tinh · Vạn tượng quy nguyên" },
 ];
 
 const spirits: CompanionEntry[] = [...beastEntries, ...originals, ...gallery].sort(
@@ -63,6 +64,17 @@ function Portrait({
         size={size}
         mood={mood}
         interactive={interactive}
+      />
+    );
+  }
+  if (art === "celestial-sovereign") {
+    return (
+      <img
+        src="/companions/celestial-sovereign.webp"
+        alt=""
+        loading="lazy"
+        decoding="async"
+        className={`companion-custom-art companion-custom-art-${size}`}
       />
     );
   }
@@ -287,9 +299,9 @@ export const Guardian = React.memo(function Guardian({
           <div className="spirit-preview-meta">
             <div className="spirit-preview-head">
               <strong>{selected.name}</strong>
-              {selectedBeast && (
+              {(selectedBeast || selected.badge) && (
                 <span className="spirit-beast-pill">
-                  {selectedBeast.rarity} · {selectedBeast.element}
+                  {selectedBeast ? `${selectedBeast.rarity} · ${selectedBeast.element}` : selected.badge}
                 </span>
               )}
             </div>
