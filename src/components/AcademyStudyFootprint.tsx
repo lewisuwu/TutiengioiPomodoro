@@ -25,11 +25,10 @@ export function AcademyStudyFootprint({ user }: { user?: UserProfile }) {
   // Repair legacy AI-null classifications once when Học Phủ opens; manual choices stay untouched.
   useEffect(()=>{
     if(loading||failed||busy||autoRepairStarted.current)return;
-    const hasLegacyUnclassified=allTasks.some(task=>
-      task.classificationSource==="UNCLASSIFIED" ||
-      (task.classificationSource==="AI" && (!task.subject?.trim() || task.subject.trim().toLocaleLowerCase("vi")==="chưa phân môn"))
+    const hasLegacyAiOrUnclassified=allTasks.some(task=>
+      task.classificationSource==="UNCLASSIFIED" || task.classificationSource==="AI"
     );
-    if(hasLegacyUnclassified){
+    if(hasLegacyAiOrUnclassified){
       autoRepairStarted.current=true;
       void runAi("classify");
     }
