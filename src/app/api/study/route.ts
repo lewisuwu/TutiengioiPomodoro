@@ -171,14 +171,15 @@ export async function POST(request: Request) {
     return Response.json({ok:true,manualOverridePreserved:true,...result},{headers:NO_STORE});
   }
 
-  if (!process.env.GEMINI_API_KEY?.trim()) return Response.json({error:"Máy chủ chưa cấu hình GEMINI_API_KEY."},{status:503});
   if (activeAi >= 4) return Response.json({error:"AI đang bận, vui lòng thử lại."},{status:503});
   activeAi++;
   try {
     if (action === "classify") {
       const [tasks, knownRows] = await Promise.all([
-        prisma.task.findMany({where:{userId:user.id,classificationSource:"UNCLASSIFIED"},select:{id:true,title:true,category:true,createdAt:true},take:MAX_CLASSIFY_TASKS,orderBy:{createdAt:"desc"}}),
-        prisma.task.findMany({where:{userId:user.id,subject:{not:null},classificationSource:{not:"UNCLASSIFIED"}},select:{subject:true},distinct:["subject"],take:MAX_SUBJECTS}),
+        // Revisit AI rows too: legacy classifier versions could save an ambiguous result
+        // with source=AI and a null subject, making it impossible to retry.
+        prisma.task.findMany({where:{userId:user.id,classificationSource:{in:["UNCLASSIFIED","AI"]}},select:{id:true,title:true,subject:true,topic:true,category:true,createdAt:true,classificationSource:true},take:MAX_CLASSIFY_TASKS,orderBy:{createdAt:"desc"}}),
+        prisma.task.findMany({where:{userId:user.id,subject:{not:null},classificationSource:"MANUAL"},select:{subject:true},distinct:["subject"],take:MAX_SUBJECTS}),
       ]);
       const knownByKey = new Map<string, string>();
       for (const row of knownRows) {
@@ -187,7 +188,7 @@ export async function POST(request: Request) {
       }
       const knownSubjects = Array.from(knownByKey.values());
       if (!tasks.length) {
-        const unclassified = await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
+        const unclassified = await prisma.task.count({where:{userId:user.id,OR:[{subject:null},{subject:{equals:UNCLASSIFIED_LABEL,mode:"insensitive"}}]}});
         return Response.json({ok:true,updated:0,skipped:0,unclassified,results:[],knownSubjects},{headers:NO_STORE});
       }
 
@@ -204,7 +205,7 @@ export async function POST(request: Request) {
           if (!inferred) continue;
           const subject = canonicalSubject(inferred.subject);
           const saved = await prisma.task.updateMany({
-            where:{id:task.id,userId:user.id,classificationSource:"UNCLASSIFIED"},
+            where:{id:task.id,userId:user.id,classificationSource:{in:["UNCLASSIFIED","AI"]}},
             data:{subject,topic:inferred.topic,classificationSource:"AI",classificationConfidence:0.98}
           });
           updated += saved.count;
@@ -212,38 +213,44 @@ export async function POST(request: Request) {
           if (resultRow && saved.count) { resultRow.subject=subject; resultRow.applied=true; resultRow.reason="local_fallback"; }
         }
       };
-      if (pendingTasks.length) {
+      await applyLocalFallback();
+      const geminiTasks = pendingTasks.filter(task => !inferTaskClassification(task.title));
+      if (!process.env.GEMINI_API_KEY?.trim()) {
+        const unclassified = await prisma.task.count({where:{userId:user.id,OR:[{subject:null},{subject:{equals:UNCLASSIFIED_LABEL,mode:"insensitive"}}]}});
+        return Response.json({ok:true,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:"Gemini chưa cấu hình; hệ thống đã phân loại các nhiệm vụ nhận diện chắc chắn bằng quy tắc nội dung."},{headers:NO_STORE});
+      }
+      if (geminiTasks.length) {
         const result = await callGeminiGenerateContent({
           tier:"lite",
           timeoutMs:30000,
           body:{
             systemInstruction:`Bạn là bộ phân loại nhiệm vụ học tập cho Học Phủ. Nguồn dữ liệu đúng là các nhiệm vụ người dùng lưu trong Sổ tu luyện (mỗi dòng được lưu thành một Task). Trường category chỉ cho biết ngày và buổi, không phải tên môn. Hãy đọc title của từng nhiệm vụ để suy ra môn học và chủ đề; chỉ dùng suy luận khi có bằng chứng rõ. Chỉ trả JSON {items:[{id,subject,topic}]}, đúng một item cho mỗi id. Giữ tên môn nhất quán, ưu tiên knownSubjects nếu cùng nghĩa. Các mã môn thường gặp: ĐSTT = Đại số tuyến tính; PLĐC = Pháp luật đại cương; GT = Giải tích; NMLT = Nhập môn lập trình. Ví dụ "Ôn vòng lặp C++" => môn "C++", chủ đề "Vòng lặp"; "Luyện struct (C++)" => môn "C++", chủ đề "Struct"; "Luyện con trỏ C++" => môn "C++", chủ đề "Con trỏ"; "Giải bài tích phân" => môn "Giải tích", chủ đề "Tích phân"; "Làm bài tập Git" => môn "Công cụ phát triển phần mềm", chủ đề "Git và quản lý phiên bản"; "Luyện nói tiếng Anh" => môn "Tiếng Anh", chủ đề "Luyện nói". Không gán tất cả nhiệm vụ vào một môn chung; không lấy nội dung của nhiệm vụ khác để bịa môn. Nếu không đủ bằng chứng thì subject phải là "${UNCLASSIFIED_LABEL}" và topic rỗng. Trả đủ một item cho mỗi id.`,
-            contents:[{role:"user",parts:[{text:JSON.stringify({knownSubjects,tasks:pendingTasks.map(task=>({id:task.id,title:task.title,category:task.category,createdAt:task.createdAt}))})}]}],
+            contents:[{role:"user",parts:[{text:JSON.stringify({knownSubjects,tasks:geminiTasks.map(task=>({id:task.id,title:task.title,category:task.category,createdAt:task.createdAt}))})}]}],
             generationConfig:{responseMimeType:"application/json"}
           }
         });
         if (!result.ok || !result.text) {
           await applyLocalFallback();
-          const unclassified = await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
+          const unclassified = await prisma.task.count({where:{userId:user.id,OR:[{subject:null},{subject:{equals:UNCLASSIFIED_LABEL,mode:"insensitive"}}]}});
           return Response.json({ok:updated>0,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:result.errorMessage??"Gemini chưa thể phân loại một số nhiệm vụ; hệ thống đã dùng quy tắc chắc chắn làm dự phòng."},{status:updated>0?200:502,headers:NO_STORE});
         }
         let parsed: unknown;
         try { parsed=cleanJson(result.text); }
         catch {
           await applyLocalFallback();
-          const unclassified = await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
+          const unclassified = await prisma.task.count({where:{userId:user.id,OR:[{subject:null},{subject:{equals:UNCLASSIFIED_LABEL,mode:"insensitive"}}]}});
           return Response.json({ok:updated>0,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:"Gemini trả về dữ liệu không hợp lệ; hệ thống đã dùng quy tắc chắc chắn làm dự phòng."},{status:updated>0?200:502,headers:NO_STORE});
         }
         const items = (parsed as {items?:unknown})?.items;
         if (!Array.isArray(items)) {
           await applyLocalFallback();
-          const unclassified = await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
+          const unclassified = await prisma.task.count({where:{userId:user.id,OR:[{subject:null},{subject:{equals:UNCLASSIFIED_LABEL,mode:"insensitive"}}]}});
           return Response.json({ok:updated>0,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects,warning:"Gemini trả về dữ liệu không hợp lệ; hệ thống đã dùng quy tắc chắc chắn làm dự phòng."},{status:updated>0?200:502,headers:NO_STORE});
         }
         for (const item of items) {
           if (!item || typeof item!=="object") continue;
           const row=item as {id?:unknown;subject?:unknown;topic?:unknown};
-          const task = pendingTasks.find(candidate=>candidate.id===row.id);
+          const task = geminiTasks.find(candidate=>candidate.id===row.id);
           if (!task || typeof row.id!=="string") continue;
           const aiSubject = typeof row.subject==="string" ? cleanSubject(row.subject) : "";
           const aiIsUnclassified = !aiSubject || normalizeStudyText(aiSubject)===normalizeStudyText(UNCLASSIFIED_LABEL);
@@ -254,7 +261,7 @@ export async function POST(request: Request) {
           const aiTopic = typeof row.topic==="string" ? row.topic.trim().replace(/\s+/g," ").slice(0,100) : "";
           const topic = inferred?.topic || aiTopic;
           const saved=await prisma.task.updateMany({
-            where:{id:row.id,userId:user.id,classificationSource:"UNCLASSIFIED"},
+            where:{id:row.id,userId:user.id,classificationSource:{in:["UNCLASSIFIED","AI"]}},
             data:{subject,topic:topic||null,classificationSource:"AI",classificationConfidence:inferred?0.98:0.9}
           });
           updated+=saved.count;
@@ -262,7 +269,7 @@ export async function POST(request: Request) {
           if (resultRow && saved.count) { resultRow.subject=subject; resultRow.applied=true; resultRow.reason=inferred?"recognized_course_alias":"gemini_classified"; }
         }
       }
-      const unclassified=await prisma.task.count({where:{userId:user.id,classificationSource:"UNCLASSIFIED"}});
+      const unclassified=await prisma.task.count({where:{userId:user.id,OR:[{subject:null},{subject:{equals:UNCLASSIFIED_LABEL,mode:"insensitive"}}]}});
       return Response.json({ok:true,updated,skipped:tasks.length-updated,unclassified,results,knownSubjects},{headers:NO_STORE});
     }
     const periodParam=(body as {period?:unknown}).period;
