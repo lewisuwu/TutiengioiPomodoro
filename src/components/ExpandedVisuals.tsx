@@ -56,6 +56,20 @@ const KnowledgeJournalEditor = React.memo(function KnowledgeJournalEditor({
     initialValues[1] || "",
     initialValues[2] || "",
   ]);
+  const textareaRefs = useRef<Array<HTMLTextAreaElement | null>>([]);
+  useEffect(() => {
+    const compact = window.innerWidth <= 540;
+    const minHeight = compact ? 185 : 220;
+    const maxRatio = compact ? 0.5 : 0.56;
+    const maxHeight = Math.max(minHeight, Math.floor(window.innerHeight * maxRatio));
+    textareaRefs.current.forEach((field) => {
+      if (!field) return;
+      field.style.height = "auto";
+      const nextHeight = Math.min(Math.max(field.scrollHeight, minHeight), maxHeight);
+      field.style.height = `${nextHeight}px`;
+      field.style.overflowY = field.scrollHeight > maxHeight ? "auto" : "hidden";
+    });
+  }, [vals]);
   const latestRef = useRef<[string, string, string]>(vals);
   const dirtyRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -113,11 +127,14 @@ const KnowledgeJournalEditor = React.memo(function KnowledgeJournalEditor({
   }
 
   return (
-    <>
+    <div className="knowledge-journal-editor">
       {NOTE_PROMPTS.map((label, i) => (
-        <label key={label}>
+        <label className="knowledge-journal-field" key={label}>
           {label}
           <textarea
+            ref={(field) => { textareaRefs.current[i] = field; }}
+            className="knowledge-journal-textarea"
+            rows={7}
             maxLength={2500}
             value={vals[i]}
             onChange={(e) => handleChange(i, e.target.value)}
@@ -125,7 +142,7 @@ const KnowledgeJournalEditor = React.memo(function KnowledgeJournalEditor({
           />
         </label>
       ))}
-    </>
+    </div>
   );
 });
 
