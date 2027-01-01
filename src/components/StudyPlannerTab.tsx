@@ -105,23 +105,32 @@ export const StudyPlannerTab = React.memo(function StudyPlannerTab({
 
   useEffect(() => {
     let alive = true;
-    fetch("/api/study")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!alive || !data || !Array.isArray(data.rows)) return;
-        const map: Record<string, number> = {};
-        for (const row of data.rows) {
-          const code = String(row.code ?? "").trim().toUpperCase().replace(/\s+/g, "");
-          if (!code) continue;
-          map[code] = (map[code] ?? 0) + (Number(row.minutes) || 0);
-        }
-        setActualMinutesBySubject(map);
-      })
-      .catch(() => {});
+    let controller: AbortController | null = null;
+    const refreshActualMinutes = () => {
+      controller?.abort();
+      controller = new AbortController();
+      fetch("/api/study", { signal: controller.signal, cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!alive || !data || !Array.isArray(data.rows)) return;
+          const map: Record<string, number> = {};
+          for (const row of data.rows) {
+            const code = String(row.code ?? "").trim().toUpperCase().replace(/\s+/g, "");
+            if (!code) continue;
+            map[code] = (map[code] ?? 0) + (Number(row.minutes) || 0);
+          }
+          setActualMinutesBySubject(map);
+        })
+        .catch(() => {});
+    };
+    refreshActualMinutes();
+    window.addEventListener("tienlo:focus-session-completed", refreshActualMinutes);
     return () => {
       alive = false;
+      controller?.abort();
+      window.removeEventListener("tienlo:focus-session-completed", refreshActualMinutes);
     };
-  }, []);
+  }, [userId]);
 
   const currentProfile = useMemo(
     () => ({ ...DEFAULT_STUDY_PLANNER_PROFILE,windowStart:"18:00",windowEnd:"22:00",sessionMinutes:25,breakMinutes:5,maxSessions:6,restDays:[], ...profile }),
