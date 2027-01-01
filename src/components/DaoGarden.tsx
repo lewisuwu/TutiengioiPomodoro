@@ -24,6 +24,11 @@ const landscapes = [
   "Nam Thiên Môn",
 ];
 
+const EXTRA_LANDSCAPE_ID = 11;
+const EXTRA_LANDSCAPE_NAME = "Mộng Ảnh Tiên Cảnh";
+const EXTRA_LANDSCAPE_IMAGE =
+  "https://i.pinimg.com/736x/ee/01/b8/ee01b8cc3754bf6c89a9f4ca624a59e0.jpg";
+
 function read(key: string, fallback: number, max: number) {
   try {
     const n = Number(localStorage.getItem(key));
@@ -47,25 +52,42 @@ export const Garden = React.memo(function Garden({
   running: boolean;
 }) {
   const key = "tienlo:scene:" + user.id;
-  const [scene, setScene] = useState(() =>
-    read(key, Math.max(1, user.realm.majorIndex), 10),
-  );
-  const [auto, setAuto] = useState(() => read(key, 0, 10) === 0);
-  const limit=user.isThienDao?10:Math.max(1,user.realm.majorIndex);
-  const current = auto||scene>limit ? Math.max(1, user.realm.majorIndex) : scene;
+  const limit = user.isThienDao ? 10 : Math.min(10, Math.max(1, user.realm.majorIndex));
+  const defaultScene = Math.min(10, Math.max(1, user.realm.majorIndex));
+  // Keep realm-locked landscapes locked, but make the user-added scene available to everyone.
+  const availableScenes = [
+    ...Array.from({ length: limit }, (_, index) => index + 1),
+    EXTRA_LANDSCAPE_ID,
+  ];
+  const [scene, setScene] = useState(() => read(key, defaultScene, EXTRA_LANDSCAPE_ID));
+  const [auto, setAuto] = useState(() => read(key, 0, EXTRA_LANDSCAPE_ID) === 0);
+  const current = auto || !availableScenes.includes(scene) ? defaultScene : scene;
+  const currentName =
+    current === EXTRA_LANDSCAPE_ID ? EXTRA_LANDSCAPE_NAME : landscapes[current - 1];
+  const currentImage =
+    current === EXTRA_LANDSCAPE_ID
+      ? EXTRA_LANDSCAPE_IMAGE
+      : `/images/realms/realm-${current}.webp`;
+
   function move(step: number) {
-    const n = ((current - 1 + step + limit) % limit) + 1;
-    setScene(n);
+    const index = availableScenes.indexOf(current);
+    const nextIndex = (index + step + availableScenes.length) % availableScenes.length;
+    const nextScene = availableScenes[nextIndex];
+    setScene(nextScene);
     setAuto(false);
-    save(key, n);
+    save(key, nextScene);
   }
+
   return (
     <div className="dao-garden" data-live={running}>
       <div
         key={current}
         className="dao-view"
         style={{
-          backgroundImage: 'url("/images/realms/realm-' + current + '.webp")',
+          // A local image sits beneath the Pinterest image as a visual fallback if the CDN is unavailable.
+          backgroundImage: current === EXTRA_LANDSCAPE_ID
+            ? `url("${EXTRA_LANDSCAPE_IMAGE}"), url("/images/realms/realm-1.webp")`
+            : `url("${currentImage}")`,
         }}
       />
       <div aria-hidden="true" className="dao-fireflies">
@@ -81,23 +103,23 @@ export const Garden = React.memo(function Garden({
         ))}
       </div>
       <div className="dao-picker">
-        <button disabled={limit===1} aria-label="Phong cảnh trước" onClick={() => move(-1)}>
+        <button disabled={availableScenes.length <= 1} aria-label="Phong cảnh trước" onClick={() => move(-1)}>
           <ChevronLeft size={16} />
         </button>
         <button
           aria-label="Theo cảnh giới hiện tại"
           aria-pressed={auto}
-          title="Trở về phong cảnh theo cảnh giới"
+          title="Trở về phong cảnh theo cảnh giới hiện tại"
           onClick={() => {
             setAuto(true);
             save(key, 0);
           }}
         >
           <Mountain size={15} />
-          <span aria-live="polite">{landscapes[current - 1]}</span>
+          <span aria-live="polite">{currentName}</span>
           {auto && <Check size={13} />}
         </button>
-        <button disabled={limit===1} aria-label="Phong cảnh tiếp theo" onClick={() => move(1)}>
+        <button disabled={availableScenes.length <= 1} aria-label="Phong cảnh tiếp theo" onClick={() => move(1)}>
           <ChevronRight size={16} />
         </button>
       </div>
