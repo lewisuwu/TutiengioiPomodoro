@@ -245,7 +245,6 @@ export async function POST(request: Request) {
             data:{subject,topic:inferred.topic,classificationSource:"AI",classificationConfidence:0.98}
           });
           updated += saved.count;
-          const resultRow = results.find(item=>item.id===task.id);
           if (resultRow && saved.count) { resultRow.subject=subject; resultRow.applied=true; resultRow.reason="local_fallback"; }
         }
       };
