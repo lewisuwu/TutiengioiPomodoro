@@ -38,5 +38,12 @@ export const THEMES: Array<{
   {id:"frost",name:"Hàn Băng Kiếm Các",desc:"Đỉnh tuyết lam bạc dưới trời đêm.",swatches:["#102339","#e6f6ff","#87dafe","#f0cc8a"],background:"/images/realms/realm-4.webp"},
   {id:"bamboo",name:"Trúc Lâm U Cốc",desc:"Rừng trúc xanh thẫm, ánh đom đóm và vàng lá.",swatches:["#092b26","#ebfff0","#64e2b7","#e9cd87"],background:"/images/realms/realm-7.webp"},
   {id:"sun",name:"Kim Ô Thiên Khuyết",desc:"Nắng sớm trên mái điện, sắc hổ phách và mực nâu.",swatches:["#fff0cb","#472912","#944112","#885207"],background:"/images/realms/realm-5.webp"},
+  {
+    id: "muse",
+    name: "Mộng Ảnh",
+    desc: "Cảnh nền Pinterest bạn gửi — một lựa chọn mới cho không gian tập trung.",
+    swatches: ["#171321", "#f2eaf7", "#b18dcc", "#dfbd8d"],
+    background: "https://i.pinimg.com/736x/76/52/95/76529594ea381e4d4cd1f821ef19e56e.jpg",
+  },
 ];
 
