@@ -26,7 +26,21 @@ export function AcademyStudyFootprint({ user }: { user?: UserProfile }) {
   const load=useCallback(async(signal?:AbortSignal)=>{ setLoading(true); try { const response=await fetch(`/api/study?period=${period}`,{signal,cache:"no-store"}); if(!response.ok)throw new Error("Không tải được lịch sử học tập."); const data=await response.json(); setRows(Array.isArray(data.rows)?data.rows:[]); setTasks(Array.isArray(data.completedTasks)?data.completedTasks:[]); setAllTasks(Array.isArray(data.tasks)?data.tasks:[]); setSummary(data.summary??null); setPlannerRows(Array.isArray(data.plannerRows)?data.plannerRows:[]); setFailed(false); } catch { if(!signal?.aborted)setFailed(true); } finally {if(!signal?.aborted)setLoading(false);} },[period]);
   useEffect(()=>{const controller=new AbortController(); void load(controller.signal); return()=>controller.abort();},[load]);
   const classifiedTasks=useMemo(()=>tasks.map(task=>({...task,...allTasks.find(item=>item.id===task.id)})),[tasks,allTasks]);
-  const grouped=useMemo(()=>{const map=new Map<string,{subject:string;minutes:number;tasks:TaskRow[];topics:Set<string>}>(); for(const task of classifiedTasks){const subject=task.subject?.trim()||"CHƯA PHÂN MÔN";const group=map.get(subject)??{subject,minutes:0,tasks:[],topics:new Set<string>()};group.tasks.push(task);if(task.topic)group.topics.add(task.topic);map.set(subject,group);} for(const row of rows){const subject=row.subject?.trim()||"CHƯA PHÂN MÔN";const group=map.get(subject)??{subject,minutes:0,tasks:[],topics:new Set<string>()};group.minutes+=row.minutes;if(row.topic)group.topics.add(row.topic);map.set(subject,group);} return [...map.values()].sort((a,b)=>b.minutes-a.minutes||a.subject.localeCompare(b.subject,"vi"));},[classifiedTasks,rows]);
+  const grouped=useMemo(()=>{
+    const map=new Map<string,{subject:string;minutes:number;tasks:TaskRow[];topics:Set<string>}>();
+    const add=(subjectValue:string|null|undefined,minutes:number,task?:TaskRow,topic?:string|null)=>{
+      const subject=displaySubject(subjectValue);
+      const key=subject.normalize("NFKC").toLocaleLowerCase("vi");
+      const group=map.get(key)??{subject,minutes:0,tasks:[],topics:new Set<string>()};
+      group.minutes+=minutes;
+      if(task)group.tasks.push(task);
+      if(topic?.trim())group.topics.add(topic.trim());
+      map.set(key,group);
+    };
+    for(const task of classifiedTasks)add(task.subject,0,task,task.topic);
+    for(const row of rows)add(row.subject,row.minutes,undefined,row.topic);
+    return [...map.values()].sort((a,b)=>b.minutes-a.minutes||a.subject.localeCompare(b.subject,"vi"));
+  },[classifiedTasks,rows]);
   const visibleRows=useMemo<StudySessionGroup[]>(()=>{
     const groups=new Map<string,StudySessionGroup>();
     for(const row of rows){
