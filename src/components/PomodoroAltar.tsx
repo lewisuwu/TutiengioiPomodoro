@@ -302,6 +302,8 @@ export function PomodoroAltar({
     if (!pendingStudySelection || activeSession) return;
     setMode("FOCUS");
     setPlannedMinutes(Math.max(10, Math.min(180, Math.round(pendingStudySelection.plannedMinutes || 25))));
+    setSelectedTaskId("");
+    setAutoTaskId("");
   }, [pendingStudySelection, activeSession]);
   const [timerExpired, setTimerExpired] = useState<boolean>(false);
   const handleQuarterChange = useCallback((q: number) => {
@@ -454,7 +456,7 @@ export function PomodoroAltar({
   // Prefer the next unfinished task written in today's Sổ tu luyện.
   // Users can still explicitly choose another task or free meditation.
   useEffect(() => {
-    if (activeSession || taskSelectionTouched) return;
+    if (activeSession || taskSelectionTouched || pendingStudySelection) return;
     const isCurrentAutoSelection = Boolean(autoTaskId && selectedTaskId === autoTaskId);
     if (selectedTaskId && !isCurrentAutoSelection) return;
     const hour = Number(new Intl.DateTimeFormat("en-US", {
@@ -472,7 +474,7 @@ export function PomodoroAltar({
       setSelectedTaskId("");
       setAutoTaskId("");
     }
-  }, [tasks, todayVnKey, activeSession, taskSelectionTouched, autoTaskId, selectedTaskId]);
+  }, [tasks, todayVnKey, activeSession, taskSelectionTouched, pendingStudySelection, autoTaskId, selectedTaskId]);
 
   const activeDailyQuote =
     dailyQuote && dailyQuote.dateKey === todayVnKey ? dailyQuote : null;
