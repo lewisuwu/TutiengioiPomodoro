@@ -1047,6 +1047,9 @@ button:not(:disabled), a, label, select, input, summary, [role="button"] {
 [data-theme=bamboo] .app-shell[data-land] .status-command-card{
   background-image:linear-gradient(97deg,rgba(6,28,22,.94),rgba(12,48,38,.82) 48%,rgba(5,22,18,.92)),var(--theme-scene);
 }
+[data-theme=muse] .app-shell[data-land] .status-command-card{
+  background-image:linear-gradient(97deg,rgba(16,12,28,.94),rgba(27,20,40,.82) 48%,rgba(11,8,20,.92)),var(--theme-scene);
+}
 :is([data-theme=night],[data-theme=jade],[data-theme=crimson],[data-theme=frost],[data-theme=bamboo],[data-theme=muse]) .app-shell[data-land] .status-command-card :is(.stat-chip,.exp-ribbon-top,.exp-ribbon-top *,h1,h2,h3,strong,p,small,span){
   color:#f7eed9!important;
 }
