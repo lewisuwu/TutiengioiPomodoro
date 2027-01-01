@@ -2,6 +2,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { parsePreferences } from "@/lib/realms";
 import { callGeminiGenerateContent } from "@/lib/geminiClient";
+import { buildStudyFacts, dateKey, elapsedMinutes, periodStart, type Period } from "@/lib/studyFacts";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -10,26 +11,7 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 const UNCLASSIFIED_LABEL = "CHƯA PHÂN MÔN";
 const MAX_CLASSIFY_TASKS = 80;
 const MAX_SUBJECTS = 120;
-type Period = "all" | "week" | "month" | "year";
 type Node = { name: string; completed: boolean; children: Node[] };
-
-function dateKey(date: Date) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
-}
-function periodStart(period: Period, now: Date) {
-  const key = dateKey(now);
-  if (period === "all") return new Date("1970-01-01T00:00:00Z");
-  const [year, month, day] = key.split("-").map(Number);
-  if (period === "year") return new Date(`${year}-01-01T00:00:00+07:00`);
-  if (period === "month") return new Date(`${year}-${String(month).padStart(2,"0")}-01T00:00:00+07:00`);
-  const localMidnight = new Date(`${key}T00:00:00+07:00`);
-  const weekday = new Date(localMidnight.getTime() + 7 * 3600000).getUTCDay();
-  return new Date(localMidnight.getTime() - ((weekday + 6) % 7) * 86400000);
-}
-function elapsedMinutes(startedAt: Date, endedAt: Date | null) {
-  if (!endedAt || endedAt <= startedAt) return 0;
-  return Math.max(0, Math.floor((endedAt.getTime() - startedAt.getTime()) / 60000));
-}
 function cleanJson(text: string): unknown {
   const clean = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   return JSON.parse(clean);
@@ -40,29 +22,6 @@ function validMindmap(value: unknown, depth = 0, count = { n: 0 }): value is Nod
     count.n++;
     return count.n <= 120 && !!node && typeof node === "object" && typeof node.name === "string" && node.name.length <= 100 && typeof node.completed === "boolean" && validMindmap(node.children, depth + 1, count);
   });
-}
-export function buildStudyFacts(tasks: Array<{id:string;title:string;subject:string|null;topic:string|null;status:string;completedAt:Date|null}>, sessions: Array<{id:string;taskId:string|null;startedAt:Date;endedAt:Date|null;task:{id:string;title:string;subject:string|null;topic:string|null}|null}>, period: Period, now: Date) {
-  const start = periodStart(period, now);
-  const selectedTasks = tasks.filter(t => t.status === "DONE" && t.completedAt && t.completedAt >= start && t.completedAt <= now);
-  const selectedSessions = sessions.filter(s => s.endedAt && s.endedAt >= start && s.endedAt <= now);
-  const totalMinutes = selectedSessions.reduce((sum, s) => sum + elapsedMinutes(s.startedAt, s.endedAt), 0);
-  const bySubject = new Map<string, {subject:string;minutes:number;completedTasks:number;topics:Set<string>;tasks:Array<{id:string;title:string;completedAt:string|null}>}>();
-  for (const task of selectedTasks) {
-    const subject = task.subject?.trim() || "CHƯA PHÂN MÔN";
-    const group = bySubject.get(subject) ?? {subject,minutes:0,completedTasks:0,topics:new Set<string>(),tasks:[]};
-    group.completedTasks++;
-    if (task.topic?.trim()) group.topics.add(task.topic.trim());
-    group.tasks.push({id:task.id,title:task.title,completedAt:task.completedAt?.toISOString() ?? null});
-    bySubject.set(subject,group);
-  }
-  for (const session of selectedSessions) {
-    const subject = session.task?.subject?.trim() || "CHƯA PHÂN MÔN";
-    const group = bySubject.get(subject) ?? {subject,minutes:0,completedTasks:0,topics:new Set<string>(),tasks:[]};
-    group.minutes += elapsedMinutes(session.startedAt,session.endedAt);
-    if (session.task?.topic?.trim()) group.topics.add(session.task.topic.trim());
-    bySubject.set(subject,group);
-  }
-  return {period,periodStart:start.toISOString(),periodEnd:now.toISOString(),completedTaskCount:selectedTasks.length,sessionCount:selectedSessions.length,totalMinutes,subjects:Array.from(bySubject.values()).map(g=>({...g,topics:Array.from(g.topics),tasks:g.tasks})).sort((a,b)=>b.minutes-a.minutes),completedTasks:selectedTasks.map(t=>({id:t.id,title:t.title,subject:t.subject,topic:t.topic,completedAt:t.completedAt?.toISOString()??null})),unfinishedTasks:tasks.filter(t=>t.status!=="DONE").map(t=>({title:t.title,subject:t.subject,topic:t.topic})),sessions:selectedSessions.map(s=>({id:s.id,taskId:s.taskId,taskTitle:s.task?.title??"Phiên không gắn nhiệm vụ",minutes:elapsedMinutes(s.startedAt,s.endedAt),endedAt:s.endedAt?.toISOString()??null,subject:s.task?.subject??null,topic:s.task?.topic??null}))};
 }
 
 export async function GET(request: Request) {
@@ -132,7 +91,12 @@ export async function POST(request: Request) {
         prisma.task.findMany({where:{userId:user.id,classificationSource:"UNCLASSIFIED",status:"DONE",completedAt:{not:null}},select:{id:true,title:true},take:MAX_CLASSIFY_TASKS,orderBy:{completedAt:"desc"}}),
         prisma.task.findMany({where:{userId:user.id,subject:{not:null},classificationSource:{not:"UNCLASSIFIED"}},select:{subject:true},distinct:["subject"],take:MAX_SUBJECTS}),
       ]);
-      const knownSubjects = Array.from(new Map(knownRows.map(row => [subjectKey(row.subject ?? ""), row.subject!.trim()]).filter(([key]) => !!key)).values());
+      const knownByKey = new Map<string, string>();
+      for (const row of knownRows) {
+        const subject = row.subject?.trim();
+        if (subject) knownByKey.set(subjectKey(subject), subject);
+      }
+      const knownSubjects = Array.from(knownByKey.values());
       if (!tasks.length) return Response.json({ok:true,updated:0,skipped:0,unclassified:0,results:[],knownSubjects},{headers:NO_STORE});
       const result = await callGeminiGenerateContent({tier:"lite",timeoutMs:20000,body:{systemInstruction:`Phân loại nhiệm vụ học tập và chỉ trả JSON {items:[{id,subject}]}. Chỉ được chọn đúng một tên trong danh sách môn có sẵn hoặc ${UNCLASSIFIED_LABEL}. Tên viết tắt, mơ hồ, thiếu ngữ cảnh hoặc không chắc chắn bắt buộc chọn ${UNCLASSIFIED_LABEL}; không đoán bừa, không tạo tên môn mới, không trả topic. Gom các cách viết khác nhau về tên môn có sẵn.`,contents:[{role:"user",parts:[{text:JSON.stringify({knownSubjects,tasks})}]}],generationConfig:{responseMimeType:"application/json"}}});
       const fallback = tasks.map(task => ({id:task.id,subject:UNCLASSIFIED_LABEL,applied:false,reason:"ambiguous_or_unavailable"}));
@@ -140,8 +104,9 @@ export async function POST(request: Request) {
       let parsed: unknown; try { parsed=cleanJson(result.text); } catch { return Response.json({ok:false,updated:0,skipped:tasks.length,unclassified:tasks.length,results:fallback,knownSubjects,error:"Gemini trả về dữ liệu không hợp lệ."},{status:502,headers:NO_STORE}); }
       const items = (parsed as {items?:unknown})?.items;
       if (!Array.isArray(items)) return Response.json({ok:false,updated:0,skipped:tasks.length,unclassified:tasks.length,results:fallback,knownSubjects,error:"Gemini trả về dữ liệu không hợp lệ."},{status:502,headers:NO_STORE});
-      const allowed = new Map(knownSubjects.map(subject => [subjectKey(subject), subject]));
-      let updated=0; const results = tasks.map(task => ({id:task.id,subject:UNCLASSIFIED_LABEL,applied:false,reason:"ambiguous"}));
+      const allowed = new Map<string, string>();
+      for (const subject of knownSubjects) allowed.set(subjectKey(subject), subject);
+      let updated=0; const results: Array<{id:string;subject:string;applied:boolean;reason:string}> = tasks.map(task => ({id:task.id,subject:UNCLASSIFIED_LABEL,applied:false,reason:"ambiguous"}));
       for (const item of items) {
         if (!item || typeof item!=="object") continue;
         const row=item as {id?:unknown;subject?:unknown};
