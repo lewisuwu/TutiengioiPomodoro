@@ -220,11 +220,11 @@ export function getNextRealm(level: number): RealmStage | null {
   return REALMS[level];
 }
 
-// On 2027-01-01 the thresholds for Kết Đan and above were raised.
-// Existing accounts had already earned their realm using the previous thresholds.
-// Use the old stage-entry threshold as their progress baseline, while keeping
-// the new next-realm threshold as the actual breakthrough target.
-export const REALM_EXP_REBALANCE_AT = Date.parse("2027-01-01T12:52:39.000Z");
+// The higher realm thresholds first went live on Production at 2027-01-01 16:20:59.904 UTC.
+// Accounts created before that deployment may have advanced under the former thresholds.
+// Keep their prior stage-entry threshold as the progress baseline, but retain the new
+// next-realm threshold as the actual breakthrough target.
+export const REALM_EXP_REBALANCE_AT = Date.parse("2027-01-01T16:20:59.904Z");
 
 export function getLegacyRealmRequiredExp(level: number): number {
   if (level <= 0) return 0;
